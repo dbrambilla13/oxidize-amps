@@ -22,7 +22,7 @@ use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
-use amp_ui_egui::{Dialog, PresetBar, Tab};
+use amp_ui_egui::{Dialog, PresetBar};
 
 const BAR_H: f32 = 48.0;
 const MARGIN: f32 = 16.0;
@@ -556,15 +556,18 @@ impl NiceEguiApp for App {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let left_to_right = egui::Layout::left_to_right(egui::Align::Center);
                         let selected = gui.selected;
-                        ui.with_layout(left_to_right, |ui| {
+                        let folder = ui.with_layout(left_to_right, |ui| {
                             let mut host = PluginHost {
                                 params,
                                 setter,
                                 shared,
                                 gui,
                             };
-                            presets.quick(ui, &mut host);
+                            presets.quick(ui, &mut host)
                         });
+                        if let Some(dir) = folder.inner {
+                            amp_ir::reveal(&dir);
+                        }
                         gui.selected = selected;
                         if ui.available_width() > 360.0 {
                             caption(
@@ -592,35 +595,22 @@ impl NiceEguiApp for App {
                 amp_ui_egui::chain(ui, &mut host);
             });
 
-        dialog.show(&ctx, |ui, tab| match tab {
-            // The host owns the audio device: only the guitar's channel is the plugin's.
-            Tab::Audio => {
-                ui.horizontal(|ui| {
-                    caption(ui, "GUITAR ON");
-                    choices(
-                        ui,
-                        setter,
-                        &params.input_channel,
-                        &[(InputChannel::One, "IN 1"), (InputChannel::Two, "IN 2")],
-                    );
-                });
-                ui.add_space(6.0);
-                caption(
+        // The host owns the audio device: only the guitar's channel is the plugin's.
+        dialog.show(&ctx, |ui| {
+            ui.horizontal(|ui| {
+                caption(ui, "GUITAR ON");
+                choices(
                     ui,
-                    "The sample rate, buffer size and devices are set by your host.",
-                );
-            }
-            Tab::Presets => {
-                let selected = gui.selected;
-                let mut host = PluginHost {
-                    params,
                     setter,
-                    shared,
-                    gui,
-                };
-                presets.manage(ui, &mut host);
-                host.gui.selected = selected;
-            }
+                    &params.input_channel,
+                    &[(InputChannel::One, "IN 1"), (InputChannel::Two, "IN 2")],
+                );
+            });
+            ui.add_space(6.0);
+            caption(
+                ui,
+                "The sample rate, buffer size and devices are set by your host.",
+            );
         });
         // Redraw continuously (~60 fps, the notifier's poll rate), as nih-plug's window did: host
         // automation and the IR loader change what is drawn without an input event, and on macOS

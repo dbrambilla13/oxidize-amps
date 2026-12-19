@@ -815,7 +815,10 @@ impl eframe::App for App {
                         let left_to_right = egui::Layout::left_to_right(egui::Align::Center);
                         if let Some(mut bar) = self.presets.take() {
                             let selected = self.selected;
-                            ui.with_layout(left_to_right, |ui| bar.quick(ui, self));
+                            let folder = ui.with_layout(left_to_right, |ui| bar.quick(ui, self));
+                            if let Some(dir) = folder.inner {
+                                amp_ir::reveal(&dir);
+                            }
                             self.selected = selected;
                             self.presets = Some(bar);
                         }
@@ -834,17 +837,7 @@ impl eframe::App for App {
             .show(ui, |ui| amp_ui_egui::chain(ui, self));
 
         let mut dialog = std::mem::take(&mut self.dialog);
-        dialog.show(&ctx, |ui, tab| match tab {
-            amp_ui_egui::Tab::Audio => self.audio_settings(ui),
-            amp_ui_egui::Tab::Presets => {
-                if let Some(mut bar) = self.presets.take() {
-                    let selected = self.selected;
-                    bar.manage(ui, self);
-                    self.selected = selected;
-                    self.presets = Some(bar);
-                }
-            }
-        });
+        dialog.show(&ctx, |ui| self.audio_settings(ui));
         self.dialog = dialog;
 
         self.apply();
