@@ -978,8 +978,8 @@ There is no "save scene": `PresetBar` keeps a working copy of the preset in use 
 sound into the current scene every frame (`Preset::track`), so edits survive switching scenes
 and one SAVE stores the preset with all its scenes. A chain or cabinet change made in any scene
 belongs to the whole preset. Choosing an empty pad starts it as a copy of the sound (it exists
-once the sound differs). The working copy ignores the sound for a second after a preset or scene
-is applied, because hosts echo old parameter values later. The name turns amber with a dot when
+once the sound differs). After a preset or scene is applied the working copy waits until the sound
+shows it (at most a second), because hosts echo old parameter values later. The name turns amber with a dot when
 the copy differs from the file (`Preset::same`, values within 0.005).
 
 The window: the bottom bar's strip (`PresetBar::quick`): previous and next preset across the

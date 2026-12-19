@@ -18,8 +18,8 @@ use crate::theme::{ACCENT, BLACK, DIM, GREY, WHITE};
 
 const NOTE_TIME: Duration = Duration::from_secs(4);
 const UNDO_TIME: Duration = Duration::from_secs(6);
-/// After a preset or scene is applied a host may still echo old values for a moment: the working
-/// copy ignores the sound until it has settled.
+/// After a preset or scene is applied a host may still echo old values: the working copy waits
+/// until the sound shows what was applied, or this long.
 const SETTLE: Duration = Duration::from_secs(1);
 
 /// What a slot's menu asks for.
@@ -33,7 +33,7 @@ enum Act {
 /// Edits thrown away by loading another preset, kept for [`UNDO_TIME`].
 struct Undo {
     at: Instant,
-    loc: (usize, usize),
+    loc: Option<(usize, usize)>,
     work: Preset,
     scene: usize,
 }
@@ -51,7 +51,9 @@ pub struct PresetBar {
     scene: usize,
     /// The sound when an empty scene was chosen: the scene exists once the sound differs.
     baseline: Option<Snapshot>,
-    settle_until: Instant,
+    /// The sound just applied and how long to wait for the host to show it: a host may echo
+    /// parameters late, and the working copy must not take the old values for edits.
+    expect: Option<(Snapshot, Instant)>,
     /// Compare with the sound as it settled, not with the file: a file from an older version may
     /// lack values the sound has, and would show as edited right after it was loaded.
     rebase: bool,
@@ -66,6 +68,13 @@ pub struct PresetBar {
     undo: Option<Undo>,
     note: Option<(String, Instant)>,
     reveal: bool,
+}
+
+/// A sound without cabinet names, which a scene never recalls.
+fn stripped(s: &Snapshot) -> Snapshot {
+    let mut s = s.clone();
+    s.blocks.iter_mut().for_each(|b| b.ir = None);
+    s
 }
 
 fn label(bank: usize, slot: usize) -> String {
@@ -83,7 +92,7 @@ impl PresetBar {
             work: None,
             scene: 0,
             baseline: None,
-            settle_until: Instant::now(),
+            expect: None,
             rebase: false,
             open: false,
             choose: false,
@@ -102,8 +111,8 @@ impl PresetBar {
         self.note = Some((text.into(), Instant::now()));
     }
 
-    fn settle(&mut self) {
-        self.settle_until = Instant::now() + SETTLE;
+    fn expect(&mut self, sound: Option<Snapshot>) {
+        self.expect = sound.map(|s| (s, Instant::now() + SETTLE));
     }
 
     fn dirty(&self) -> bool {
@@ -115,10 +124,15 @@ impl PresetBar {
 
     /// Follow the sound: write it into the current scene.
     fn sync(&mut self, host: &mut dyn Host) {
-        if Instant::now() < self.settle_until {
-            return;
-        }
         let live = Snapshot::capture(host, true);
+        let mut settled = true;
+        if let Some((sound, until)) = &self.expect {
+            settled = stripped(&live).same(sound);
+            if !settled && Instant::now() < *until {
+                return;
+            }
+            self.expect = None;
+        }
         let grid = host.grid().encode();
         let work = self.work.get_or_insert_with(|| Preset::capture(host, ""));
         if self.scene > 0 && !work.has_scene(self.scene) {
@@ -133,7 +147,7 @@ impl PresetBar {
             }
         }
         work.track(self.scene, &live, grid);
-        if std::mem::take(&mut self.rebase) {
+        if std::mem::take(&mut self.rebase) && settled {
             self.saved = Some(work.clone());
         }
         self.baseline = None;
@@ -142,7 +156,7 @@ impl PresetBar {
     /// Put `work` on the sound, as the file `saved` says it was.
     fn enter(
         &mut self,
-        loc: (usize, usize),
+        loc: Option<(usize, usize)>,
         saved: Preset,
         work: Preset,
         scene: usize,
@@ -153,15 +167,15 @@ impl PresetBar {
             work.apply_scene(scene, host);
         }
         self.rebase = saved.same(&work);
-        self.loaded = Some(loc);
-        self.saved = Some(saved);
+        self.expect(work.scene_snapshot(scene));
+        self.loaded = loc;
+        self.saved = loc.map(|_| saved);
         self.work = Some(work);
         self.scene = scene;
         self.baseline = None;
-        self.settle();
-        if self.view != loc.0 {
-            self.view = loc.0;
-            self.slots = Bank::load(&self.dir, loc.0);
+        if let Some((bank, _)) = loc.filter(|l| l.0 != self.view) {
+            self.view = bank;
+            self.slots = Bank::load(&self.dir, bank);
         }
     }
 
@@ -170,26 +184,30 @@ impl PresetBar {
         let Some(p) = Bank::load(&self.dir, bank).slots[slot].clone() else {
             return;
         };
-        self.undo = match (self.dirty(), self.loaded, &self.work) {
-            (true, Some(loc), Some(work)) => Some(Undo {
+        // A sound that was never saved is kept too.
+        self.undo = match (self.dirty() || self.loaded.is_none(), &self.work) {
+            (true, Some(work)) => Some(Undo {
                 at: Instant::now(),
-                loc,
+                loc: self.loaded,
                 work: work.clone(),
                 scene: self.scene,
             }),
             _ => None,
         };
-        self.enter((bank, slot), p.clone(), p, 0, host);
+        self.enter(Some((bank, slot)), p.clone(), p, 0, host);
     }
 
     fn undo(&mut self, host: &mut dyn Host) {
         let Some(u) = self.undo.take() else {
             return;
         };
-        let saved = Bank::load(&self.dir, u.loc.0).slots[u.loc.1]
-            .clone()
-            .unwrap_or_else(|| u.work.clone());
-        self.enter(u.loc, saved, u.work, u.scene, host);
+        // A slot cleared or emptied meanwhile is not the sound's home any more.
+        let file = u
+            .loc
+            .and_then(|(b, s)| Bank::load(&self.dir, b).slots[s].clone());
+        let loc = u.loc.filter(|_| file.is_some());
+        let saved = file.unwrap_or_else(|| u.work.clone());
+        self.enter(loc, saved, u.work, u.scene, host);
     }
 
     /// The next (`1`) or previous (`-1`) preset that exists, across the banks.
@@ -292,10 +310,12 @@ impl PresetBar {
         if work.has_scene(n) {
             work.apply_scene(n, host);
             self.baseline = None;
-            self.settle();
+            self.expect(work.scene_snapshot(n));
         } else {
             self.baseline = Some(Snapshot::capture(host, true));
+            self.expect = None;
         }
+        self.rebase = false;
     }
 
     fn scene_pads(&mut self, ui: &mut Ui, host: &mut dyn Host) {
@@ -346,7 +366,7 @@ impl PresetBar {
                 if let Some(clip) = self.scene_clip.clone() {
                     self.recall_scene(n, host);
                     clip.apply(host);
-                    self.settle();
+                    self.expect(Some(stripped(&clip)));
                 }
             }
             Some((n, _)) => {
@@ -452,11 +472,10 @@ impl PresetBar {
             self.undo = None;
             return;
         }
-        let text = format!(
-            "{} {}: changes discarded",
-            label(u.loc.0, u.loc.1),
-            u.work.name
-        );
+        let text = match u.loc {
+            Some((b, s)) => format!("{} {}: changes discarded", label(b, s), u.work.name),
+            None => "Unsaved sound discarded".to_string(),
+        };
         let mut undo = false;
         egui::Area::new(egui::Id::NULL.with("undo"))
             .order(Order::Foreground)
@@ -499,8 +518,7 @@ impl PresetBar {
         }
         let editing = self.rename_slot.is_some();
         if !editing && ctx.input(|i| i.key_pressed(Key::Escape)) {
-            self.open = false;
-            self.confirm = None;
+            self.close_browser();
             return;
         }
         let mut pick: Option<(usize, Slot)> = None;
@@ -561,6 +579,7 @@ impl PresetBar {
             self.view = b;
             self.slots = Bank::load(&self.dir, b);
             self.confirm = None;
+            self.rename_slot = None;
         }
         if let Some(yes) = confirm_answer {
             if let (true, Some((b, s, act))) = (yes, self.confirm) {
@@ -582,9 +601,15 @@ impl PresetBar {
                 .layer_id_at(p)
                 .is_none_or(|l| l.order != Order::Foreground)
         {
-            self.open = false;
-            self.confirm = None;
+            self.close_browser();
         }
+    }
+
+    fn close_browser(&mut self) {
+        self.open = false;
+        self.confirm = None;
+        self.rename_slot = None;
+        self.choose = false;
     }
 
     /// One slot of the browser.
@@ -687,6 +712,8 @@ impl PresetBar {
 
     fn slot_action(&mut self, slot: usize, what: Slot, host: &mut dyn Host) {
         let bank = self.view;
+        // Another instance may have written the bank since it was shown.
+        self.slots = Bank::load(&self.dir, bank);
         let filled = self.slots.slots[slot].is_some();
         match what {
             Slot::Open => {
@@ -725,7 +752,11 @@ impl PresetBar {
             }
             Act::Paste => {
                 let clip = self.clip.clone();
-                self.write(bank, slot, clip);
+                if self.write(bank, slot, clip) && self.loaded == Some((bank, slot)) {
+                    // The file is another preset now: the sound in use is not saved anywhere.
+                    self.loaded = None;
+                    self.saved = None;
+                }
             }
             Act::Clear => self.clear(bank, slot),
         }
