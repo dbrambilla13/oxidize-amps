@@ -27,7 +27,7 @@
     <a href="#levels">Levels</a> ·
     <a href="#amps">The amps</a> ·
     <a href="#blocks">The other blocks</a> ·
-    <a href="#presets">Presets</a> ·
+    <a href="#presets">Presets and scenes</a> ·
     <a href="#app">Standalone app</a>
   </p>
 
@@ -149,10 +149,13 @@
   </section>
 
   <section id="presets">
-    <h2><span class="n">06</span><span>Presets</span></h2>
+    <h2><span class="n">06</span><span>Presets and scenes</span></h2>
     <ul>
-      <li>The strip at the bottom right has <b>8 banks</b> (A to H) of <b>8 presets</b>. Pick a bank with the arrows and a slot with its number: a filled slot loads at once, an empty one is where <b>Save</b> will write.</li>
-      <li>A preset is the whole sound: the blocks in the chain and their order, every knob and switch, the amp style and the cabinet's IR file name, the gate, the Out filters and the path levels. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
+      <li>The bottom bar has everything for presets: arrows to step through your presets, the preset's name, <b>SAVE</b> and eight <b>scene</b> pads. Click a preset or a scene and the sound changes at once, with a short fade so there is no click.</li>
+      <li>When you change something, the name turns amber with a dot. <b>SAVE</b> (or Ctrl/Cmd+S) writes it over the preset. Double-click the name to rename it.</li>
+      <li>Click the name to open the browser: eight banks (A to H) of eight presets. Click a preset to load it, or an empty slot to save the current sound there. The <b>&hellip;</b> on a slot has Rename, Copy, Paste and Clear; replacing or clearing a preset asks you right in the slot. A preset keeps the chain, every knob and switch, the amp style and the cabinet's IR file name. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
+      <li>If you load another preset with unsaved changes, the change is instant and for six seconds an <b>Undo</b> brings your edits back.</li>
+      <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Click a pad to switch; an empty pad starts as a copy of what you hear, and your next change makes it a scene. One <b>SAVE</b> stores the preset with all its scenes. Right-click a pad for Copy, Paste and Reset. A scene never moves blocks or changes the cabinet.</li>
       <li>The plugin and the app share the same presets, saved as text files in <code>Music/Oxidize Amps/Presets</code>, one file per bank. Copy them to share or back them up. The plugin's own state still travels with your DAW project as before.</li>
       <li>Moving or changing blocks while you play fades the sound out and in for a few milliseconds, so there is no click.</li>
     </ul>
@@ -162,7 +165,7 @@
   <section id="app">
     <h2><span class="n">07</span><span>Standalone app</span></h2>
     <ul>
-      <li><b>Audio settings</b> (top) chooses the input and output devices, which input carries the guitar, the outputs, sample rate and buffer size. A smaller buffer means less latency but more CPU.</li>
+      <li><b>Settings &gt; Audio</b> (top right) chooses the input and output devices, which input carries the guitar, the outputs, sample rate and buffer size. A smaller buffer means less latency but more CPU.</li>
       <li>The <b>CPU</b> meter shows how much of each buffer's time the processing takes; above 80% it turns red, close to dropouts: raise the buffer size.</li>
       <li>Your settings are saved and come back the next time you open the app.</li>
     </ul>

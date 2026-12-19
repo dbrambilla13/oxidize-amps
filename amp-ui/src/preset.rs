@@ -21,6 +21,8 @@ use crate::{Binding, BlockId, BlockKind, Grid, Host};
 
 /// Presets in a bank.
 pub const SLOTS: usize = 8;
+/// Scenes in a preset.
+pub const SCENES: usize = 8;
 /// Banks, named A to H.
 pub const BANKS: usize = 8;
 const VERSION: u32 = 1;
@@ -146,11 +148,66 @@ pub struct Preset {
     pub blocks: Vec<BlockState>,
     #[serde(default)]
     pub globals: BTreeMap<String, f32>,
+    /// Scenes 2 to 8 by their index (1 to 7); scene 1 is `blocks` and `globals`. Files written
+    /// before scenes have none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scenes: BTreeMap<u8, Snapshot>,
 }
 
-impl Preset {
-    /// The host's current sound.
-    pub fn capture(host: &mut dyn Host, name: &str) -> Self {
+/// A sound without the chain: what a scene holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    #[serde(default)]
+    pub blocks: Vec<BlockState>,
+    #[serde(default)]
+    pub globals: BTreeMap<String, f32>,
+}
+
+/// Values closer than this are the same knob position (a host may round what it is given).
+const NEAR: f32 = 0.005;
+
+fn near(a: &BTreeMap<String, f32>, b: &BTreeMap<String, f32>) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .all(|(k, v)| b.get(k).is_some_and(|w| (v - w).abs() < NEAR))
+}
+
+/// Add the blocks of `live` that `into` lacks; with `with_ir`, also bring the cabinets' IRs.
+fn adopt(into: &mut Vec<BlockState>, live: &[BlockState], with_ir: bool) {
+    for l in live {
+        match into
+            .iter_mut()
+            .find(|b| b.block == l.block && b.copy == l.copy)
+        {
+            Some(b) if with_ir => b.ir = l.ir.clone(),
+            Some(_) => {}
+            None => {
+                let mut b = l.clone();
+                if !with_ir {
+                    b.ir = None;
+                }
+                into.push(b);
+            }
+        }
+    }
+}
+
+impl Snapshot {
+    /// The same sound, give or take what a host rounds.
+    pub fn same(&self, other: &Self) -> bool {
+        self.blocks.len() == other.blocks.len()
+            && self.blocks.iter().all(|a| {
+                other.blocks.iter().any(|b| {
+                    (&a.block, a.copy, &a.style, &a.ir) == (&b.block, b.copy, &b.style, &b.ir)
+                        && near(&a.values, &b.values)
+                })
+            })
+            && near(&self.globals, &other.globals)
+    }
+
+    /// The values of the blocks in the host's grid. The IR names only when `with_ir`: a scene
+    /// does not change the cabinet.
+    pub fn capture(host: &mut dyn Host, with_ir: bool) -> Self {
         let grid = host.grid();
         let mut blocks = Vec::new();
         for kind in BlockKind::ALL {
@@ -164,7 +221,7 @@ impl Preset {
                     copy,
                     style: (kind == BlockKind::Amp)
                         .then(|| archetype_name(host.archetype()).to_string()),
-                    ir: (kind == BlockKind::Cab).then(|| host.ir()),
+                    ir: (kind == BlockKind::Cab && with_ir).then(|| host.ir()),
                     values: bindings(kind)
                         .iter()
                         .map(|(key, b)| (key.to_string(), host.value(*b)))
@@ -176,22 +233,12 @@ impl Preset {
             .into_iter()
             .map(|(key, b)| (key, host.value(b)))
             .collect();
-        Self {
-            version: VERSION,
-            name: name.to_string(),
-            grid: grid.encode(),
-            blocks,
-            globals,
-        }
+        Self { blocks, globals }
     }
 
-    /// Set the host to this sound. What the file does not hold, or a version of the app does
-    /// not know, stays as it is. Nothing the file says can break the grid's rules: an
-    /// unreadable grid is skipped, and values are clamped to `0.0..=1.0`.
+    /// What the file does not hold, or a version of the app does not know, stays as it is;
+    /// values are clamped to `0.0..=1.0`.
     pub fn apply(&self, host: &mut dyn Host) {
-        if let Some(grid) = Grid::decode(&self.grid) {
-            host.set_grid(grid);
-        }
         for state in &self.blocks {
             let Some(kind) = BlockKind::ALL
                 .into_iter()
@@ -227,8 +274,107 @@ impl Preset {
     }
 }
 
-/// A plain file name: a shared preset must not point outside the IR folder, by a path or a
-/// Windows drive such as `C:x.wav`. (An empty name means no IR.)
+impl Preset {
+    /// The host's current sound, as scene 1.
+    pub fn capture(host: &mut dyn Host, name: &str) -> Self {
+        let grid = host.grid().encode();
+        let Snapshot { blocks, globals } = Snapshot::capture(host, true);
+        Self {
+            version: VERSION,
+            name: name.to_string(),
+            grid,
+            blocks,
+            globals,
+            scenes: BTreeMap::new(),
+        }
+    }
+
+    /// Set the host to this preset: the chain and scene 1. An unreadable grid is skipped, so
+    /// nothing the file says can break the grid's rules.
+    pub fn apply(&self, host: &mut dyn Host) {
+        if let Some(grid) = Grid::decode(&self.grid) {
+            host.set_grid(grid);
+        }
+        self.base().apply(host);
+    }
+
+    fn base(&self) -> Snapshot {
+        Snapshot {
+            blocks: self.blocks.clone(),
+            globals: self.globals.clone(),
+        }
+    }
+
+    /// Whether scene `n` (0 for the first) holds a sound. The first always does.
+    pub fn has_scene(&self, n: usize) -> bool {
+        n == 0 || self.scenes.contains_key(&(n as u8))
+    }
+
+    /// Recall scene `n`: its values on the chain as it is now (no chain, no IR).
+    pub fn apply_scene(&self, n: usize, host: &mut dyn Host) {
+        if n == 0 {
+            let mut base = self.base();
+            for b in &mut base.blocks {
+                b.ir = None;
+            }
+            base.apply(host);
+        } else if let Some(scene) = self.scenes.get(&(n as u8)) {
+            scene.apply(host);
+        }
+    }
+
+    /// The same preset: chain, cabinets, every scene.
+    pub fn same(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.grid == other.grid
+            && self.base().same(&other.base())
+            && self.scenes.len() == other.scenes.len()
+            && self
+                .scenes
+                .iter()
+                .all(|(n, s)| other.scenes.get(n).is_some_and(|o| s.same(o)))
+    }
+
+    /// Write the host's sound (`live`, with its `grid`) into scene `n`. The chain and the
+    /// cabinets belong to the whole preset: a block or an IR changed while in scene `n` reaches
+    /// every scene.
+    pub fn track(&mut self, n: usize, live: &Snapshot, grid: String) {
+        self.grid = grid;
+        if n == 0 {
+            self.blocks = live.blocks.clone();
+            self.globals = live.globals.clone();
+        } else if n < SCENES {
+            let mut scene = live.clone();
+            for b in &mut scene.blocks {
+                b.ir = None;
+            }
+            self.scenes.insert(n as u8, scene);
+            adopt(&mut self.blocks, &live.blocks, true);
+        }
+        for scene in self.scenes.values_mut() {
+            adopt(&mut scene.blocks, &live.blocks, false);
+        }
+    }
+
+    /// Scene `n`'s sound without cabinets, if it has one.
+    pub fn scene_snapshot(&self, n: usize) -> Option<Snapshot> {
+        if n == 0 {
+            let mut base = self.base();
+            for b in &mut base.blocks {
+                b.ir = None;
+            }
+            Some(base)
+        } else {
+            self.scenes.get(&(n as u8)).cloned()
+        }
+    }
+
+    /// Empty scene `n`; the first cannot be emptied.
+    pub fn clear_scene(&mut self, n: usize) {
+        self.scenes.remove(&(n as u8));
+    }
+}
+
 fn is_file_name(name: &str) -> bool {
     use std::path::{Component, Path};
     // Presets travel between systems: judge the name by every system's separators.
@@ -274,16 +420,16 @@ impl Bank {
         b
     }
 
-    /// Writes `preset` in `slot` of the bank as it is on disk now, so that a bank saved by
-    /// another instance in the meantime keeps its other slots.
-    pub fn save_slot(
+    /// Writes `preset` (or an empty slot) in `slot` of the bank as it is on disk now, so that a
+    /// bank saved by another instance in the meantime keeps its other slots.
+    pub fn set_slot(
         dir: &Path,
         bank: usize,
         slot: usize,
-        preset: Preset,
+        preset: Option<Preset>,
     ) -> std::io::Result<Self> {
         let mut b = Self::load(dir, bank);
-        b.slots[slot] = Some(preset);
+        b.slots[slot] = preset;
         b.save(dir, bank)?;
         Ok(b)
     }
@@ -425,6 +571,79 @@ mod tests {
         assert_eq!(Preset::capture(&mut b, "Lead"), preset);
     }
 
+    #[test]
+    fn scenes_change_the_sound_but_not_the_chain_or_the_cabinet() {
+        let gain = (BlockKind::Amp, 0, Binding::Amp(AmpControl::Gain));
+        let mut m = sample();
+        let mut preset = Preset::capture(&mut m, "Lead");
+        // Scene 3: more gain, another style; the IR picked meanwhile belongs to the whole preset.
+        m.values.insert(gain, 1.0);
+        m.styles.insert(0, Archetype::ModernHighGain);
+        m.irs.insert(0, "other.wav".into());
+        let live = Snapshot::capture(&mut m, true);
+        preset.track(2, &live, m.grid.encode());
+        assert!(preset.has_scene(0) && preset.has_scene(2) && !preset.has_scene(1));
+        let json = serde_json::to_string(&preset).unwrap();
+        let preset: Preset = serde_json::from_str(&json).unwrap();
+
+        let mut b = Mock::default();
+        preset.apply(&mut b);
+        assert_eq!((b.values[&gain], b.irs[&0].as_str()), (0.8, "other.wav"));
+        b.irs.insert(0, "mine.wav".into());
+        preset.apply_scene(2, &mut b);
+        assert_eq!(b.values[&gain], 1.0);
+        assert_eq!(b.styles[&0], Archetype::ModernHighGain);
+        assert_eq!(b.irs[&0], "mine.wav");
+        preset.apply_scene(0, &mut b);
+        assert_eq!(
+            (b.values[&gain], b.styles[&0]),
+            (0.8, Archetype::BritishLead)
+        );
+        assert_eq!(b.irs[&0], "mine.wav");
+        // Files from before scenes have none.
+        let old: Preset =
+            serde_json::from_str(r#"{"version":1,"name":"x","grid":"g1;1;io;-"}"#).unwrap();
+        assert!(old.scenes.is_empty());
+    }
+
+    #[test]
+    fn tracking_keeps_every_scene_and_notices_edits() {
+        let gain = (BlockKind::Amp, 0, Binding::Amp(AmpControl::Gain));
+        let mut m = sample();
+        let saved = Preset::capture(&mut m, "Lead");
+        let mut work = saved.clone();
+        let live = |m: &mut Mock| (Snapshot::capture(m, true), m.grid.encode());
+        let (l, g) = live(&mut m);
+        work.track(0, &l, g);
+        assert!(work.same(&saved));
+        // A knob moved in scene 2 makes the preset differ, and scene 1 keeps its value.
+        m.values.insert(gain, 0.3);
+        m.irs.insert(0, "other.wav".into());
+        let (l, g) = live(&mut m);
+        work.track(1, &l, g);
+        assert!(!work.same(&saved) && work.has_scene(1));
+        // The scene holds the new gain and no cabinet; the base keeps its gain, the new IR.
+        let cab = |p: &Preset| p.base().blocks.iter().find(|b| b.block == "cab").cloned();
+        assert_eq!(
+            work.scenes[&1]
+                .blocks
+                .iter()
+                .find(|b| b.block == "cab")
+                .unwrap()
+                .ir,
+            None
+        );
+        assert_eq!(cab(&work).unwrap().ir.as_deref(), Some("other.wav"));
+        work.apply_scene(0, &mut m);
+        assert_eq!(m.values[&gain], 0.8);
+        work.apply_scene(1, &mut m);
+        assert_eq!(m.values[&gain], 0.3);
+        // Rounding by a host is no edit.
+        let mut near = work.clone();
+        near.blocks[0].values.values_mut().for_each(|v| *v += 0.001);
+        assert!(near.same(&work));
+    }
+
     /// Files from a newer version, or damaged ones, must not break the host.
     #[test]
     fn unknown_or_bad_content_is_skipped() {
@@ -455,7 +674,7 @@ mod tests {
         assert!(dir.join("bank-d.json").exists());
         // Two instances: a save keeps what the other one wrote.
         let other = Preset::capture(&mut sample(), "Other");
-        Bank::save_slot(&dir, 3, 5, other.clone()).unwrap();
+        Bank::set_slot(&dir, 3, 5, Some(other.clone())).unwrap();
         let both = Bank::load(&dir, 3);
         assert_eq!(both.slots[2], bank.slots[2]);
         assert_eq!(both.slots[5], Some(other));

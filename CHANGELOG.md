@@ -4,6 +4,23 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## 0.4.0-beta.1
+
+Test version: presets and scenes.
+
+- **Presets**: the bottom bar has the preset's name, arrows to step through your presets, **SAVE**
+  (or Ctrl/Cmd+S) and eight **scene** pads. Click the name to open the browser: eight banks of
+  eight presets, with rename, copy, paste and clear on each slot. The name turns amber when
+  the sound differs from the saved one. Load another preset and an **Undo** brings your
+  unsaved edits back for six seconds. The app and the plugin share the same preset files in
+  `Music/Oxidize Amps/Presets`.
+- **Scenes**: eight variations of one sound (clean, crunch, lead…). Switching never moves blocks
+  or changes the cabinet; one SAVE stores the preset with all its scenes.
+- **Settings** (top right) now holds only the audio options.
+- No more volume jumps when you move a block, change an amp's style or load a preset: the sound
+  fades for a few milliseconds.
+- Not yet tested in a DAW on Mac: please report anything odd with presets in the plugin.
+
 ## 0.3.1
 
 - **Smooth plugin window on Mac**: in 0.3.0 the VST3's window could lag behind clicks and

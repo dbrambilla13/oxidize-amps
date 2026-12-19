@@ -1,125 +1,813 @@
-//! The preset strip: the bank, its eight slots and Save. The same in the app and the plugin;
-//! the sound goes through [`Host`], the files through [`amp_ui::preset::Bank`].
+//! Presets in the window: one strip in the bottom bar (previous and next preset, the name that
+//! opens the browser, SAVE, the eight scenes) and the settings dialog. The same in the app and
+//! the plugin; the sound goes through [`Host`], the files through [`amp_ui::preset::Bank`].
+//!
+//! The preset in use is a working copy that follows the sound: knob moves are written into the
+//! current scene every frame, so scenes keep their edits while you switch between them and one
+//! SAVE stores the preset with all of them. The name turns amber when the copy differs from the
+//! file.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use amp_ui::Host;
-use amp_ui::preset::{BANKS, Bank, Preset, SLOTS, bank_name};
-use egui::{RichText, Ui};
+use amp_ui::preset::{BANKS, Bank, Preset, SCENES, SLOTS, Snapshot, bank_name};
+use egui::{Align2, Context, Key, Modifiers, Order, RichText, Sense, Ui, pos2, vec2};
 
-use crate::theme::{ACCENT, DIM, GREY, WHITE};
+use crate::theme::{ACCENT, BLACK, DIM, GREY, WHITE};
 
 const NOTE_TIME: Duration = Duration::from_secs(4);
+const UNDO_TIME: Duration = Duration::from_secs(6);
+/// After a preset or scene is applied a host may still echo old values: the working copy waits
+/// until the sound shows what was applied, or this long.
+const SETTLE: Duration = Duration::from_secs(1);
 
-/// What the strip remembers between frames.
+/// What a slot's menu asks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Act {
+    Save,
+    Paste,
+    Clear,
+}
+
+/// Edits thrown away by loading another preset, kept for [`UNDO_TIME`].
+struct Undo {
+    at: Instant,
+    loc: Option<(usize, usize)>,
+    work: Preset,
+    scene: usize,
+}
+
+/// What the presets remember between frames.
 pub struct PresetBar {
     dir: PathBuf,
-    bank: usize,
+    /// The bank the browser shows, and its presets.
+    view: usize,
     slots: Bank,
-    /// The slot Save writes to and the name field edits.
-    slot: usize,
-    name: String,
+    /// The slot the sound came from, the file as loaded, and the working copy.
+    loaded: Option<(usize, usize)>,
+    saved: Option<Preset>,
+    work: Option<Preset>,
+    scene: usize,
+    /// The sound when an empty scene was chosen: the scene exists once the sound differs.
+    baseline: Option<Snapshot>,
+    /// The sound just applied and how long to wait for the host to show it: a host may echo
+    /// parameters late, and the working copy must not take the old values for edits.
+    expect: Option<(Snapshot, Instant)>,
+    /// Compare with the sound as it settled, not with the file: a file from an older version may
+    /// lack values the sound has, and would show as edited right after it was loaded.
+    rebase: bool,
+    open: bool,
+    /// Opened by SAVE with no slot: the next slot clicked gets the sound.
+    choose: bool,
+    confirm: Option<(usize, usize, Act)>,
+    rename_slot: Option<(usize, usize, String)>,
+    rename_now: Option<String>,
+    clip: Option<Preset>,
+    scene_clip: Option<Snapshot>,
+    undo: Option<Undo>,
     note: Option<(String, Instant)>,
+    reveal: bool,
+}
+
+/// A sound without cabinet names, which a scene never recalls.
+fn stripped(s: &Snapshot) -> Snapshot {
+    let mut s = s.clone();
+    s.blocks.iter_mut().for_each(|b| b.ir = None);
+    s
+}
+
+fn label(bank: usize, slot: usize) -> String {
+    format!("{}{}", bank_name(bank), slot + 1)
 }
 
 impl PresetBar {
     pub fn new(dir: PathBuf) -> Self {
-        let mut bar = Self {
+        Self {
             slots: Bank::load(&dir, 0),
             dir,
-            bank: 0,
-            slot: 0,
-            name: String::new(),
+            view: 0,
+            loaded: None,
+            saved: None,
+            work: None,
+            scene: 0,
+            baseline: None,
+            expect: None,
+            rebase: false,
+            open: false,
+            choose: false,
+            confirm: None,
+            rename_slot: None,
+            rename_now: None,
+            clip: None,
+            scene_clip: None,
+            undo: None,
             note: None,
-        };
-        bar.pick(0);
-        bar
-    }
-
-    fn open_bank(&mut self, bank: usize) {
-        self.bank = bank % BANKS;
-        self.slots = Bank::load(&self.dir, self.bank);
-        self.pick(self.slot);
-    }
-
-    fn pick(&mut self, slot: usize) {
-        self.slot = slot;
-        self.name = self.slots.slots[slot]
-            .as_ref()
-            .map_or_else(String::new, |p| p.name.clone());
+            reveal: false,
+        }
     }
 
     fn say(&mut self, text: impl Into<String>) {
         self.note = Some((text.into(), Instant::now()));
     }
 
-    /// Draws the strip in `ui`'s current layout.
-    pub fn show(&mut self, ui: &mut Ui, host: &mut dyn Host) {
-        ui.label(RichText::new("PRESETS").small().color(GREY));
-        if ui.small_button("<").clicked() {
-            self.open_bank(self.bank + BANKS - 1);
+    fn expect(&mut self, sound: Option<Snapshot>) {
+        self.expect = sound.map(|s| (s, Instant::now() + SETTLE));
+    }
+
+    fn dirty(&self) -> bool {
+        match (&self.saved, &self.work) {
+            (Some(saved), Some(work)) => !saved.same(work),
+            _ => false,
         }
-        ui.label(RichText::new(bank_name(self.bank)).color(WHITE));
-        if ui.small_button(">").clicked() {
-            self.open_bank(self.bank + 1);
+    }
+
+    /// Follow the sound: write it into the current scene.
+    fn sync(&mut self, host: &mut dyn Host) {
+        let live = Snapshot::capture(host, true);
+        let mut settled = true;
+        if let Some((sound, until)) = &self.expect {
+            settled = stripped(&live).same(sound);
+            if !settled && Instant::now() < *until {
+                return;
+            }
+            self.expect = None;
         }
-        for i in 0..SLOTS {
-            let preset = &self.slots.slots[i];
-            let color = if i == self.slot {
+        let grid = host.grid().encode();
+        let work = self.work.get_or_insert_with(|| Preset::capture(host, ""));
+        if self.scene > 0 && !work.has_scene(self.scene) {
+            // An empty scene starts as a copy of the sound it was chosen on.
+            match &self.baseline {
+                Some(b) if b.same(&live) => return,
+                None => {
+                    self.baseline = Some(live);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        work.track(self.scene, &live, grid);
+        if std::mem::take(&mut self.rebase) && settled {
+            self.saved = Some(work.clone());
+        }
+        self.baseline = None;
+    }
+
+    /// Put `work` on the sound, as the file `saved` says it was.
+    fn enter(
+        &mut self,
+        loc: Option<(usize, usize)>,
+        saved: Preset,
+        work: Preset,
+        scene: usize,
+        host: &mut dyn Host,
+    ) {
+        work.apply(host);
+        if scene > 0 {
+            work.apply_scene(scene, host);
+        }
+        self.rebase = saved.same(&work);
+        self.expect(work.scene_snapshot(scene));
+        self.loaded = loc;
+        self.saved = loc.map(|_| saved);
+        self.work = Some(work);
+        self.scene = scene;
+        self.baseline = None;
+        if let Some((bank, _)) = loc.filter(|l| l.0 != self.view) {
+            self.view = bank;
+            self.slots = Bank::load(&self.dir, bank);
+        }
+    }
+
+    /// Load the preset in a slot. Unsaved edits are kept for Undo.
+    fn load(&mut self, bank: usize, slot: usize, host: &mut dyn Host) {
+        let Some(p) = Bank::load(&self.dir, bank).slots[slot].clone() else {
+            return;
+        };
+        // A sound that was never saved is kept too.
+        self.undo = match (self.dirty() || self.loaded.is_none(), &self.work) {
+            (true, Some(work)) => Some(Undo {
+                at: Instant::now(),
+                loc: self.loaded,
+                work: work.clone(),
+                scene: self.scene,
+            }),
+            _ => None,
+        };
+        self.enter(Some((bank, slot)), p.clone(), p, 0, host);
+    }
+
+    fn undo(&mut self, host: &mut dyn Host) {
+        let Some(u) = self.undo.take() else {
+            return;
+        };
+        // A slot cleared or emptied meanwhile is not the sound's home any more.
+        let file = u
+            .loc
+            .and_then(|(b, s)| Bank::load(&self.dir, b).slots[s].clone());
+        let loc = u.loc.filter(|_| file.is_some());
+        let saved = file.unwrap_or_else(|| u.work.clone());
+        self.enter(loc, saved, u.work, u.scene, host);
+    }
+
+    /// The next (`1`) or previous (`-1`) preset that exists, across the banks.
+    fn step(&mut self, direction: isize, host: &mut dyn Host) {
+        let total = (BANKS * SLOTS) as isize;
+        let (bank, slot) = self.loaded.unwrap_or((self.view, 0));
+        let mut at = (bank * SLOTS + slot) as isize;
+        if self.loaded.is_none() && direction > 0 {
+            at -= 1;
+        }
+        for _ in 0..total {
+            at = (at + direction).rem_euclid(total);
+            let (b, s) = (at as usize / SLOTS, at as usize % SLOTS);
+            if Bank::load(&self.dir, b).slots[s].is_some() {
+                self.load(b, s, host);
+                return;
+            }
+        }
+    }
+
+    fn write(&mut self, bank: usize, slot: usize, preset: Option<Preset>) -> bool {
+        match Bank::set_slot(&self.dir, bank, slot, preset) {
+            Ok(b) => {
+                if bank == self.view {
+                    self.slots = b;
+                }
+                true
+            }
+            Err(e) => {
+                self.say(format!("Could not save: {e}"));
+                false
+            }
+        }
+    }
+
+    /// Store the working copy in a slot, which then is the one in use.
+    fn save_to(&mut self, bank: usize, slot: usize, host: &mut dyn Host) {
+        let mut p = self
+            .work
+            .clone()
+            .unwrap_or_else(|| Preset::capture(host, ""));
+        if p.name.trim().is_empty() {
+            p.name = format!("Preset {}", label(bank, slot));
+        }
+        if self.write(bank, slot, Some(p.clone())) {
+            self.loaded = Some((bank, slot));
+            self.saved = Some(p.clone());
+            self.work = Some(p);
+            self.undo = None;
+        }
+    }
+
+    fn save_clicked(&mut self, host: &mut dyn Host) {
+        match self.loaded {
+            Some((b, s)) => self.save_to(b, s, host),
+            None => {
+                self.open = true;
+                self.choose = true;
+            }
+        }
+    }
+
+    fn clear(&mut self, bank: usize, slot: usize) {
+        if self.write(bank, slot, None) && self.loaded == Some((bank, slot)) {
+            self.loaded = None;
+            self.saved = None;
+        }
+    }
+
+    fn rename(&mut self, loc: Option<(usize, usize)>, name: &str) {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        if let Some((b, s)) = loc {
+            let mut p = Bank::load(&self.dir, b).slots[s].clone();
+            if let Some(p) = p.as_mut() {
+                p.name = name.clone();
+            }
+            if p.is_none() || !self.write(b, s, p) {
+                return;
+            }
+        }
+        if loc.is_none() || loc == self.loaded {
+            if let Some(s) = self.saved.as_mut() {
+                s.name = name.clone();
+            }
+            if let Some(w) = self.work.as_mut() {
+                w.name = name;
+            }
+        }
+    }
+
+    /// Choose scene `n`; a scene with a sound is recalled.
+    fn recall_scene(&mut self, n: usize, host: &mut dyn Host) {
+        let Some(work) = self.work.clone() else {
+            return;
+        };
+        self.scene = n;
+        if work.has_scene(n) {
+            work.apply_scene(n, host);
+            self.baseline = None;
+            self.expect(work.scene_snapshot(n));
+        } else {
+            self.baseline = Some(Snapshot::capture(host, true));
+            self.expect = None;
+        }
+        self.rebase = false;
+    }
+
+    fn scene_pads(&mut self, ui: &mut Ui, host: &mut dyn Host) {
+        let mut act = None;
+        for n in 0..SCENES {
+            let has = self.work.as_ref().is_some_and(|w| w.has_scene(n));
+            let color = if n == self.scene {
                 ACCENT
-            } else if preset.is_some() {
+            } else if has {
                 WHITE
             } else {
                 DIM
             };
-            let mut button = ui.button(RichText::new((i + 1).to_string()).color(color));
-            if let Some(p) = preset {
-                button = button.on_hover_text(&p.name);
+            let pad = egui::Button::new(RichText::new((n + 1).to_string()).color(color))
+                .min_size(vec2(24.0, 0.0));
+            let r = ui.add(pad);
+            if r.clicked() {
+                act = Some((n, 0));
             }
-            if button.clicked() {
-                self.pick(i);
-                if let Some(p) = self.slots.slots[i].clone() {
-                    p.apply(host);
-                    self.say(format!("Loaded {}", p.name));
+            r.context_menu(|ui| {
+                if ui.button("Copy").clicked() {
+                    act = Some((n, 1));
+                    ui.close();
+                }
+                let paste = egui::Button::new("Paste");
+                if ui.add_enabled(self.scene_clip.is_some(), paste).clicked() {
+                    act = Some((n, 2));
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(n > 0 && has, egui::Button::new("Reset"))
+                    .clicked()
+                {
+                    act = Some((n, 3));
+                    ui.close();
+                }
+            });
+        }
+        match act {
+            Some((n, 0)) => self.recall_scene(n, host),
+            Some((n, 1)) => {
+                if n != self.scene {
+                    self.recall_scene(n, host);
+                }
+                self.scene_clip = self.work.as_ref().and_then(|w| w.scene_snapshot(n));
+            }
+            Some((n, 2)) => {
+                if let Some(clip) = self.scene_clip.clone() {
+                    self.recall_scene(n, host);
+                    clip.apply(host);
+                    self.expect(Some(stripped(&clip)));
                 }
             }
-        }
-        ui.add(
-            egui::TextEdit::singleline(&mut self.name)
-                .desired_width(110.0)
-                .char_limit(24)
-                .hint_text("name"),
-        );
-        if ui
-            .button(RichText::new("SAVE").color(ACCENT))
-            .on_hover_text("Save the sound in the chosen slot, replacing what is there")
-            .clicked()
-        {
-            let name = match self.name.trim() {
-                "" => format!("{}{}", bank_name(self.bank), self.slot + 1),
-                n => n.to_string(),
-            };
-            let preset = Preset::capture(host, &name);
-            self.name = name;
-            match Bank::save_slot(&self.dir, self.bank, self.slot, preset) {
-                Ok(bank) => {
-                    self.slots = bank;
-                    self.say(format!(
-                        "Saved in {}{}",
-                        bank_name(self.bank),
-                        self.slot + 1
-                    ));
+            Some((n, _)) => {
+                if let Some(w) = self.work.as_mut() {
+                    w.clear_scene(n);
                 }
-                Err(e) => self.say(format!("Could not save: {e}")),
+                if self.scene == n {
+                    self.recall_scene(0, host);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// The strip in the bottom bar, in `ui`'s current (left to right) layout. Returns a folder
+    /// the user asked to open.
+    pub fn quick(&mut self, ui: &mut Ui, host: &mut dyn Host) -> Option<PathBuf> {
+        self.sync(host);
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S)) {
+            self.save_clicked(host);
+        }
+        let dirty = self.dirty();
+
+        if ui.small_button("<").clicked() {
+            self.step(-1, host);
+        }
+        let shown = match (self.loaded, self.work.as_ref()) {
+            (Some((b, s)), Some(w)) => format!("{}  {}", label(b, s), w.name),
+            _ => "Not saved".to_string(),
+        };
+        let name_rect = self.name_box(ui, &shown, dirty);
+        if ui.small_button(">").clicked() {
+            self.step(1, host);
+        }
+        let save = RichText::new("SAVE").color(if dirty { ACCENT } else { WHITE });
+        let save = egui::Button::new(save)
+            .stroke(egui::Stroke::new(1.0, if dirty { ACCENT } else { DIM }));
+        let can_save = dirty || self.loaded.is_none();
+        if ui.add_enabled(can_save, save).clicked() {
+            self.save_clicked(host);
+        }
+        ui.add_space(10.0);
+        ui.label(RichText::new("SCENE").small().color(GREY));
+        self.scene_pads(ui, host);
+        self.show_note(ui);
+
+        self.undo_note(ui, name_rect, host);
+        self.browser(ui.ctx(), name_rect, host);
+        if std::mem::take(&mut self.reveal) {
+            return Some(self.dir.clone());
+        }
+        None
+    }
+
+    /// The name box: a button that opens the browser, a text field while it is renamed.
+    fn name_box(&mut self, ui: &mut Ui, shown: &str, dirty: bool) -> egui::Rect {
+        if let Some(text) = self.rename_now.as_mut() {
+            let edit = ui.add(
+                egui::TextEdit::singleline(text)
+                    .desired_width(220.0)
+                    .char_limit(24),
+            );
+            if !edit.has_focus() && !edit.lost_focus() {
+                edit.request_focus();
+            }
+            if edit.lost_focus() {
+                let cancel = ui.input(|i| i.key_pressed(Key::Escape));
+                let text = std::mem::take(text);
+                self.rename_now = None;
+                if !cancel {
+                    let loc = self.loaded;
+                    self.rename(loc, &text);
+                }
+            }
+            return edit.rect;
+        }
+        let color = if dirty { ACCENT } else { WHITE };
+        let text = format!("{shown}{}", if dirty { "  \u{2022}" } else { "" });
+        let r =
+            ui.add(egui::Button::new(RichText::new(text).color(color)).min_size(vec2(220.0, 0.0)));
+        if r.double_clicked() {
+            self.open = false;
+            self.rename_now = Some(
+                self.work
+                    .as_ref()
+                    .map_or_else(String::new, |w| w.name.clone()),
+            );
+        } else if r.clicked() {
+            self.open = !self.open;
+            self.choose = false;
+            if self.open {
+                self.slots = Bank::load(&self.dir, self.view);
             }
         }
+        r.rect
+    }
+
+    fn undo_note(&mut self, ui: &mut Ui, name_rect: egui::Rect, host: &mut dyn Host) {
+        let Some(u) = &self.undo else {
+            return;
+        };
+        if u.at.elapsed() > UNDO_TIME {
+            self.undo = None;
+            return;
+        }
+        let text = match u.loc {
+            Some((b, s)) => format!("{} {}: changes discarded", label(b, s), u.work.name),
+            None => "Unsaved sound discarded".to_string(),
+        };
+        let mut undo = false;
+        egui::Area::new(egui::Id::NULL.with("undo"))
+            .order(Order::Foreground)
+            .pivot(Align2::RIGHT_BOTTOM)
+            .fixed_pos(pos2(name_rect.right(), name_rect.top() - 6.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style())
+                    .fill(BLACK)
+                    .stroke(egui::Stroke::new(1.0, GREY))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(text).small().color(WHITE));
+                            if ui.button(RichText::new("Undo").color(ACCENT)).clicked() {
+                                undo = true;
+                            }
+                        });
+                    });
+            });
+        if undo {
+            self.undo(host);
+        }
+        // The note disappears by itself: wake up to see it go.
+        ui.ctx().request_repaint_after(Duration::from_millis(250));
+    }
+
+    fn show_note(&mut self, ui: &mut Ui) {
         if let Some((text, at)) = &self.note {
             if at.elapsed() < NOTE_TIME {
                 ui.label(RichText::new(text).small().color(ACCENT));
             } else {
                 self.note = None;
             }
+        }
+    }
+
+    /// The browser above the name box.
+    fn browser(&mut self, ctx: &Context, anchor: egui::Rect, host: &mut dyn Host) {
+        if !self.open {
+            return;
+        }
+        let editing = self.rename_slot.is_some();
+        if !editing && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.close_browser();
+            return;
+        }
+        let mut pick: Option<(usize, Slot)> = None;
+        let mut bank_pick = None;
+        let mut confirm_answer = None;
+        let area = egui::Area::new(egui::Id::NULL.with("browser"))
+            .order(Order::Foreground)
+            .pivot(Align2::RIGHT_BOTTOM)
+            .fixed_pos(pos2(anchor.right(), anchor.top() - 6.0))
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style())
+                    .fill(BLACK)
+                    .stroke(egui::Stroke::new(1.5, WHITE))
+                    .inner_margin(12.0)
+                    .show(ui, |ui| {
+                        ui.set_width(520.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("BANK").small().color(GREY));
+                            for b in 0..BANKS {
+                                let color = if b == self.view { ACCENT } else { WHITE };
+                                if ui
+                                    .button(RichText::new(bank_name(b)).color(color))
+                                    .clicked()
+                                {
+                                    bank_pick = Some(b);
+                                }
+                            }
+                            if self.choose {
+                                ui.label(
+                                    RichText::new("Choose a slot for this sound")
+                                        .small()
+                                        .color(ACCENT),
+                                );
+                            }
+                        });
+                        ui.add_space(8.0);
+                        egui::Grid::new("browser-slots")
+                            .spacing([8.0, 8.0])
+                            .show(ui, |ui| {
+                                for slot in 0..SLOTS {
+                                    self.cell(ui, slot, &mut pick, &mut confirm_answer);
+                                    if slot % 4 == 3 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                        ui.add_space(8.0);
+                        let folder = egui::Label::new(
+                            RichText::new("Open presets folder").small().color(GREY),
+                        )
+                        .sense(Sense::click());
+                        if ui.add(folder).clicked() {
+                            self.reveal = true;
+                        }
+                    });
+            });
+        if let Some(b) = bank_pick {
+            self.view = b;
+            self.slots = Bank::load(&self.dir, b);
+            self.confirm = None;
+            self.rename_slot = None;
+        }
+        if let Some(yes) = confirm_answer {
+            if let (true, Some((b, s, act))) = (yes, self.confirm) {
+                self.do_act(b, s, act, host);
+            }
+            self.confirm = None;
+        }
+        if let Some((slot, what)) = pick {
+            self.slot_action(slot, what, host);
+        }
+        // A click outside closes the browser (menus and the name box are not "outside").
+        let rect = area.response.rect;
+        if let Some(p) = ctx
+            .input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()))
+            .flatten()
+            && !rect.contains(p)
+            && !anchor.contains(p)
+            && ctx
+                .layer_id_at(p)
+                .is_none_or(|l| l.order != Order::Foreground)
+        {
+            self.close_browser();
+        }
+    }
+
+    fn close_browser(&mut self) {
+        self.open = false;
+        self.confirm = None;
+        self.rename_slot = None;
+        self.choose = false;
+    }
+
+    /// One slot of the browser.
+    fn cell(
+        &mut self,
+        ui: &mut Ui,
+        slot: usize,
+        pick: &mut Option<(usize, Slot)>,
+        answer: &mut Option<bool>,
+    ) {
+        let size = vec2(122.0, 44.0);
+        let tag = label(self.view, slot);
+        let here = self.loaded == Some((self.view, slot));
+        let preset = self.slots.slots[slot].clone();
+        if let Some((b, s, act)) = self.confirm
+            && (b, s) == (self.view, slot)
+        {
+            ui.allocate_ui(size, |ui| {
+                let verb = if act == Act::Clear {
+                    "Clear"
+                } else {
+                    "Replace"
+                };
+                ui.label(
+                    RichText::new(format!("{verb} {tag}?"))
+                        .small()
+                        .color(ACCENT),
+                );
+                ui.horizontal(|ui| {
+                    if ui.small_button("Yes").clicked() {
+                        *answer = Some(true);
+                    }
+                    if ui.small_button("No").clicked() {
+                        *answer = Some(false);
+                    }
+                });
+            });
+            return;
+        }
+        if let Some((b, s, text)) = self.rename_slot.as_mut()
+            && (*b, *s) == (self.view, slot)
+        {
+            let edit = ui.add_sized(size, egui::TextEdit::singleline(text).char_limit(24));
+            if !edit.has_focus() && !edit.lost_focus() {
+                edit.request_focus();
+            }
+            if edit.lost_focus() {
+                let cancel = ui.input(|i| i.key_pressed(Key::Escape));
+                let text = std::mem::take(text);
+                self.rename_slot = None;
+                if !cancel {
+                    self.rename(Some((self.view, slot)), &text);
+                }
+            }
+            return;
+        }
+        ui.allocate_ui(size, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.horizontal(|ui| {
+                let (text, color) = match &preset {
+                    Some(p) => (
+                        format!("{tag}\n{}", p.name),
+                        if here { ACCENT } else { WHITE },
+                    ),
+                    None => (tag.clone(), DIM),
+                };
+                let main = egui::Button::new(RichText::new(text).color(color))
+                    .min_size(vec2(92.0, size.y));
+                let r = ui.add(main);
+                if preset.is_none() {
+                    r.clone().on_hover_text("+ Save the sound here");
+                }
+                if r.clicked() {
+                    *pick = Some((
+                        slot,
+                        if preset.is_some() && !self.choose {
+                            Slot::Open
+                        } else {
+                            Slot::Save
+                        },
+                    ));
+                }
+                ui.menu_button("\u{2026}", |ui| {
+                    let filled = preset.is_some();
+                    let mut item = |ui: &mut Ui, text: &str, on: bool, what: Slot| {
+                        if ui.add_enabled(on, egui::Button::new(text)).clicked() {
+                            *pick = Some((slot, what));
+                            ui.close();
+                        }
+                    };
+                    item(ui, "Save current sound here", true, Slot::Save);
+                    item(ui, "Rename", filled, Slot::Rename);
+                    item(ui, "Copy", filled, Slot::Copy);
+                    item(ui, "Paste", self.clip.is_some(), Slot::Paste);
+                    item(ui, "Clear", filled, Slot::Clear);
+                });
+            });
+        });
+    }
+
+    fn slot_action(&mut self, slot: usize, what: Slot, host: &mut dyn Host) {
+        let bank = self.view;
+        // Another instance may have written the bank since it was shown.
+        self.slots = Bank::load(&self.dir, bank);
+        let filled = self.slots.slots[slot].is_some();
+        match what {
+            Slot::Open => {
+                self.load(bank, slot, host);
+                self.open = false;
+            }
+            Slot::Save | Slot::Paste if filled => {
+                let act = if what == Slot::Save {
+                    Act::Save
+                } else {
+                    Act::Paste
+                };
+                self.confirm = Some((bank, slot, act));
+            }
+            Slot::Save => {
+                self.do_act(bank, slot, Act::Save, host);
+                self.open = false;
+            }
+            Slot::Paste => self.do_act(bank, slot, Act::Paste, host),
+            Slot::Clear => self.confirm = Some((bank, slot, Act::Clear)),
+            Slot::Rename => {
+                let name = self.slots.slots[slot]
+                    .as_ref()
+                    .map_or_else(String::new, |p| p.name.clone());
+                self.rename_slot = Some((bank, slot, name));
+            }
+            Slot::Copy => self.clip = self.slots.slots[slot].clone(),
+        }
+    }
+
+    fn do_act(&mut self, bank: usize, slot: usize, act: Act, host: &mut dyn Host) {
+        match act {
+            Act::Save => {
+                self.save_to(bank, slot, host);
+                self.open = false;
+            }
+            Act::Paste => {
+                let clip = self.clip.clone();
+                if self.write(bank, slot, clip) && self.loaded == Some((bank, slot)) {
+                    // The file is another preset now: the sound in use is not saved anywhere.
+                    self.loaded = None;
+                    self.saved = None;
+                }
+            }
+            Act::Clear => self.clear(bank, slot),
+        }
+        self.choose = false;
+    }
+}
+
+/// What was asked of a slot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Open,
+    Save,
+    Rename,
+    Copy,
+    Paste,
+    Clear,
+}
+
+/// The settings dialog: a modal with the audio options; `content` draws them.
+#[derive(Default)]
+pub struct Dialog {
+    pub open: bool,
+}
+
+impl Dialog {
+    pub fn show(&mut self, ctx: &Context, content: impl FnOnce(&mut Ui)) {
+        if !self.open {
+            return;
+        }
+        let frame = egui::Frame::popup(&ctx.global_style())
+            .fill(BLACK)
+            .stroke(egui::Stroke::new(1.5, WHITE))
+            .inner_margin(16.0);
+        let response = egui::Modal::new(egui::Id::NULL.with("settings"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(880.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Audio").color(ACCENT));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Close").clicked() {
+                            self.open = false;
+                        }
+                    });
+                });
+                ui.separator();
+                ui.add_space(6.0);
+                content(ui);
+            });
+        if response.should_close() {
+            self.open = false;
         }
     }
 }

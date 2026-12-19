@@ -970,6 +970,29 @@ written through a temporary file. Preset values are set as gestures, one per bin
 files (`bindings()`, style names) are never renamed. Scenes (8 per preset) and cloud sync
 build on this file format.
 
+Scenes: a preset holds up to 8 (`SCENES`). Scene 1 is the preset's own `blocks` and `globals`;
+scenes 2 to 8 are `scenes` (`{"1": …, "7": …}`, files without it are valid). A scene is a
+`Snapshot`: values of the blocks in the grid and the globals, plus an amp's style, but never
+the grid or an IR name, so recalling one only changes values (and, through the fade, a style).
+There is no "save scene": `PresetBar` keeps a working copy of the preset in use and writes the
+sound into the current scene every frame (`Preset::track`), so edits survive switching scenes
+and one SAVE stores the preset with all its scenes. A chain or cabinet change made in any scene
+belongs to the whole preset. Choosing an empty pad starts it as a copy of the sound (it exists
+once the sound differs). After a preset or scene is applied the working copy waits until the sound
+shows it (at most a second), because hosts echo old parameter values later. The name turns amber with a dot when
+the copy differs from the file (`Preset::same`, values within 0.005).
+
+The window: the bottom bar's strip (`PresetBar::quick`): previous and next preset across the
+banks, the name (click opens the browser: banks A to H, 4x2 slots, a "…" menu per slot with
+Save current sound here, Rename, Copy, Paste, Clear; replacing or clearing a filled slot asks
+inside the slot; double-click renames), SAVE (also Ctrl/Cmd+S; with no slot yet it opens the
+browser to choose one) and the 8 scene pads (right-click: Copy, Paste, Reset). Loading a preset
+over unsaved edits is instant and offers "Undo" for 6 seconds. One **Settings** button in the
+top bar opens a modal (`Dialog`) with the audio options only (the app's device settings; in the
+plugin only the guitar's input channel, the host owns the rest). The plugin's style set from
+the window is remembered for a second (`Gui::style`), because a preset sets the style and then
+the knobs that belong to it.
+
 **Copies** (`Host::select`). Each copy of a block is a block of its own, with its own
 parameters: the first keeps the old ids (`style`, `gain`…, `od_on`…, `cab`, `amp_on`,
 `jumped`, IR in `cab-ir`), the others have new ones with a prefix: `amp2_…` for the second
@@ -1047,7 +1070,7 @@ the drawing, so changing toolkit means writing a renderer and nothing more:
   the plugin's real window without a host, to look at it (to play there is the app).
 - `amp-app`: implements `Host` on the settings saved in `settings.json` and uses the same
   grid and bars as the plugin, plus the input and output meters, the audio status bar and
-  the collapsible **Audio settings** panel.
+  the Audio options in the Settings dialog.
 
 Commercial simulation plugins are mostly C++ with JUCE and bitmap graphics (photographs or
 3D renders, filmstrip knobs). Should that look be needed, a renderer drawing images instead
@@ -1137,7 +1160,7 @@ Finally `packaging/macos/package-release.sh` assembles the release package,
 `amp-app` does not use nice-plug's standalone wrapper: that one opens a device only with
 exactly the plugin layout's channels, does not let you change interface while running and,
 if it fails, silently falls back to a dummy backend. The first tries on a Mac stayed silent
-because of that. The app instead has an **Audio settings** panel, like amp simulator apps:
+because of that. The app instead has the Audio options in the Settings dialog, like amp simulator apps:
 
 - input and output device (or the system ones), the guitar input among all of the device's,
   the output pair, sample rate and buffer (32–1024); every change (and the **Restart

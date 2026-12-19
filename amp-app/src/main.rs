@@ -79,7 +79,8 @@ struct App {
     outputs: Vec<DeviceInfo>,
     ir_dir: PathBuf,
     irs: Vec<String>,
-    show_audio: bool,
+    /// The settings dialog (Audio and Presets), taken out of the app while it draws.
+    dialog: amp_ui_egui::Dialog,
     /// When to reopen the audio streams after stopping them on a settings change.
     pending_restart: Option<Instant>,
     /// Meter readings in dBFS, falling slowly.
@@ -120,7 +121,7 @@ impl App {
             outputs: Vec::new(),
             irs: amp_ir::list_irs(&ir_dir),
             ir_dir,
-            show_audio: false,
+            dialog: amp_ui_egui::Dialog::default(),
             pending_restart: None,
             meters: (-90.0, -90.0),
             cpu: 0.0,
@@ -137,7 +138,7 @@ impl App {
         app.rescan();
         app.start_engine();
         // Without working audio the settings are the first thing to see.
-        app.show_audio = app.engine.is_none();
+        app.dialog.open = app.engine.is_none();
         app
     }
 
@@ -756,13 +757,13 @@ impl eframe::App for App {
                     }
                     // Right to left: added from the window's edge inwards.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = RichText::new("Audio settings").color(if self.show_audio {
+                        let label = RichText::new("Settings").color(if self.dialog.open {
                             ACCENT
                         } else {
                             WHITE
                         });
                         if ui.button(label).clicked() {
-                            self.show_audio = !self.show_audio;
+                            self.dialog.open = !self.dialog.open;
                         }
                         ui.add_space(12.0);
                         meter(ui, "OUT", self.meters.1);
@@ -783,15 +784,6 @@ impl eframe::App for App {
             .exact_size(STATUS_H)
             .frame(bar_frame)
             .show(ui, |ui| self.status_bar(ui));
-
-        if self.show_audio {
-            let settings_frame = egui::Frame::new()
-                .fill(BLACK)
-                .inner_margin(egui::Margin::symmetric(MARGIN as i8, 10));
-            egui::Panel::top("audio-settings")
-                .frame(settings_frame)
-                .show(ui, |ui| self.audio_settings(ui));
-        }
 
         egui::Panel::bottom("output")
             .exact_size(BAR_H)
@@ -823,7 +815,10 @@ impl eframe::App for App {
                         let left_to_right = egui::Layout::left_to_right(egui::Align::Center);
                         if let Some(mut bar) = self.presets.take() {
                             let selected = self.selected;
-                            ui.with_layout(left_to_right, |ui| bar.show(ui, self));
+                            let folder = ui.with_layout(left_to_right, |ui| bar.quick(ui, self));
+                            if let Some(dir) = folder.inner {
+                                amp_ir::reveal(&dir);
+                            }
                             self.selected = selected;
                             self.presets = Some(bar);
                         }
@@ -840,6 +835,10 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BLACK).inner_margin(MARGIN))
             .show(ui, |ui| amp_ui_egui::chain(ui, self));
+
+        let mut dialog = std::mem::take(&mut self.dialog);
+        dialog.show(&ctx, |ui| self.audio_settings(ui));
+        self.dialog = dialog;
 
         self.apply();
         if self.restart_due(Instant::now()) {
@@ -869,7 +868,7 @@ mod tests {
             outputs: Vec::new(),
             ir_dir: PathBuf::from("."),
             irs: vec!["cab.wav".to_owned()],
-            show_audio: false,
+            dialog: amp_ui_egui::Dialog::default(),
             pending_restart: None,
             meters: (-90.0, -90.0),
             cpu: 0.0,
