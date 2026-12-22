@@ -17,7 +17,7 @@ use amp_core::Archetype;
 use serde::{Deserialize, Serialize};
 
 use crate::grid::MAX_ROWS;
-use crate::{Binding, BlockId, BlockKind, Grid, Host};
+use crate::{Binding, BlockId, BlockKind, Grid, Host, PEDAL_KINDS};
 
 /// Presets in a bank.
 pub const SLOTS: usize = 8;
@@ -83,6 +83,26 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("tone", Binding::ModTone),
             ("mix", Binding::ModMix),
         ],
+    }
+}
+
+/// The pedal's type is saved as its position / 3, from when there were four: files keep their
+/// pedal as the list grows (a later type is above 1).
+fn pedal_type_scale() -> f32 {
+    (PEDAL_KINDS.len() - 1) as f32 / 3.0
+}
+
+fn to_file(b: Binding, travel: f32) -> f32 {
+    match b {
+        Binding::PedalType => travel * pedal_type_scale(),
+        _ => travel,
+    }
+}
+
+fn from_file(b: Binding, value: f32) -> f32 {
+    match b {
+        Binding::PedalType => value / pedal_type_scale(),
+        _ => value,
     }
 }
 
@@ -233,7 +253,7 @@ impl Snapshot {
                     ir: (kind == BlockKind::Cab && with_ir).then(|| host.ir()),
                     values: bindings(kind)
                         .iter()
-                        .map(|(key, b)| (key.to_string(), host.value(*b)))
+                        .map(|(key, b)| (key.to_string(), to_file(*b, host.value(*b))))
                         .collect(),
                 });
             }
@@ -271,7 +291,7 @@ impl Snapshot {
             }
             for (key, value) in &state.values {
                 if let Some((_, b)) = bindings(kind).iter().find(|(k, _)| k == key) {
-                    set(host, *b, *value);
+                    set(host, *b, from_file(*b, *value));
                 }
             }
         }
@@ -459,6 +479,27 @@ mod tests {
     use super::*;
     use crate::{AmpControl, Binding};
     use std::collections::HashMap;
+
+    #[test]
+    fn a_preset_keeps_its_pedal_as_the_list_grows() {
+        let scale = Binding::PedalType.scale();
+        for i in 0..PEDAL_KINDS.len() {
+            let mut host = Mock::default();
+            host.select(BlockId::new(BlockKind::Overdrive, 0));
+            host.set(Binding::PedalType, scale.travel(i as f32));
+            let mut saved = Snapshot::capture(&mut host, false);
+            let state = saved
+                .blocks
+                .iter_mut()
+                .find(|b| b.block == "overdrive")
+                .unwrap();
+            // What 0.4.0-beta.1 and beta.2 wrote for their four pedals.
+            assert!((state.values["type"] - i as f32 / 3.0).abs() < 1e-5);
+            host.set(Binding::PedalType, 0.0);
+            saved.apply(&mut host);
+            assert_eq!(scale.plain(host.value(Binding::PedalType)), i as f32);
+        }
+    }
 
     /// A host over a map, with one value per binding, copy and kind.
     #[derive(Default)]
