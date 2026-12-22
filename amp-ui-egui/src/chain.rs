@@ -183,12 +183,14 @@ fn face_of(item: Item, host: &dyn Host) -> Face {
     match item {
         Item::In => faces::input(),
         Item::Out => faces::output(),
-        Item::Block(id) if id.kind == BlockKind::Overdrive && is_booster(host) => Face {
-            drawing: &faces::BOOST_DRAWING,
-            ..faces::face(id.kind, host.archetype())
-        },
-        Item::Block(id) => faces::face(id.kind, host.archetype()),
+        Item::Block(id) => block_face(id.kind, host),
     }
+}
+
+/// The face of the selected copy of `kind`, for the model it is now.
+fn block_face(kind: BlockKind, host: &dyn Host) -> Face {
+    let model = current_model(host, kind).unwrap_or_default();
+    faces::face(kind, host.archetype(), model)
 }
 
 fn is_booster(host: &dyn Host) -> bool {
@@ -1008,7 +1010,7 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
 fn set_up(host: &mut dyn Host, block: BlockId, i: usize) {
     host.select(block);
     set_model(host, block.kind, i);
-    if let Some(power) = faces::face(block.kind, host.archetype()).power {
+    if let Some(power) = block_face(block.kind, host).power {
         gesture(host, power, 1.0);
     }
 }

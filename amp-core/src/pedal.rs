@@ -15,8 +15,8 @@ pub struct Pedal {
     sample_rate: f32,
     oversampler: Oversampler,
     overdrive: Overdrive,
-    /// Drive, Tone and Level.
-    knobs: [Smoothed; 3],
+    /// Drive, Tone, Bass and Level.
+    knobs: [Smoothed; 4],
     /// 0 bypassed, 1 on: a short crossfade so the switch does not click.
     mix: Smoothed,
     /// Full scale to the volts the circuit sees: the Input trim, so that in front of the amp the
@@ -37,7 +37,7 @@ impl Pedal {
             sample_rate,
             oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
             overdrive: Overdrive::new(controls.kind.values(), sample_rate as f64 * 4.0),
-            knobs: [controls.drive, controls.tone, controls.level]
+            knobs: [controls.drive, controls.tone, controls.bass, controls.level]
                 .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
             mix: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
             volts: Smoothed::new(1.0, SMOOTHING_MS, sample_rate * 4.0),
@@ -82,11 +82,13 @@ impl Pedal {
 
     /// `input_db` is the amp's Input trim. Real-time safe.
     pub fn set_controls(&mut self, controls: OverdriveControls, input_db: f32) {
-        for (knob, target) in
-            self.knobs
-                .iter_mut()
-                .zip([controls.drive, controls.tone, controls.level])
-        {
+        let controls = controls.as_built();
+        for (knob, target) in self.knobs.iter_mut().zip([
+            controls.drive,
+            controls.tone,
+            controls.bass,
+            controls.level,
+        ]) {
             knob.set_target(target.clamp(0.0, 1.0));
         }
         self.on = controls.on;
@@ -109,8 +111,8 @@ impl Pedal {
         if self.active != self.wanted && self.mix.current() < 1e-3 {
             self.active = self.wanted;
             self.overdrive.set_values(self.active.values());
-            let [drive, tone, level] = self.knobs.each_ref().map(|k| k.current() as f64);
-            self.overdrive.set_knobs(drive, tone, level);
+            let [drive, tone, bass, level] = self.knobs.each_ref().map(|k| k.current() as f64);
+            self.overdrive.set_knobs(drive, tone, bass, level);
             self.mix.set_target(self.mix_target());
         }
     }
@@ -130,8 +132,8 @@ impl Pedal {
         {
             knob.snap();
         }
-        let [drive, tone, level] = self.knobs.each_ref().map(|k| k.target() as f64);
-        self.overdrive.set_knobs(drive, tone, level);
+        let [drive, tone, bass, level] = self.knobs.each_ref().map(|k| k.target() as f64);
+        self.overdrive.set_knobs(drive, tone, bass, level);
         self.overdrive.reset();
         self.clock = 0;
     }
@@ -154,11 +156,11 @@ impl Pedal {
         } = self;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
-                let [drive, tone, level] = knobs.each_mut().map(|k| k.next_value() as f64);
+                let [drive, tone, bass, level] = knobs.each_mut().map(|k| k.next_value() as f64);
                 *clock += 1;
                 if *clock >= KNOB_UPDATE_EVERY {
                     *clock = 0;
-                    overdrive.set_knobs(drive, tone, level);
+                    overdrive.set_knobs(drive, tone, bass, level);
                 }
                 let scale = volts.next_value() as f64;
                 let mix = mix.next_value() as f64;

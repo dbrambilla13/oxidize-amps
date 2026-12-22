@@ -212,6 +212,9 @@ struct Args {
     /// Overdrive tone, 0 to 10.
     #[arg(long, default_value_t = 5.0)]
     od_tone: f32,
+    /// Overdrive bass, 0 to 10 (the pedals that have it).
+    #[arg(long, default_value_t = 5.0)]
+    od_bass: f32,
     /// Overdrive level, 0 to 10.
     #[arg(long, default_value_t = 5.0)]
     od_level: f32,
@@ -782,6 +785,7 @@ fn render(args: Args) -> Result<()> {
             kind: args.od_type.into(),
             drive: args.od_drive / 10.0,
             tone: args.od_tone / 10.0,
+            bass: args.od_bass / 10.0,
             level: args.od_level / 10.0,
         },
         ..Controls::default()

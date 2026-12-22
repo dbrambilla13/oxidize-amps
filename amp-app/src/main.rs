@@ -488,6 +488,7 @@ impl Host for App {
             Binding::PedalType => binding.scale().travel(pedal.kind.index() as f32),
             Binding::PedalDrive => pedal.drive / 10.0,
             Binding::PedalTone => pedal.tone / 10.0,
+            Binding::PedalBass => pedal.bass / 10.0,
             Binding::PedalLevel => pedal.level / 10.0,
             Binding::CabOn => f32::from(u8::from(amp.cab(sel.cab).0)),
             Binding::AmpOn => f32::from(u8::from(model.amp_on)),
@@ -567,6 +568,7 @@ impl Host for App {
             }
             Binding::PedalDrive => amp.pedal_mut(sel.pedal).drive = knob,
             Binding::PedalTone => amp.pedal_mut(sel.pedal).tone = knob,
+            Binding::PedalBass => amp.pedal_mut(sel.pedal).bass = knob,
             Binding::PedalLevel => amp.pedal_mut(sel.pedal).level = knob,
             Binding::CabOn => *amp.cab_on_mut(sel.cab) = on,
             Binding::AmpOn => amp.model_mut(sel.amp).amp_on = on,

@@ -436,6 +436,8 @@ struct PedalParams {
     tone: FloatParam,
     #[id = "od_level"]
     level: FloatParam,
+    #[id = "od_bass"]
+    bass: FloatParam,
 }
 
 impl PedalParams {
@@ -447,6 +449,7 @@ impl PedalParams {
             drive: knob(&format!("{name} drive")),
             tone: knob(&format!("{name} tone")),
             level: knob(&format!("{name} level")),
+            bass: knob(&format!("{name} bass")),
         }
     }
 }
@@ -981,6 +984,7 @@ impl AmpParams {
             kind: p.kind.value().into(),
             drive: p.drive.value() / 10.0,
             tone: p.tone.value() / 10.0,
+            bass: p.bass.value() / 10.0,
             level: p.level.value() / 10.0,
         }
     }
@@ -1369,6 +1373,8 @@ mod tests {
             "od_tone",
             "od_level",
             "od_type",
+            "od_bass",
+            "od4_od_bass",
             "od4_od_type",
             "cab",
             "amp2_style",

@@ -637,6 +637,7 @@ mod tests {
             kind: crate::OverdriveKind::Gold,
             drive: 1.0,
             tone: 0.0,
+            bass: 0.5,
             level: 1.0,
         };
         assert_eq!(plain, render_with(knobs, &x, sr));

@@ -135,6 +135,7 @@ pub enum Binding {
     PedalType,
     PedalDrive,
     PedalTone,
+    PedalBass,
     PedalLevel,
     CabOn,
     /// The In block's noise gate.
@@ -309,7 +310,11 @@ impl Binding {
             Binding::GateRelease => s.travel(gate::DEFAULT_RELEASE_MS),
             Binding::HighPassHz => s.travel(filters::DEFAULT_HIGH_PASS_HZ),
             Binding::LowPassHz => s.travel(filters::DEFAULT_LOW_PASS_HZ),
-            Binding::Amp(_) | Binding::PedalDrive | Binding::PedalTone | Binding::PedalLevel => 0.5,
+            Binding::Amp(_)
+            | Binding::PedalDrive
+            | Binding::PedalTone
+            | Binding::PedalBass
+            | Binding::PedalLevel => 0.5,
             Binding::PathLevel(_) => s.travel(0.0),
             Binding::PathPan(_) => 0.5,
         }
@@ -321,6 +326,7 @@ impl Binding {
             Binding::Amp(_)
             | Binding::PedalDrive
             | Binding::PedalTone
+            | Binding::PedalBass
             | Binding::PedalLevel
             | Binding::DelayFeedback
             | Binding::DelayTone
@@ -432,7 +438,8 @@ pub fn delay_kind_at(index: f32) -> amp_core::DelayKind {
 pub enum ControlKind {
     /// A 0–10 knob; its radius is half the rect's width.
     Knob,
-    /// A two-position switch.
+    /// A two-position switch, on from 0.5 up: it can also drive a knob's binding, for a pedal
+    /// that has a switch in its place.
     Toggle,
     /// A row of named positions ([`Scale::Steps`]); a click picks one.
     Choice,

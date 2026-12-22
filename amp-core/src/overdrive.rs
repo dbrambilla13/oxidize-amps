@@ -50,6 +50,8 @@ pub enum ToneShape {
         q: f64,
         max_db: f64,
     },
+    /// An active Baxandall stage with Bass and Treble, flat with both at noon (see [`Baxandall`]).
+    Baxandall,
 }
 
 /// Component values.
@@ -186,19 +188,14 @@ impl OverdriveValues {
     /// Reference: Xotic BB Preamp. A transistor stage (about ×3) before an op-amp clipping
     /// stage like the TS808's, but with 100 nF to ground (fuller bass), 51 pF across the
     /// feedback and two diodes in series each way (more headroom, symmetric), then an active
-    /// treble of ±15 dB around 2 kHz (the pedal's Bass is left flat). Values are typical.
+    /// Bass and Treble of ±15 dB. Values are typical.
     pub const BB: Self = Self {
         pre_gain: 3.0,
         c_ground: 100e-9,
         r_drive: 33e3,
         diodes_up: 2.0,
         diodes_down: 2.0,
-        tone: ToneShape::Shelf {
-            hz: 2_000.0,
-            r_a: 2.2e3,
-            pot: 10e3,
-            r_b: 2.2e3,
-        },
+        tone: ToneShape::Baxandall,
         top_hz: 10_000.0,
         level_max: 0.35,
         ..Self::TS808
@@ -207,9 +204,9 @@ impl OverdriveValues {
     /// Reference: Xotic RC Booster. A non-inverting stage, gain 1 + Rf / 22k with a 250k pot:
     /// unity to ×12 (+22 dB), flat down to the deep bass (1 µF to ground). Three silicon diodes
     /// in series each way in the feedback round off what the boost adds above about 1.5 V, so
-    /// it gives before it hits the rails. Tone is a gentle ±6 dB treble trim from 1 kHz, flat at
-    /// noon. Level at noon is unity, so Drive 0 leaves the guitar as it was. Values from
-    /// builders' traces; the pot's taper and the Tone are ours.
+    /// it gives before it hits the rails. Then the BB's active Bass and Treble, ±15 dB. Level at
+    /// noon is unity, so Drive 0 leaves the guitar as it was. Values from builders' traces; the
+    /// pot's taper is ours.
     pub const CLEAN: Self = Self {
         r_ground: 22e3,
         c_ground: 1e-6,
@@ -218,12 +215,7 @@ impl OverdriveValues {
         c_feedback: 0.0,
         diodes_up: 3.0,
         diodes_down: 3.0,
-        tone: ToneShape::Shelf {
-            hz: 1_000.0,
-            r_a: 4.7e3,
-            pot: 4.7e3,
-            r_b: 4.7e3,
-        },
+        tone: ToneShape::Baxandall,
         top_hz: 20_000.0,
         input_hp: 5.0,
         level_max: 2.0,
@@ -232,8 +224,8 @@ impl OverdriveValues {
 
     /// Reference: Xotic EP Booster, a one-FET preamp after the Echoplex EP-3's: +3 dB at Drive 0
     /// to +20 dB. Fitted to NAM captures of three units: a gentle roll-off from 5.2 kHz, the
-    /// "vintage" setting's treble cut (−8 dB from 2 kHz; Tone 0 here, noon is the flat one,
-    /// more is ours), and a stage that bends one way first and then hits the other end, so even
+    /// treble cut with its Bright switch off (−8 dB from 2 kHz; Tone 0 here, noon is the flat
+    /// one), and a stage that bends one way first and then hits the other end, so even
     /// harmonics come before odd ones. The captures don't state volts: clipping near 3 V is
     /// what a FET has on a 9 V supply.
     pub const TAPE: Self = Self {
@@ -283,7 +275,8 @@ impl OverdriveValues {
     /// room one way and 6 V the other, so it bends early and asymmetrically: even harmonics.
     /// The diodes stand in for the transistor: their values are fitted to a SPICE run of the
     /// circuit (`spice/treble_booster.cir`), 1 kHz at 10 to 100 mV. The original always runs at
-    /// full gain, Drive 10 here, and Level at noon is its volume full up. Tone is ours: the top end the pickup loses into that low input.
+    /// full gain, Drive 10 here, and its one knob, Boost, is a volume: Level. The low-pass is the
+    /// top end the pickup loses into that low input.
     pub const TREBLE: Self = Self {
         r_ground: 1e3,
         c_ground: 10e-6,
@@ -302,7 +295,7 @@ impl OverdriveValues {
         },
         top_hz: 14_000.0,
         input_hp: 2_600.0,
-        level_max: 2.0,
+        level_max: 1.0,
         ..Self::TS808
     };
 }
@@ -382,8 +375,32 @@ pub struct OverdriveControls {
     pub on: bool,
     pub kind: OverdriveKind,
     pub drive: f32,
+    /// The treble, where the pedal has a Bass too.
     pub tone: f32,
+    pub bass: f32,
     pub level: f32,
+}
+
+impl OverdriveControls {
+    /// The knobs as the original has them: one it lacks stays where the circuit has it fixed,
+    /// whatever its value, and one that is a switch there takes its two positions.
+    pub fn as_built(self) -> Self {
+        match self.kind {
+            OverdriveKind::Treble => Self {
+                drive: 1.0,
+                tone: 0.5,
+                ..self
+            },
+            OverdriveKind::Mid => Self { level: 0.5, ..self },
+            // Tone is the Bright switch, Level the +3 dB one (3.3 to 4.3 dB in a capture pair).
+            OverdriveKind::Tape => Self {
+                tone: if self.tone < 0.5 { 0.0 } else { 0.5 },
+                level: if self.level < 0.5 { 0.354 } else { 0.5 },
+                ..self
+            },
+            _ => self,
+        }
+    }
 }
 
 impl Default for OverdriveControls {
@@ -393,6 +410,7 @@ impl Default for OverdriveControls {
             kind: OverdriveKind::default(),
             drive: 0.5,
             tone: 0.5,
+            bass: 0.5,
             level: 0.5,
         }
     }
@@ -442,6 +460,111 @@ impl Peaking {
     }
 }
 
+/// A resistor and a capacitor in series, trapezoidal: `i = g (v − e)`.
+#[derive(Debug, Clone, Copy, Default)]
+struct SeriesRc {
+    g: f64,
+    k: f64,
+    e: f64,
+}
+
+impl SeriesRc {
+    fn set(&mut self, r: f64, k: f64) {
+        self.g = 1.0 / (r + k);
+        self.k = k;
+    }
+
+    #[inline]
+    fn step(&mut self, v: f64) {
+        self.e += 2.0 * self.k * self.g * (v - self.e);
+    }
+}
+
+/// A resistor in series with (pot section ∥ capacitor), trapezoidal: `i = g (v − r h)`.
+#[derive(Debug, Clone, Copy, Default)]
+struct ShuntedRc {
+    g: f64,
+    r: f64,
+    gc: f64,
+    h: f64,
+}
+
+impl ShuntedRc {
+    fn set(&mut self, series: f64, pot: f64, gc: f64) {
+        self.r = pot / (1.0 + gc * pot);
+        self.g = 1.0 / (series + self.r);
+        self.gc = gc;
+    }
+
+    #[inline]
+    fn e(&self) -> f64 {
+        self.r * self.h
+    }
+
+    #[inline]
+    fn step(&mut self, v: f64) {
+        let across = self.r * (self.g * (v - self.e()) + self.h);
+        self.h = 2.0 * self.gc * across - self.h;
+    }
+}
+
+/// The active tone stage of the BB Preamp and the RC Booster, around an inverting op-amp (here
+/// without the inversion). Bass: 10k, a 50k linear pot with 33 nF from the wiper to each end,
+/// 10k, and 33k from the wiper to the op-amp. Treble: 4.7k and 4.7 nF at each end of a 50k
+/// linear pot whose wiper is on the op-amp. The parts are those of builders' lists; how they
+/// connect is the standard circuit, and it gives the ±15 dB of the manuals.
+#[derive(Debug, Clone, Copy, Default)]
+struct Baxandall {
+    bass_in: ShuntedRc,
+    bass_out: ShuntedRc,
+    treble_in: SeriesRc,
+    treble_out: SeriesRc,
+}
+
+impl Baxandall {
+    const POT: f64 = 50e3;
+    const BASS_END: f64 = 10e3;
+    const BASS_C: f64 = 33e-9;
+    const BASS_WIPER: f64 = 33e3;
+    const TREBLE_END: f64 = 4.7e3;
+    const TREBLE_C: f64 = 4.7e-9;
+
+    fn set(&mut self, bass: f64, treble: f64, t: f64) {
+        let gc = 2.0 * Self::BASS_C / t;
+        self.bass_in
+            .set(Self::BASS_END, Self::POT * (1.0 - bass), gc);
+        self.bass_out.set(Self::BASS_END, Self::POT * bass, gc);
+        let k = t / (2.0 * Self::TREBLE_C);
+        self.treble_in
+            .set(Self::TREBLE_END + Self::POT * (1.0 - treble), k);
+        self.treble_out
+            .set(Self::TREBLE_END + Self::POT * treble, k);
+    }
+
+    #[inline]
+    fn process(&mut self, x: f64) -> f64 {
+        let (bi, bo) = (self.bass_in, self.bass_out);
+        let (ti, to) = (self.treble_in, self.treble_out);
+        // The currents into the op-amp's input add up to zero. The bass wiper's share:
+        let s = 1.0 / (1.0 + Self::BASS_WIPER * (bi.g + bo.g));
+        let from_in = s * (bi.g * (x - bi.e()) - bo.g * bo.e()) + ti.g * (x - ti.e) - to.g * to.e;
+        let y = -from_in / (s * bo.g + to.g);
+        let wiper = s * Self::BASS_WIPER * (bi.g * (x - bi.e()) + bo.g * (y - bo.e()));
+        self.bass_in.step(x - wiper);
+        self.bass_out.step(y - wiper);
+        self.treble_in.step(x);
+        self.treble_out.step(y);
+        -y
+    }
+
+    fn reset(&mut self) {
+        self.bass_in.h = 0.0;
+        self.bass_out.h = 0.0;
+        self.treble_in.e = 0.0;
+        self.treble_out.e = 0.0;
+    }
+}
+
 /// One-pole low-pass by the matched-pole method; cheap to retune.
 #[derive(Debug, Clone, Copy, Default)]
 struct OnePole {
@@ -477,6 +600,7 @@ pub struct Overdrive {
     clean: f64,
     shelf: f64,
     peak: Peaking,
+    baxandall: Baxandall,
     input_hp: OnePole,
     tone_lp: OnePole,
     top_lp: OnePole,
@@ -500,6 +624,7 @@ impl Overdrive {
             clean: 0.0,
             shelf: 0.0,
             peak: Peaking::default(),
+            baxandall: Baxandall::default(),
             input_hp: OnePole::default(),
             tone_lp: OnePole::default(),
             top_lp: OnePole::default(),
@@ -523,7 +648,7 @@ impl Overdrive {
         self.input_hp.set(self.v.input_hp, sample_rate);
         self.top_lp.set(self.v.top_hz, sample_rate);
         self.bass_lp.set(self.v.bass_hz, sample_rate);
-        self.set_knobs(0.5, 0.5, 1.0);
+        self.set_knobs(0.5, 0.5, 0.5, 1.0);
         self.reset();
     }
 
@@ -537,12 +662,13 @@ impl Overdrive {
         self.tone_lp.y = 0.0;
         self.peak.x = [0.0; 2];
         self.peak.y = [0.0; 2];
+        self.baxandall.reset();
         self.top_lp.y = 0.0;
         self.bass_lp.y = 0.0;
     }
 
     /// Set the knobs. Cheap: call it every few samples while they move.
-    pub fn set_knobs(&mut self, drive: f64, tone: f64, level: f64) {
+    pub fn set_knobs(&mut self, drive: f64, tone: f64, bass: f64, level: f64) {
         let v = &self.v;
         let drive = drive.clamp(0.0, 1.0);
         // Audio-taper pots: about 10% at noon.
@@ -556,7 +682,6 @@ impl Overdrive {
             ToneShape::LowPass { low, high, taper } => {
                 let corner = low * (high / low).powf(tone.powf(taper));
                 self.tone_lp.set(corner, self.sample_rate);
-                self.shelf = 0.0;
             }
             ToneShape::Shelf { hz, r_a, pot, r_b } => {
                 self.tone_lp.set(hz, self.sample_rate);
@@ -570,8 +695,8 @@ impl Overdrive {
             } => {
                 let centre = 1.0 / ((1.0 - tone) / low + tone / high);
                 self.peak.set(centre, q, max_db * drive, self.sample_rate);
-                self.shelf = 0.0;
             }
+            ToneShape::Baxandall => self.baxandall.set(bass.clamp(0.0, 1.0), tone, self.t),
         }
         self.level = v.level_max * level.clamp(0.0, 1.0);
     }
@@ -635,13 +760,14 @@ impl Overdrive {
 
         let summed = clipped + self.clean * x + v.bass_feed * self.bass_lp.process(x);
 
-        let lp = self.tone_lp.process(summed);
-        let toned = if matches!(v.tone, ToneShape::Peak { .. }) {
-            self.peak.process(summed)
-        } else if self.shelf > 0.0 {
-            lp + self.shelf * (summed - lp)
-        } else {
-            lp
+        let toned = match v.tone {
+            ToneShape::LowPass { .. } => self.tone_lp.process(summed),
+            ToneShape::Shelf { .. } => {
+                let lp = self.tone_lp.process(summed);
+                lp + self.shelf * (summed - lp)
+            }
+            ToneShape::Peak { .. } => self.peak.process(summed),
+            ToneShape::Baxandall => self.baxandall.process(summed),
         };
         self.top_lp.process(toned) * self.level
     }
@@ -659,7 +785,7 @@ mod tests {
 
     fn run_kind(kind: OverdriveKind, drive: f64, tone: f64, hz: f64, amp: f64) -> Vec<f64> {
         let mut od = Overdrive::new(kind.values(), SR);
-        od.set_knobs(drive, tone, 1.0);
+        od.set_knobs(drive, tone, 0.5, 1.0);
         let n = (SR * 0.3) as usize;
         let out: Vec<f64> = (0..n)
             .map(|i| od.process(amp * (TAU * hz * i as f64 / SR).sin()))
@@ -775,6 +901,52 @@ mod tests {
             let ratio = harmonic(&bright, 6_000.0, 1.0) / harmonic(&dark, 6_000.0, 1.0);
             assert!(ratio > 8.0, "{kind:?} treble range at 6 kHz: {ratio:.1}");
         }
+    }
+
+    /// The manuals say ±15 dB for both knobs, flat at the centre; the treble ends a little above.
+    #[test]
+    fn bass_and_treble_reach_15_db_and_are_flat_at_noon() {
+        let db = |bass: f64, treble: f64, hz: f64| {
+            let mut b = Baxandall::default();
+            b.set(bass, treble, 1.0 / SR);
+            let n = (SR * 0.3) as usize;
+            let out: Vec<f64> = (0..n)
+                .map(|i| b.process((TAU * hz * i as f64 / SR).sin()))
+                .collect();
+            20.0 * harmonic(&out[n / 2..], hz, 1.0).log10()
+        };
+        for hz in [40.0, 700.0, 12_000.0] {
+            assert!(db(0.5, 0.5, hz).abs() < 0.01, "{hz} Hz");
+        }
+        for (knob, sign) in [(1.0, 1.0), (0.0, -1.0)] {
+            let (low, high) = (db(knob, 0.5, 20.0) * sign, db(0.5, knob, 18_000.0) * sign);
+            assert!((14.0..16.0).contains(&low), "bass {knob}: {low:.1}");
+            assert!((14.0..17.5).contains(&high), "treble {knob}: {high:.1}");
+            // Each leaves the other's end alone.
+            assert!(db(knob, 0.5, 12_000.0).abs() < 1.0);
+            assert!(db(0.5, knob, 40.0).abs() < 1.0);
+        }
+    }
+
+    #[test]
+    fn knobs_the_original_lacks_do_nothing() {
+        let c = |kind, drive, tone, level| {
+            OverdriveControls {
+                kind,
+                drive,
+                tone,
+                level,
+                ..OverdriveControls::default()
+            }
+            .as_built()
+        };
+        use OverdriveKind::*;
+        assert_eq!(c(Treble, 0.1, 0.9, 0.7), c(Treble, 0.8, 0.0, 0.7));
+        assert_eq!(c(Mid, 0.4, 0.3, 0.1), c(Mid, 0.4, 0.3, 0.9));
+        assert_eq!(c(Tape, 0.4, 0.6, 1.0), c(Tape, 0.4, 0.5, 0.5));
+        assert_ne!(c(Tape, 0.4, 0.0, 0.5), c(Tape, 0.4, 0.5, 0.5));
+        let ts = c(Green, 0.1, 0.9, 0.7);
+        assert_eq!((ts.drive, ts.tone, ts.level), (0.1, 0.9, 0.7));
     }
 
     fn gain(kind: OverdriveKind, drive: f64, tone: f64, hz: f64) -> f64 {
