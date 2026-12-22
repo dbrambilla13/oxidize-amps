@@ -82,3 +82,9 @@ nav.links a { color: var(--muted); }
 .guide .card h3 { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .guide .card h3 small { font: 13px var(--mono); color: var(--muted); align-self: center; }
 .guide .knobs { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-top: 10px; }
+
+/* Analytics consent banner */
+.consent { position: fixed; left: 16px; right: 16px; bottom: 16px; max-width: 560px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: #111; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 14px; z-index: 10; }
+.consent p { margin: 0; flex: 1 1 260px; color: #c4c4c4; }
+.consent button { font: 13px var(--mono); color: var(--text); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 16px; cursor: pointer; }
+.consent button:hover { border-color: var(--amber); }
