@@ -31,7 +31,7 @@
 use std::f64::consts::TAU;
 
 use crate::pentode::softplus_sigmoid;
-use crate::{InverterValues, Pentode, PhaseInverter};
+use crate::{InverterValues, Pentode, PhaseInverter, Taper};
 
 const NEWTON_ITER: usize = 12;
 const TOL: f64 = 1e-6;
@@ -294,10 +294,53 @@ pub struct PowerValues {
     /// A Resonance control at a fixed setting (JVM, DSL): the fraction of the feedback taken
     /// away below the frequency, in Hz, so the low end comes up by as much. (0, _) for none.
     pub resonance: (f64, f64),
+    /// The low-end control in the feedback path (Resonance, Depth, Thump), on amps with one.
+    /// Replaces `resonance`.
+    pub depth: Option<Depth>,
     pub supply: Supply,
     pub transformer: Transformer,
     /// The loudspeaker and cabinet the output transformer drives, when the load is on.
     pub speaker: Speaker,
+}
+
+/// A pot (as a rheostat) with a capacitor across it, in series with the feedback resistor. The
+/// capacitor keeps the highs' feedback; below its corner the pot takes the lows' away.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Depth {
+    /// The feedback resistor, in ohms.
+    pub r_fb: f64,
+    pub pot: (f64, Taper),
+    pub c: f64,
+    /// The original's own feedback, in dB: the most the lows can come up. Not
+    /// [`PowerValues::feedback_db`], which is fitted by ear and captures and can be much higher.
+    pub feedback_db: f64,
+}
+
+impl Depth {
+    /// Reference: the SLO-100's Depth: 39k from the output transformer, 4.7 nF across a 1M audio
+    /// pot, the loop closed 7 dB below the open one (ampbooks.com, "SLO feedback").
+    pub const SOLDANO: Self = Self {
+        r_fb: 39e3,
+        pot: (1e6, Taper::Log),
+        c: 4.7e-9,
+        feedback_db: 7.0,
+    };
+
+    /// [`PowerValues::resonance`] with the knob at `knob`, in an amp with `feedback_db`. The
+    /// network takes `R / (R + Rfb)` of the feedback away below `1 / (2π C (R ∥ Rfb))`. In the
+    /// original's loop that lifts the lows by `(1 + T) / (1 + T Rfb / (R + Rfb))`; the depth
+    /// returned lifts ours by as much, whatever its own loop gain.
+    fn at(self, knob: f64, feedback_db: f64) -> (f64, f64) {
+        let gain = |db: f64| 10f64.powf(db / 20.0);
+        let r = self.pot.0 * self.pot.1.fraction(knob);
+        let kept = self.r_fb / (r + self.r_fb);
+        let theirs = gain(self.feedback_db);
+        let lift = theirs / (1.0 + (theirs - 1.0) * kept);
+        let ours = gain(feedback_db);
+        let depth = (ours - ours / lift) / (ours - 1.0);
+        let hz = 1.0 / (TAU * self.c * self.r_fb * (1.0 - kept).max(1e-3));
+        (depth, hz)
+    }
 }
 
 impl PowerValues {
@@ -321,6 +364,7 @@ impl PowerValues {
         feedback_db: 8.0,
         presence: Presence::Feedback,
         resonance: (0.0, 100.0),
+        depth: None,
         // Solid-state rectifier, then a choke into the screens' 50 µF, then 10k-ish dropping
         // resistors and 32–50 µF caps down to the phase inverter and the preamp.
         supply: Supply {
@@ -364,6 +408,7 @@ impl PowerValues {
         feedback_db: 12.0,
         presence: Presence::Feedback,
         resonance: (0.0, 100.0),
+        depth: None,
         // Solid-state rectifier and a big reservoir: the stiffest supply.
         supply: Supply {
             source_r: 40.0,
@@ -387,6 +432,7 @@ impl PowerValues {
         inverter: InverterValues::AB763,
         coupling_c: 22e-9,
         feedback_db: 10.0,
+        depth: Some(Depth::SOLDANO),
         speaker: Speaker::CLOSED_4X12,
         ..Self::AMERICAN_CLEAN
     };
@@ -413,6 +459,7 @@ impl PowerValues {
         raa: 2_200.0,
         inverter: InverterValues::LEAD,
         feedback_db: 22.0,
+        depth: Some(Depth::SOLDANO),
         ..Self::BRITISH_CRUNCH
     };
 
@@ -422,6 +469,7 @@ impl PowerValues {
     pub const BOUTIQUE_LEAD: Self = Self {
         tubes_per_side: 1.0,
         feedback_db: 22.0,
+        depth: Some(Depth::SOLDANO),
         mismatch: 0.0,
         raa: 3_400.0,
         inverter: InverterValues::LEAD,
@@ -449,6 +497,7 @@ impl PowerValues {
         feedback_db: 0.0,
         presence: Presence::Cut,
         resonance: (0.0, 100.0),
+        depth: None,
         // GZ34 valve rectifier: the most sag.
         supply: Supply {
             source_r: 250.0,
@@ -605,6 +654,8 @@ pub struct PowerAmp {
     /// The output low-passed at the Resonance frequency.
     fb_bass: f64,
     bass_coeff: f64,
+    /// The fraction of the feedback taken away below it.
+    depth: f64,
     cut_low: f64,
     /// Each side's screen–cathode voltage, from the last sample: where the screen solve starts.
     screen_v: [f64; 2],
@@ -657,6 +708,7 @@ impl PowerAmp {
             fb_low: 0.0,
             fb_bass: 0.0,
             bass_coeff: 0.0,
+            depth: 0.0,
             cut_low: 0.0,
             b_plus: values.b_plus,
             screen: values.screen,
@@ -673,7 +725,7 @@ impl PowerAmp {
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.dt = 1.0 / sample_rate;
         self.band_coeff = 1.0 - (-TAU * PRESENCE_HZ / sample_rate).exp();
-        self.bass_coeff = 1.0 - (-TAU * self.v.resonance.1 / sample_rate).exp();
+        self.set_resonance(0.0);
         self.speaker =
             SpeakerLoad::new(self.v.speaker, self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
         self.reset();
@@ -694,6 +746,16 @@ impl PowerAmp {
 
     pub fn values(&self) -> PowerValues {
         self.v
+    }
+
+    /// The low-end control's knob, in `0..=1` ([`PowerValues::depth`]; nothing without one).
+    pub fn set_resonance(&mut self, knob: f64) {
+        let (depth, hz) = self
+            .v
+            .depth
+            .map_or(self.v.resonance, |d| d.at(knob, self.v.feedback_db));
+        self.depth = depth;
+        self.bass_coeff = 1.0 - (-TAU * hz * self.dt).exp();
     }
 
     /// Load the output transformer with the loudspeaker (`true`) or with a resistor.
@@ -930,7 +992,7 @@ impl PowerAmp {
             Presence::Cut => 1.0,
         };
         // Resonance: the low band (one pole at its frequency) leaves the feedback by `depth`.
-        let (depth, cb) = (self.v.resonance.0, self.bass_coeff);
+        let (depth, cb) = (self.depth, self.bass_coeff);
         let alpha = c + w * (1.0 - c) - depth * cb;
         let gamma = self.fb_low * (1.0 - c) * (1.0 - w) - depth * (1.0 - cb) * self.fb_bass;
         let input = |h: f64| drive - self.beta * (alpha * h + gamma);
@@ -1281,6 +1343,44 @@ mod tests {
             low > 2.0 && high.abs() < 0.5,
             "{low} dB at 60 Hz, {high} dB at 3 kHz"
         );
+    }
+
+    /// The low-end control lifts the lows as the original's loop does (feedback 7 dB down, the
+    /// network of [`Depth::SOLDANO`]), though ours has far more feedback; at 0 it is not there.
+    #[test]
+    fn depth_lifts_the_lows_as_the_originals_loop_does() {
+        let run = |depth: Option<Depth>, knob: f64, hz: f64| {
+            let mut amp = PowerAmp::new(
+                PowerValues {
+                    depth,
+                    ..PowerValues::AMERICAN_LEAD
+                },
+                SR,
+            );
+            amp.set_resonance(knob);
+            // Presence at 0: it takes feedback away too.
+            sine(&mut amp, 0.01, hz, 0.2, 0.0)
+        };
+        let level = |knob, hz| peak(&run(Some(Depth::SOLDANO), knob, hz)[9_600..]);
+        for knob in [0.5, 1.0] {
+            for hz in [100.0, 600.0, 3_000.0] {
+                let got = 20.0 * (level(knob, hz) / level(0.0, hz)).log10();
+                // |1 + T| / |1 + T Rfb / (Rfb + R ∥ C)|, T = 7 dB - 1.
+                let d = Depth::SOLDANO;
+                let t = 10f64.powf(7.0 / 20.0) - 1.0;
+                let r = d.pot.0 * d.pot.1.fraction(knob);
+                let x = TAU * hz * r * d.c;
+                let (re, im) = (r / (1.0 + x * x), -r * x / (1.0 + x * x));
+                let norm = (d.r_fb + re).powi(2) + im * im;
+                let (kr, ki) = (d.r_fb * (d.r_fb + re) / norm, -d.r_fb * im / norm);
+                let want = 20.0 * ((1.0 + t) / (1.0 + t * kr).hypot(t * ki)).log10();
+                assert!(
+                    (got - want).abs() < 0.6,
+                    "{knob} {hz} Hz: {got} dB, want {want}"
+                );
+            }
+        }
+        assert_eq!(run(Some(Depth::SOLDANO), 0.0, 100.0), run(None, 0.0, 100.0));
     }
 
     #[test]

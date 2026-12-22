@@ -331,6 +331,17 @@ The first stage takes the guitar without a coupling capacitor.
 
 CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
 
+### Bright switches and low inputs
+
+- **Bright** (`Chain::bright_pf`): a capacitor across the top of the 1M Gain pot. At low volume
+  the highs skip the attenuation; at 10 it does nothing. Twin (AB763): 120 pF, on or off. Express:
+  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). The 2203, 5150 and SLO have
+  theirs always in, in the volume network. The Small Box's switch belongs to channel 1.
+- **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and
+  the 5150, whose manual gives the high input twice the gain). On the 2203 it skips the first
+  triode and feeds the Pre-amp pot. The low input also loads the pickup (136k against 1M), which
+  a DI recorded into a high impedance cannot show: left out. Express, SLO and Small Box have one.
+
 ## Power amp
 
 `amp-core/src/power.rs`: phase inverter, push-pull pentodes into the output transformer,
@@ -437,6 +448,23 @@ Output: half primary at the supply = 0.5 (−6 dBFS).
 CPU: 23 s of audio on the Crunch in 6.4 s, about 3.6 times faster than real time on one
 core of this machine. The power amp costs about as much as the preamp. With sag and
 speaker: 21 s in 6.7 s.
+
+### Resonance, Depth, Thump
+
+One circuit under three names (`power::Depth`): a 1M audio pot with 4.7 nF across it, in series
+with the feedback resistor. The capacitor keeps the highs' feedback; below its corner the pot
+takes the lows' away, so they come up. At 0 the control is not there (the default: nothing
+changes for older projects).
+
+- **Values.** SLO-100: 39k, 4.7 nF, 1M, 10% of it at half travel, loop closed 7 dB below the open
+  one ([ampbooks](https://www.ampbooks.com/mobile/amp-technology/slo-feedback/)). The 5150 has the
+  same 39k and 4.7 nF; its pot's value is assumed equal. The Small Box has no public schematic:
+  forum posts give 4.7 nF and a 1M pot for Thump, the resistor is assumed.
+- **Range.** Our feedback is fitted to captures (22 dB on two of the three amps), far above the
+  schematic's: taking it away as the network says would lift the lows by up to 19 dB. The depth is
+  scaled so they come up as much as in the original's loop, 6.6 dB at most.
+- **Not verified against captures.** The two SLO captures (Depth 0 and 5) also differ in
+  their low-cut switch, Gain and Master, which hide it.
 
 ## Power supply and speaker
 
@@ -1049,18 +1077,17 @@ so the calibration tools still move them.
 
 | Amp | Original panel | Model only (held at noon) |
 | --- | --- | --- |
-| British Chime | Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
-| American Clean | Volume, Treble, Middle, Bass | Presence and Master |
-| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
-| British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
-| Boutique Crunch | Volume, Treble, Middle, Bass, Presence | Master |
-| Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
-| American Lead | Preamp, Bass, Middle, Treble, Master, Presence | |
-| Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain | |
+| British Chime | Input Hi/Lo, Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
+| American Clean | Input Hi/Lo, Bright, Volume, Treble, Middle, Bass | Presence and Master |
+| British Crunch | Input Hi/Lo, Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
+| British Lead | Input Hi/Lo, Presence, Bass, Middle, Treble, Master, Pre-amp | |
+| Boutique Crunch | Bright (off, 100 pF, 500 pF), Volume, Treble, Middle, Bass, Presence | Master |
+| Modern High Gain | Input Hi/Lo, Pre Gain, Low, Mid, High, Post Gain, Resonance, Presence | |
+| American Lead | Preamp, Bass, Middle, Treble, Master, Presence, Depth | |
+| Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain, Thump | |
 
 Not there yet: the 1959's Volume II (two volumes instead of Gain plus Jumper: it touches the
-volume network in the DSP), the 5150's Resonance, the SLO's Depth, the Small Box's Thump and
-Bright, the Twin's vibrato (out of scope); the reverb is a block of its own.
+volume network in the DSP), the Twin's vibrato (out of scope); the reverb is a block of its own.
 
 **Grid.** The 5-slot rack became a grid of blocks between an **In** block and an **Out**
 block, both removable (the gate lives in In, the filters in Out). The top row is the main

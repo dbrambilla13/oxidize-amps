@@ -6,9 +6,9 @@
 use std::path::PathBuf;
 
 use amp_core::{
-    Archetype, Controls, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
-    ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
-    ReverbControls, ReverbKind, ToneEqControls,
+    Archetype, Bright, Controls, DelayControls, DelayKind, EqControls, FilterControls,
+    GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
+    PathControls, ReverbControls, ReverbKind, ToneEqControls,
 };
 use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, TONES};
 use amp_ui::grid::MAX_ROWS;
@@ -104,10 +104,15 @@ pub struct Knobs {
     pub presence: f32,
     pub master: f32,
     pub output_db: f32,
+    /// Resonance, Depth or Thump.
+    pub resonance: f32,
+    /// The Bright switch: a position of [`Bright::ALL`].
+    pub bright: u8,
+    pub low_input: bool,
 }
 
 impl Knobs {
-    /// Everything at noon, Output at `output_db`.
+    /// Everything at noon, Output at `output_db`; the low-end knob at 0 and the switches off.
     pub fn noon(output_db: f32) -> Self {
         Self {
             gain: 5.0,
@@ -117,6 +122,9 @@ impl Knobs {
             presence: 5.0,
             master: 5.0,
             output_db,
+            resonance: 0.0,
+            bright: 0,
+            low_input: false,
         }
     }
 }
@@ -807,6 +815,12 @@ impl Amp {
             output_db: k.output_db,
             speaker_load: self.speaker_load,
             jumped: m.jumped,
+            resonance: k.resonance / 10.0,
+            bright: Bright::ALL
+                .get(usize::from(k.bright))
+                .copied()
+                .unwrap_or_default(),
+            low_input: k.low_input,
             overdrive: OverdriveControls::default(),
             amp_on: m.amp_on && grid.contains(BlockId::new(BlockKind::Amp, copy as u8)),
             gate: self.gate(&grid),

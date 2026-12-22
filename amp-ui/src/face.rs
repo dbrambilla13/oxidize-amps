@@ -103,16 +103,19 @@ pub enum AmpControl {
     Treble,
     Presence,
     Master,
+    /// The power amp's low end: Resonance, Depth or Thump. Starts at 0, not at noon.
+    Resonance,
 }
 
 impl AmpControl {
-    pub const ALL: [AmpControl; 6] = [
+    pub const ALL: [AmpControl; 7] = [
         AmpControl::Gain,
         AmpControl::Bass,
         AmpControl::Mid,
         AmpControl::Treble,
         AmpControl::Presence,
         AmpControl::Master,
+        AmpControl::Resonance,
     ];
 }
 
@@ -126,6 +129,10 @@ pub enum Binding {
     Output,
     /// Both channels of a 1959-style amp fed together.
     Jumped,
+    /// The Bright switch: one of [`amp_core::Bright::ALL`]. A two-position switch uses its ends.
+    Bright,
+    /// Which of the chosen amp's inputs the guitar is in.
+    LowInput,
     /// The simulated speaker load behind the amps.
     SpeakerLoad,
     /// The amp block on, or bypassed.
@@ -316,6 +323,9 @@ impl Binding {
             Binding::ModMix => modulation.mix,
             Binding::ModVolume => modulation.volume,
             Binding::Jumped
+            | Binding::Bright
+            | Binding::LowInput
+            | Binding::Amp(AmpControl::Resonance)
             | Binding::DelayOn
             | Binding::ModOn
             | Binding::ModKind
@@ -378,6 +388,8 @@ impl Binding {
             | Binding::ReverbDecay
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
+            Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
+            Binding::LowInput => Scale::Steps(&["Hi", "Lo"]),
             Binding::ReverbType => Scale::Steps(&REVERB_NAMES),
             Binding::PedalType => Scale::Steps(&PEDAL_NAMES),
             Binding::DelayKind => Scale::Steps(&DELAY_KINDS),

@@ -61,6 +61,9 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("treble", Binding::Amp(Treble)),
             ("presence", Binding::Amp(Presence)),
             ("master", Binding::Amp(Master)),
+            ("resonance", Binding::Amp(Resonance)),
+            ("bright", Binding::Bright),
+            ("low_input", Binding::LowInput),
             ("output", Binding::Output),
         ],
         BlockKind::Cab => &[

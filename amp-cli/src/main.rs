@@ -166,6 +166,23 @@ enum PositionArg {
     Bridge,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum BrightArg {
+    Off,
+    Mild,
+    Full,
+}
+
+impl From<BrightArg> for amp_core::Bright {
+    fn from(b: BrightArg) -> Self {
+        match b {
+            BrightArg::Off => Self::Off,
+            BrightArg::Mild => Self::Mild,
+            BrightArg::Full => Self::Full,
+        }
+    }
+}
+
 #[derive(clap::Args)]
 struct Args {
     /// Input WAV (dry guitar, ideally a DI recording). A sample of 1.0 is 1 V at the amp input.
@@ -203,6 +220,16 @@ struct Args {
     /// Jump the inputs: the guitar feeds both channels (Plexi 59).
     #[arg(long)]
     jumped: bool,
+    /// The power amp's low-end control, 0 to 10: Resonance (Lead 6160), Depth (Solo 100), Thump
+    /// (Little Box).
+    #[arg(long, default_value_t = 0.0)]
+    resonance: f32,
+    /// The Bright switch (Blackface Twin: off or full; Wreck Express: all three).
+    #[arg(long, value_enum, default_value = "off")]
+    bright: BrightArg,
+    /// Plug into the low-sensitivity input, on amps with one.
+    #[arg(long)]
+    low_input: bool,
     /// Switch on the green overdrive in front of the amp.
     #[arg(long)]
     od: bool,
@@ -786,6 +813,9 @@ fn render(args: Args) -> Result<()> {
         output_db: args.output_db,
         speaker_load: !args.no_speaker_load,
         jumped: args.jumped,
+        resonance: args.resonance / 10.0,
+        bright: args.bright.into(),
+        low_input: args.low_input,
         overdrive: OverdriveControls {
             on: args.od,
             kind: args.od_type.into(),

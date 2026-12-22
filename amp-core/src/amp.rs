@@ -1,6 +1,6 @@
 use crate::{
-    Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Oversampler,
-    PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
+    Archetype, Bright, CathodeFollower, Chain, Controls, Factor, FollowerValues, LowInput,
+    Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -65,6 +65,16 @@ pub struct Amp {
     knobs: [Smoothed; 3],
     master: Smoothed,
     presence: Smoothed,
+    resonance: Smoothed,
+    /// The Bright switch's capacitor, in pF: 0 with the switch off.
+    bright_pf: Smoothed,
+    bright: BrightCap,
+    /// The current archetype's [`Chain::bright_pf`].
+    bright_caps: [f32; 2],
+    /// 0 on the high input, 1 on the low one.
+    low_input: Smoothed,
+    /// The current archetype's [`Chain::low_input`].
+    low_input_kind: Option<LowInput>,
     power: PowerAmp,
     /// Each archetype's phase inverter, built once in [`Amp::new`]: building one is too slow
     /// for the audio thread, where a style change happens.
@@ -127,6 +137,12 @@ impl Amp {
                 sample_rate * 4.0,
             ),
             presence: Smoothed::new(controls.presence, SMOOTHING_MS, sample_rate * 4.0),
+            resonance: Smoothed::new(controls.resonance, SMOOTHING_MS, sample_rate * 4.0),
+            bright_pf: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
+            bright: BrightCap::default(),
+            low_input: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
+            bright_caps: [0.0; 2],
+            low_input_kind: None,
             power: PowerAmp::new(chain.power, sample_rate as f64 * 4.0),
             inverters: Box::new(
                 Archetype::ALL.map(|a| PhaseInverter::new(Chain::for_archetype(a).power.inverter)),
@@ -191,6 +207,9 @@ impl Amp {
         }
         self.master.set_time(SMOOTHING_MS, rate);
         self.presence.set_time(SMOOTHING_MS, rate);
+        self.resonance.set_time(SMOOTHING_MS, rate);
+        self.bright_pf.set_time(SMOOTHING_MS, rate);
+        self.low_input.set_time(SMOOTHING_MS, rate);
         self.power.set_sample_rate(rate as f64);
         self.dc_block.set(DC_BLOCK_HZ, self.sample_rate as f64);
     }
@@ -248,6 +267,8 @@ impl Amp {
         self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.stack_first = chain.stack_first;
+        self.bright_caps = chain.bright_pf.unwrap_or_default().map(|c| c as f32);
+        self.low_input_kind = chain.low_input;
         self.gain_taper = chain.gain_taper as f32;
         self.gain
             .set_target(gain_taper(self.gain_taper, self.gain_knob.target()));
@@ -291,6 +312,8 @@ impl Amp {
         }
         self.master.set_target(master_taper(controls.master));
         self.presence.set_target(controls.presence);
+        self.resonance.set_target(controls.resonance);
+        self.set_switches();
         self.gain
             .set_target(gain_taper(self.gain_taper, controls.gain));
         self.gain_knob.set_target(controls.gain);
@@ -300,8 +323,21 @@ impl Amp {
             .set_target(if controls.amp_on { 1.0 } else { 0.0 });
     }
 
+    /// Where the Bright and input switches of the current chain go.
+    fn set_switches(&mut self) {
+        let [mild, full] = self.bright_caps;
+        self.bright_pf.set_target(match self.controls.bright {
+            Bright::Off => 0.0,
+            Bright::Mild => mild,
+            Bright::Full => full,
+        });
+        let low = self.controls.low_input && self.low_input_kind.is_some();
+        self.low_input.set_target(if low { 1.0 } else { 0.0 });
+    }
+
     /// Clear all internal state (on transport stop or a new file). Real-time safe.
     pub fn reset(&mut self) {
+        self.set_switches();
         self.oversampler.reset();
         self.v1.reset();
         self.v1_normal.reset();
@@ -318,7 +354,12 @@ impl Amp {
         }
         self.master.snap();
         self.presence.snap();
+        self.resonance.snap();
+        self.bright_pf.snap();
+        self.bright = BrightCap::default();
+        self.low_input.snap();
         self.power.reset();
+        self.power.set_resonance(self.resonance.target() as f64);
         let [bass, mid, treble] = self.knobs.map(|k| k.target() as f64);
         self.stack.set_knobs(bass, mid, treble);
         self.stack.reset();
@@ -330,6 +371,7 @@ impl Amp {
 
     /// Process a block in place. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
+        let high_rate_hz = self.internal_rate() as f64;
         // Bypassed, the amp passes the guitar at the level it came in.
         let dry_scale = 1.0 / (FULL_SCALE_VOLTS * self.input_gain.target() as f64);
         for sample in block.iter_mut() {
@@ -362,6 +404,11 @@ impl Amp {
             knob_clock,
             master,
             presence,
+            resonance,
+            bright_pf,
+            bright,
+            low_input,
+            low_input_kind,
             power,
             amp_mix,
             ..
@@ -372,12 +419,17 @@ impl Amp {
         let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
         let grid_coupled = *grid_coupled;
         let drive_trim = *drive_trim;
+        let dt = 1.0 / high_rate_hz;
         let v1_output_impedance = *v1_output_impedance;
+        let skips_first_stage = *low_input_kind == Some(LowInput::SkipsFirstStage);
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
                 let gain_knob = gain_knob.next_value() as f64;
                 let gain = gain.next_value() as f64;
+                let resonance = resonance.next_value() as f64;
+                let bright_pf = bright_pf.next_value() as f64;
+                let low = low_input.next_value() as f64;
                 *knob_clock += 1;
                 if *knob_clock >= KNOB_UPDATE_EVERY {
                     *knob_clock = 0;
@@ -397,6 +449,7 @@ impl Amp {
                         gain_pot_impedance(plate, gain)
                     };
                     v2.set_source_impedance(source);
+                    power.set_resonance(resonance);
                     // The preamp's supply follows the power supply's sag.
                     let droop = power.droop();
                     for stage in [&mut *v1, &mut *v1_normal, &mut *v2, &mut *v3, &mut *v4] {
@@ -408,12 +461,20 @@ impl Amp {
                 let mix = amp_mix.next_value() as f64;
                 let dry = input * dry_scale;
                 let wet = if mix > 0.0 {
+                    let input = if skips_first_stage {
+                        input
+                    } else {
+                        input * (1.0 - 0.5 * low)
+                    };
                     let normal = if has_normal {
                         v1_normal.process(input)
                     } else {
                         0.0
                     };
                     let mut x = v1.process(input);
+                    if skips_first_stage {
+                        x += low * (input - x);
+                    }
                     if stack_first {
                         x = stack.process(x);
                     }
@@ -426,7 +487,7 @@ impl Amp {
                         v2.process(if has_volume {
                             volume.process(x, normal)
                         } else {
-                            x * gain
+                            bright.process(x, gain, bright_pf * 1e-12, dt)
                         })
                     };
                     if has_v3 {
@@ -457,12 +518,36 @@ impl Amp {
     }
 }
 
+/// The Bright switch's capacitor across the top of the 1M Gain pot. shortcut: the pot is driven
+/// from 0 Ω, as [`Chain::volume`]'s `None` says; make it a network to add the stack's impedance.
+#[derive(Debug, Clone, Copy, Default)]
+struct BrightCap {
+    low: f64,
+}
+
+impl BrightCap {
+    /// The wiper's voltage: `k·x + (1 - k)·HP(x)`, the high-pass at 1 / (2π·C·R·k·(1 - k)).
+    #[inline]
+    fn process(&mut self, x: f64, k: f64, farads: f64, dt: f64) -> f64 {
+        if farads == 0.0 {
+            self.low = x;
+            return x * k;
+        }
+        let tau = farads * GAIN_POT * k * (1.0 - k);
+        let step = 0.5 * dt * (x - self.low) / (tau + 0.5 * dt);
+        let low = self.low + step;
+        self.low = low + step;
+        x * k + (1.0 - k) * (x - low)
+    }
+}
+
+const GAIN_POT: f64 = 1e6;
+
 /// Output impedance of a 1M Gain pot set to `fraction`, driven from `source` ohms: the top
 /// part plus the source, against the bottom part.
 fn gain_pot_impedance(source: f64, fraction: f64) -> f64 {
-    const POT: f64 = 1e6;
-    let top = source + (1.0 - fraction) * POT;
-    let bottom = fraction * POT;
+    let top = source + (1.0 - fraction) * GAIN_POT;
+    let bottom = fraction * GAIN_POT;
     top * bottom / (top + bottom).max(1.0)
 }
 
@@ -1079,6 +1164,111 @@ mod tests {
         assert_eq!(gain_taper(100.0, 0.0), 0.0);
         assert!((gain_taper(100.0, 1.0) - 1.0).abs() < 1e-6);
         assert!((20.0 * gain_taper(100.0, 0.5).log10() + 20.8).abs() < 0.5);
+    }
+
+    #[test]
+    fn the_bright_capacitor_follows_the_analog_divider() {
+        let sr = 192_000.0;
+        for (k, pf) in [(0.1, 120.0), (0.1, 500.0), (0.5, 100.0), (1.0, 500.0)] {
+            for hz in [200.0, 2_000.0, 6_000.0] {
+                let mut cap = BrightCap::default();
+                let mut peak = 0f64;
+                for i in 0..19_200 {
+                    let x = (std::f64::consts::TAU * hz * i as f64 / sr).sin();
+                    let y = cap.process(x, k, pf * 1e-12, 1.0 / sr);
+                    if i > 9_600 {
+                        peak = peak.max(y.abs());
+                    }
+                }
+                // The top of the pot with C across it, over the bottom.
+                let wc = std::f64::consts::TAU * hz * pf * 1e-12;
+                let top = GAIN_POT * (1.0 - k);
+                let (zero, pole) = (wc * top, wc * top * k);
+                let want = k * (1.0 + zero * zero).sqrt() / (1.0 + pole * pole).sqrt();
+                let off = 20.0 * (peak / want).log10();
+                assert!(off.abs() < 0.3, "k {k}, {pf} pF, {hz} Hz: {off} dB");
+            }
+        }
+        let mut open = BrightCap::default();
+        assert!((open.process(0.7, 0.1, 0.0, 1.0 / sr) - 0.07).abs() < 1e-12);
+    }
+
+    /// Each switch and the low-end knob are heard on the amps that have them, and only there.
+    #[test]
+    fn added_controls_belong_to_their_amps() {
+        use Archetype::*;
+        let run = |c: Controls| {
+            let mut amp = Amp::new(48_000.0);
+            amp.set_controls(c);
+            amp.reset();
+            let mut out: Vec<f32> = (0..4_800)
+                .map(|i| {
+                    let t = i as f32 / 48_000.0 * std::f32::consts::TAU;
+                    0.05 * ((110.0 * t).sin() + (3_000.0 * t).sin())
+                })
+                .collect();
+            amp.process(&mut out);
+            out
+        };
+        for archetype in Archetype::ALL {
+            let base = Controls {
+                archetype,
+                ..Controls::default()
+            };
+            let plain = run(base);
+            for (changed, has) in [
+                (
+                    Controls {
+                        resonance: 0.7,
+                        ..base
+                    },
+                    matches!(archetype, ModernHighGain | AmericanLead | BoutiqueLead),
+                ),
+                (
+                    Controls {
+                        bright: Bright::Full,
+                        ..base
+                    },
+                    matches!(archetype, AmericanClean | BoutiqueCrunch),
+                ),
+                (
+                    Controls {
+                        low_input: true,
+                        ..base
+                    },
+                    !matches!(archetype, BoutiqueCrunch | AmericanLead | BoutiqueLead),
+                ),
+            ] {
+                assert_eq!(run(changed) != plain, has, "{archetype:?} {changed:?}");
+            }
+        }
+        // Where two 68k resistors halve the guitar, the low input is the high one 6 dB down.
+        let twin = Controls {
+            archetype: AmericanClean,
+            ..Controls::default()
+        };
+        let low = run(Controls {
+            low_input: true,
+            ..twin
+        });
+        let halved = run(Controls {
+            input_db: -20.0 * 2f32.log10(),
+            ..twin
+        });
+        for (a, b) in low.iter().zip(&halved) {
+            assert!((a - b).abs() < 1e-5, "{a} {b}");
+        }
+        // The 2203's skips a whole gain stage: far less distortion and level.
+        let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+        let lead = Controls {
+            archetype: BritishLead,
+            ..Controls::default()
+        };
+        let low = run(Controls {
+            low_input: true,
+            ..lead
+        });
+        assert!(rms(&low) < 0.3 * rms(&run(lead)));
     }
 
     #[test]

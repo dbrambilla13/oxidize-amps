@@ -489,10 +489,13 @@ impl Host for App {
                 AmpControl::Treble => k.treble / 10.0,
                 AmpControl::Presence => k.presence / 10.0,
                 AmpControl::Master => k.master / 10.0,
+                AmpControl::Resonance => k.resonance / 10.0,
             },
             Binding::Output => binding.scale().travel(k.output_db),
             Binding::SpeakerLoad => f32::from(u8::from(amp.speaker_load)),
             Binding::Jumped => f32::from(u8::from(model.jumped)),
+            Binding::Bright => binding.scale().travel(f32::from(k.bright)),
+            Binding::LowInput => f32::from(u8::from(k.low_input)),
             Binding::PedalOn => f32::from(u8::from(pedal.on)),
             Binding::PedalType => binding.scale().travel(pedal.kind.index() as f32),
             Binding::PedalDrive => pedal.drive / 10.0,
@@ -580,6 +583,7 @@ impl Host for App {
                     AmpControl::Treble => k.treble = knob,
                     AmpControl::Presence => k.presence = knob,
                     AmpControl::Master => k.master = knob,
+                    AmpControl::Resonance => k.resonance = knob,
                 }
             }
             Binding::Output => {
@@ -587,6 +591,10 @@ impl Host for App {
             }
             Binding::SpeakerLoad => amp.speaker_load = on,
             Binding::Jumped => amp.model_mut(sel.amp).jumped = on,
+            Binding::Bright => {
+                amp.model_mut(sel.amp).knobs_mut().bright = binding.scale().plain(value) as u8
+            }
+            Binding::LowInput => amp.model_mut(sel.amp).knobs_mut().low_input = on,
             Binding::PedalOn => amp.pedal_mut(sel.pedal).on = on,
             Binding::PedalType => {
                 amp.pedal_mut(sel.pedal).kind =
