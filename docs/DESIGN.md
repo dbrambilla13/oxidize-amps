@@ -682,7 +682,8 @@ The modulation block (`amp-core/src/modulation.rs`, one file per model in `modul
 after the cabinet like the delay, at the host rate, wherever it is placed in the grid. In the grid
 it is a pedal 1 wide, up to 4 copies. One block with a type selector and one set of controls (Rate,
 Depth, Color, Mix), as with delay and reverb, so a player can run several at once and the host ids
-stay fixed. Off by default.
+stay fixed. Off by default. The type is a drop-down under the pedal's name, as on the overdrive: seven
+names do not fit in the delay's row of buttons. Rate is dimmed on Detune, which does not use it.
 
 | Type | Reference | Model | Color |
 | --- | --- | --- | --- |
