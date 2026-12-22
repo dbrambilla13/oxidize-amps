@@ -12,8 +12,8 @@ use amp_core::Archetype;
 use amp_ui::grid::END_WIDTH;
 use amp_ui::{Binding, BlockId, BlockKind, Face, Grid, Host, Span, faces};
 use egui::{
-    Align2, CornerRadius, FontId, Id, Key, Painter, PopupCloseBehavior, Pos2, Rect, Response,
-    Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, CornerRadius, FontId, Id, Key, Painter, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
 use crate::theme::{ACCENT, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
@@ -603,17 +603,7 @@ fn draw_chain(
                     if lifted {
                         tp.multiply_opacity(0.3);
                     }
-                    match tile(
-                        ui,
-                        host,
-                        &tp,
-                        rect,
-                        s,
-                        item,
-                        live,
-                        cell_id,
-                        Some((grid, (r, c))),
-                    ) {
+                    match tile(ui, host, &tp, rect, s, item, live, cell_id, Some(grid)) {
                         Some(Action::Lift) => {
                             ui.data_mut(|d| d.insert_temp(drag_id, (r, c)));
                         }
@@ -635,15 +625,11 @@ fn draw_chain(
                                 g.replace(r, c, kind)
                             };
                             if let Some(id) = target {
-                                host.select(id);
-                                set_model(host, kind, i);
-                                // A block put in by the menu starts on, not bypassed.
-                                if kind != block.kind
-                                    && let Some(power) = faces::face(kind, host.archetype()).power
-                                {
-                                    gesture(host, power, 1.0);
-                                }
-                                if g != *grid {
+                                if kind == block.kind {
+                                    host.select(id);
+                                    set_model(host, kind, i);
+                                } else {
+                                    set_up(host, id, i);
                                     changed = Some(g);
                                 }
                             }
@@ -652,8 +638,14 @@ fn draw_chain(
                     }
                 }
                 None => {
-                    if let Some(g) = empty(ui, p, rect, grid, r, c, live, cell_id) {
-                        changed = Some(g);
+                    if let Some((kind, i)) = empty(ui, host, p, rect, grid, live, cell_id)
+                        && let Some(block) = grid.free_copy(kind)
+                    {
+                        let mut g = *grid;
+                        if g.place(block, r, c) {
+                            set_up(host, block, i);
+                            changed = Some(g);
+                        }
                     }
                 }
             }
@@ -978,20 +970,28 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
     }
 }
 
-/// Right-click menu on a block: a category per kind, its models inside. Picking one of another
-/// kind puts a free copy of that kind in this cell.
-fn swap_menu(
+/// Set up a block just put in the grid: model `i`, and on, not bypassed.
+fn set_up(host: &mut dyn Host, block: BlockId, i: usize) {
+    host.select(block);
+    set_model(host, block.kind, i);
+    if let Some(power) = faces::face(block.kind, host.archetype()).power {
+        gesture(host, power, 1.0);
+    }
+}
+
+/// The menu to choose a block: a category per kind, its models inside. `here` is the kind of
+/// the block already in the cell, if any. Returns the kind and the model's place in its list.
+fn block_menu(
     ui: &mut Ui,
     host: &dyn Host,
     grid: &Grid,
-    cell: (usize, usize),
-    block: BlockId,
-) -> Option<Action> {
+    here: Option<BlockKind>,
+) -> Option<(BlockKind, usize)> {
     let mut picked = None;
     for kind in BlockKind::ALL {
-        let same = kind == block.kind;
-        let fits = same || grid.to_owned().replace(cell.0, cell.1, kind).is_some();
-        let label = if fits {
+        let same = here == Some(kind);
+        let free = same || grid.free_copy(kind).is_some();
+        let label = if free {
             kind.display_name().to_string()
         } else {
             format!(
@@ -1001,7 +1001,7 @@ fn swap_menu(
             )
         };
         let current = same.then(|| current_model(host, kind)).flatten();
-        ui.add_enabled_ui(fits, |ui| {
+        ui.add_enabled_ui(free, |ui| {
             ui.menu_button(label, |ui| {
                 // The IR list can be longer than the window.
                 egui::ScrollArea::vertical()
@@ -1009,7 +1009,7 @@ fn swap_menu(
                     .show(ui, |ui| {
                         for (i, name) in models(host, kind).iter().enumerate() {
                             if ui.selectable_label(current == Some(i), name).clicked() {
-                                picked = Some(Action::Swap(kind, i));
+                                picked = Some((kind, i));
                                 ui.close();
                             }
                         }
@@ -1031,7 +1031,7 @@ fn tile(
     item: Item,
     live: bool,
     id: Id,
-    menu: Option<(&Grid, (usize, usize))>,
+    menu: Option<&Grid>,
 ) -> Option<Action> {
     pick(host, item);
     let face = face_of(item, host.archetype());
@@ -1051,8 +1051,12 @@ fn tile(
     draw_tile(p, host, rect, s, item, on, hovered);
 
     let mut action = None;
-    if let (Some(b), Some((grid, cell)), Item::Block(block)) = (&body, menu, item) {
-        b.context_menu(|ui| action = action.take().or(swap_menu(ui, host, grid, cell, block)));
+    if let (Some(b), Some(grid), Item::Block(block)) = (&body, menu, item) {
+        b.context_menu(|ui| {
+            if let Some((kind, i)) = block_menu(ui, host, grid, Some(block.kind)) {
+                action = Some(Action::Swap(kind, i));
+            }
+        });
     }
     if !live {
         return None;
@@ -1288,34 +1292,28 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
     }
 }
 
-/// An empty cell: a dashed box with a + that offers the blocks that can go there. Returns the
-/// new grid when one was added.
+/// An empty cell: a dashed box with a + that opens the [`block_menu`]. Returns what was
+/// chosen there.
 #[allow(clippy::too_many_arguments)]
 fn empty(
     ui: &mut Ui,
+    host: &dyn Host,
     p: &Painter,
     cell: Rect,
     grid: &Grid,
-    row: usize,
-    col: usize,
     live: bool,
     id: Id,
-) -> Option<Grid> {
-    // The first copy of each kind not in the grid yet.
-    let addable = |kind: BlockKind| {
-        let mut g = *grid;
-        grid.free_copy(kind).is_some_and(|id| g.place(id, row, col))
-    };
-    let any = BlockKind::ALL.into_iter().any(addable);
+) -> Option<(BlockKind, usize)> {
+    let any = BlockKind::ALL
+        .into_iter()
+        .any(|kind| grid.free_copy(kind).is_some());
     let response = live.then(|| {
         let sense = if any { Sense::click() } else { Sense::hover() };
         ui.interact(cell, id, sense)
     });
-    let popup = id.with("menu");
-    if response.as_ref().is_some_and(Response::clicked) {
-        egui::Popup::toggle_id(ui.ctx(), popup);
-    }
-    let open = live && egui::Popup::is_id_open(ui.ctx(), popup);
+    let open = response
+        .as_ref()
+        .is_some_and(|r| egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(r)));
     let colour = if !any {
         OFF
     } else if open || response.as_ref().is_some_and(Response::hovered) {
@@ -1344,44 +1342,12 @@ fn empty(
     let hint = if any {
         "Add a block"
     } else {
-        "Nothing can go here: the reverb is last on the main row"
+        "Every block is already in the chain"
     };
     let response = response?.on_hover_text(hint);
-    let mut chosen = None;
-    egui::Popup::from_response(&response)
-        .id(popup)
-        .open_memory(None)
-        .close_behavior(PopupCloseBehavior::CloseOnClick)
-        .show(|ui| {
-            ui.set_min_width(180.0);
-            ui.label(egui::RichText::new("ADD BLOCK").small().color(GREY));
-            for kind in BlockKind::ALL {
-                let enabled = addable(kind);
-                let label = if enabled {
-                    kind.display_name().to_string()
-                } else if grid.free_copy(kind).is_none() {
-                    let all = match kind.copies() {
-                        1 => "in the chain".to_string(),
-                        n => format!("all {n} in the chain"),
-                    };
-                    format!("{}  ·  {all}", kind.display_name())
-                } else {
-                    format!(
-                        "{}  ·  not here: the reverb is last on the main row",
-                        kind.display_name()
-                    )
-                };
-                if ui
-                    .add_enabled(enabled, egui::Button::new(label).frame(false))
-                    .clicked()
-                {
-                    chosen = Some(kind);
-                }
-            }
-        });
-    let mut g = *grid;
-    let block = grid.free_copy(chosen?)?;
-    g.place(block, row, col).then_some(g)
+    egui::Popup::menu(&response)
+        .show(|ui| block_menu(ui, host, grid, None))?
+        .inner
 }
 
 /// The bar over the stage: a hint in the chain view; in the module view, the way back, a map of
