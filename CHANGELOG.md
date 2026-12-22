@@ -7,8 +7,8 @@ it for players, in English.
 ## Unreleased
 
 - **Tuner** in the app and the plugin (button at the top right): it listens to the guitar's input,
-  reads all six strings at once from a strum or one string at a time, and mutes the output while
-  it is open. Standard, half and whole step down, drop D, drop C or a custom tuning that is remembered, and A4 from 430 to 450 Hz. The output fades out and in, with no click.
+  reads one string at a time against the nearest string of the tuning, and mutes the output
+  while it is open. Standard, half and whole step down, drop D, drop C or a custom tuning that is remembered, and A4 from 430 to 450 Hz. The output fades out and in, with no click.
 
 ## 0.4.0-beta.3
 

@@ -1,7 +1,8 @@
 //! The tuner window over a synthetic guitar, to work on the look. `cargo run -p amp-ui-egui
 //! --example tuner`
 //!
-//! `AMP_TUNER_SCENE=strum|single|tuned|silent` picks what is played and `AMP_TUNER_TUNING=<0..5>`
+//! `AMP_TUNER_SCENE=flat|sharp|tuned|silent` picks what is played (one string, `AMP_TUNER_STRING=<0..5>`)
+//! and `AMP_TUNER_TUNING=<0..5>`
 //! the tuning (5 is the custom one, here with its low string at D2).
 
 use std::f64::consts::TAU;
@@ -43,7 +44,7 @@ impl eframe::App for Preview {
 }
 
 fn main() -> eframe::Result {
-    let scene = std::env::var("AMP_TUNER_SCENE").unwrap_or_else(|_| "strum".into());
+    let scene = std::env::var("AMP_TUNER_SCENE").unwrap_or_else(|_| "flat".into());
     let tuning = std::env::var("AMP_TUNER_TUNING")
         .ok()
         .and_then(|t| t.parse::<usize>().ok())
@@ -53,13 +54,20 @@ fn main() -> eframe::Result {
     // Keep the screenshots off the user's saved tuning.
     window.custom = [38, 45, 50, 55, 59, 64];
     let strings = TUNINGS.get(tuning).map_or(window.custom, |t| t.strings);
-    let offsets = [10.0, -15.0, 0.0, 20.0, -8.0, 5.0];
+    let string_index = std::env::var("AMP_TUNER_STRING")
+        .ok()
+        .and_then(|t| t.parse::<usize>().ok())
+        .unwrap_or(2)
+        .min(5);
     let mut input = vec![0.0f32; amp_core::tuner::STRUM_SAMPLES];
-    match scene.as_str() {
-        "strum" => (0..6).for_each(|i| string(strings[i], offsets[i], &mut input)),
-        "tuned" => (0..6).for_each(|i| string(strings[i], 0.0, &mut input)),
-        "single" => string(strings[2], -12.0, &mut input),
-        _ => {}
+    let cents = match scene.as_str() {
+        "flat" => Some(-12.0),
+        "sharp" => Some(18.0),
+        "tuned" => Some(0.0),
+        _ => None,
+    };
+    if let Some(cents) = cents {
+        string(strings[string_index], cents, &mut input);
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size(egui::vec2(760.0, 460.0)),

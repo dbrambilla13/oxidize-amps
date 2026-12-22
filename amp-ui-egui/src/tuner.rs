@@ -1,4 +1,4 @@
-//! The tuner window: a modal that listens to the input, reads each string at once, and mutes
+//! The tuner window: a modal that listens to the input, reads one string at a time, and mutes
 //! the output while it is open. The same in the app and the plugin.
 
 use std::time::{Duration, Instant};
@@ -202,9 +202,6 @@ impl TunerWindow {
             }
         });
         ui.add_space(8.0);
-        ui.label(
-            RichText::new("Strum all the strings, or pluck one. Sharp is up, flat is down.")
-                .color(GREY),
-        );
+        ui.label(RichText::new("Pluck one string. Sharp is up, flat is down.").color(GREY));
     }
 }

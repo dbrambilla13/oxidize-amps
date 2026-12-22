@@ -532,6 +532,9 @@ pub enum Reading {
 
 /// Turns the latest input samples into a [`Reading`], keeping the smoothing between calls.
 pub struct Tuner {
+    /// Read a whole strum as well as single notes. Off: it did not hold up with a real guitar
+    /// (DBR-191 follow-up), so the tuner reads one string at a time.
+    pub strum: bool,
     poly: PolyAnalyzer,
     smoother: PitchSmoother,
     strums: StrumTracker,
@@ -543,6 +546,7 @@ pub struct Tuner {
 impl Default for Tuner {
     fn default() -> Self {
         Self {
+            strum: false,
             poly: PolyAnalyzer::new(STRUM_SAMPLES),
             smoother: PitchSmoother::default(),
             strums: StrumTracker::new(0.7),
@@ -578,11 +582,13 @@ impl Tuner {
         let recent = &samples[samples.len().saturating_sub(PITCH_SAMPLES)..];
         let pitch = detect_pitch(recent, sample_rate, min, max);
         // One clear note is a single string; no clear note may be every string at once.
-        let heard = pitch
-            .is_none()
-            .then(|| self.poly.measure(samples, sample_rate, strings, reference));
-        if let Some(cents) = self.strums.push(heard.as_ref(), now) {
-            return Reading::Strum(cents);
+        if self.strum {
+            let heard = pitch
+                .is_none()
+                .then(|| self.poly.measure(samples, sample_rate, strings, reference));
+            if let Some(cents) = self.strums.push(heard.as_ref(), now) {
+                return Reading::Strum(cents);
+            }
         }
         if let Some(frequency) = pitch
             && let Some(steady) = self.smoother.push(midi_of(frequency, reference))
@@ -679,6 +685,23 @@ mod tests {
         };
         assert_eq!(string, 2);
         assert!((cents + 12.0).abs() < 2.0, "{cents}");
+    }
+
+    #[test]
+    fn a_strum_reads_as_no_single_note_unless_strum_is_on() {
+        let tuning = TUNINGS[0].strings;
+        let mut mix = vec![0.0f32; STRUM_SAMPLES];
+        for m in tuning {
+            let wave = string(frequency_of(f32::from(m), 440.0), 0.0, 0.5);
+            for (out, s) in mix.iter_mut().zip(&wave[wave.len() - STRUM_SAMPLES..]) {
+                *out += s;
+            }
+        }
+        let mut tuner = Tuner::default();
+        for step in 0..5 {
+            let r = tuner.read(&mix, RATE, &tuning, 440.0, step as f32 * 0.06);
+            assert!(!matches!(r, Reading::Strum(_)));
+        }
     }
 
     #[test]
