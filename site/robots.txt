@@ -1,5 +1,4 @@
 User-agent: *
 Allow: /
-Disallow: /stats.html
 
 Sitemap: https://oxidize-amps.vercel.app/sitemap.xml

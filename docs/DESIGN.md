@@ -1271,6 +1271,11 @@ require touching it. The screenshot `site/rack.png` comes from the
 chain. `site/guide.html` is the guide for players (how the chain works, the levels, what each
 style emulates, in generic terms without brands): it is updated in the same PR as every
 change you can see or hear. The two pages share `style.css`.
+For search engines: titles and texts target "free guitar amp sim" and its long-tail variants;
+`site/sitemap.xml` lists the indexable pages (add new ones); `site/og.png` is the link preview.
+`stats.html` stays out with its `noindex` tag, not in `robots.txt`, which would hide the tag.
+The site's address is written in the pages' heads, the sitemap and `robots.txt`: a new domain
+changes them all.
 
 ## Plan
 
