@@ -100,8 +100,6 @@ enum ModType {
     #[id = "chorus"]
     #[name = "Chorus"]
     Chorus,
-    // Hosts store an enum's automation as position / (count - 1), so this list must never
-    // grow or change order. The order is the panel's (`face::MOD_KINDS`).
     #[id = "flanger"]
     #[name = "Flanger"]
     Flanger,
@@ -120,6 +118,35 @@ enum ModType {
     #[id = "rotary"]
     #[name = "Rotary"]
     Rotary,
+    // Slots kept for later types, as in [`PedalType`]: the list must not grow once released. The
+    // panel never offers them; if a host sets one, it plays as the default type.
+    #[id = "reserved8"]
+    #[name = "Reserved 8"]
+    Reserved8,
+    #[id = "reserved9"]
+    #[name = "Reserved 9"]
+    Reserved9,
+    #[id = "reserved10"]
+    #[name = "Reserved 10"]
+    Reserved10,
+    #[id = "reserved11"]
+    #[name = "Reserved 11"]
+    Reserved11,
+    #[id = "reserved12"]
+    #[name = "Reserved 12"]
+    Reserved12,
+    #[id = "reserved13"]
+    #[name = "Reserved 13"]
+    Reserved13,
+    #[id = "reserved14"]
+    #[name = "Reserved 14"]
+    Reserved14,
+    #[id = "reserved15"]
+    #[name = "Reserved 15"]
+    Reserved15,
+    #[id = "reserved16"]
+    #[name = "Reserved 16"]
+    Reserved16,
 }
 
 impl From<ModType> for ModulationKind {
@@ -132,6 +159,7 @@ impl From<ModType> for ModulationKind {
             ModType::Tremolo => ModulationKind::Tremolo,
             ModType::Vibe => ModulationKind::Vibe,
             ModType::Rotary => ModulationKind::Rotary,
+            _ => ModulationKind::default(),
         }
     }
 }
@@ -1253,6 +1281,16 @@ nice_export_vst3!(AmpPlugin);
 mod tests {
     use super::*;
     use amp_ir::{AMPS, DELAYS, PEDALS, REVERBS};
+
+    #[test]
+    fn the_modulation_type_list_has_its_final_length_and_reserved_slots_play_safely() {
+        assert_eq!(ModType::variants().len(), 16);
+        let reserved = ModType::from_index(15);
+        assert_eq!(ModulationKind::from(reserved), ModulationKind::default());
+        for (i, kind) in ModulationKind::ALL.into_iter().enumerate() {
+            assert_eq!(ModulationKind::from(ModType::from_index(i)), kind);
+        }
+    }
 
     #[test]
     fn the_pedal_type_list_has_its_final_length_and_reserved_slots_play_safely() {

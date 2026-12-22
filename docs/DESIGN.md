@@ -704,8 +704,8 @@ stay fixed. Off by default.
   stay full at any setting.
 - **Color** is the panel's name; the host id is `mod_tone`.
 - **Type change**: the block fades to the dry signal and restarts with empty lines.
-- **Order of types**: hosts store an enum's automation as position / (count − 1), so once released
-  the list of seven must not grow or change order; the panel's steps follow it.
+- **Room for later types**: hosts store an enum's automation as position / (count − 1), so
+  `mod_type` has 16 fixed slots like the pedal's Type: seven built, the rest reserved.
 - **Off**: the effect fades out in 20 ms; with the block never turned on the output equals the
   input, sample for sample.
 - **Host parameters**: `mod_on`, `mod_type`, `mod_rate` (Hz), `mod_depth`, `mod_tone`,
