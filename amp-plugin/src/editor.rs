@@ -202,6 +202,11 @@ impl PluginHost<'_> {
     }
 }
 
+/// The panel's step for a pedal type: the pedal that sounds, also for a reserved slot.
+fn pedal_step(t: PedalType) -> f32 {
+    amp_core::OverdriveKind::from(t) as usize as f32
+}
+
 impl Host for PluginHost<'_> {
     fn value(&self, binding: Binding) -> f32 {
         match self.target(binding) {
@@ -215,7 +220,7 @@ impl Host for PluginHost<'_> {
                 .scale()
                 .travel(p.value().to_index().min(face::MOD_KINDS.len() - 1) as f32),
             Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
-            Target::PedalType(p) => binding.scale().travel(p.value().to_index() as f32),
+            Target::PedalType(p) => binding.scale().travel(pedal_step(p.value())),
         }
     }
 
@@ -232,9 +237,7 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => binding
                 .scale()
                 .travel(p.default_plain_value().to_index() as f32),
-            Target::PedalType(p) => binding
-                .scale()
-                .travel(p.default_plain_value().to_index() as f32),
+            Target::PedalType(p) => binding.scale().travel(pedal_step(p.default_plain_value())),
         }
     }
 
