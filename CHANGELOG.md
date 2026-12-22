@@ -4,7 +4,9 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
-## Unreleased
+## 0.4.0-beta.3
+
+Test version: modulation pedal and four boosters.
 
 - **Modulation pedal**, a new block with seven types: **Chorus**, **Flanger**, **Phaser**,
   **Detune** (your note plus one voice a few cents above and one below), **Tremolo**, **Vibe**
