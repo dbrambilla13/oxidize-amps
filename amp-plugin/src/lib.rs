@@ -100,12 +100,34 @@ enum ModType {
     #[id = "chorus"]
     #[name = "Chorus"]
     Chorus,
+    // Reserved now, implemented in later versions: hosts store an enum's automation as
+    // position / (count - 1), so the list must not grow. Until then they play as the chorus.
+    #[id = "flanger"]
+    #[name = "Flanger"]
+    Flanger,
+    #[id = "phaser"]
+    #[name = "Phaser"]
+    Phaser,
+    #[id = "tremolo"]
+    #[name = "Tremolo"]
+    Tremolo,
+    #[id = "vibe"]
+    #[name = "Vibe"]
+    Vibe,
+    #[id = "rotary"]
+    #[name = "Rotary"]
+    Rotary,
 }
 
 impl From<ModType> for ModulationKind {
     fn from(t: ModType) -> Self {
         match t {
-            ModType::Chorus => ModulationKind::Chorus,
+            ModType::Chorus
+            | ModType::Flanger
+            | ModType::Phaser
+            | ModType::Tremolo
+            | ModType::Vibe
+            | ModType::Rotary => ModulationKind::Chorus,
         }
     }
 }
