@@ -19,6 +19,7 @@ pub mod gate;
 mod inverter;
 mod levels;
 pub mod mix;
+pub mod modulation;
 mod overdrive;
 mod oversample;
 mod pedal;
@@ -46,6 +47,7 @@ pub use levels::{
     output_change_for,
 };
 pub use mix::{Fader, PathControls};
+pub use modulation::{Modulation, ModulationControls, ModulationKind};
 pub use overdrive::{Overdrive, OverdriveControls, OverdriveKind, OverdriveValues, ToneShape};
 pub use oversample::{Factor, Oversampler};
 pub use pedal::Pedal;

@@ -103,6 +103,7 @@ struct Selected {
     cab: usize,
     delay: usize,
     reverb: usize,
+    modulation: usize,
 }
 
 impl App {
@@ -470,6 +471,7 @@ impl Host for App {
         let pedal = amp.pedal(sel.pedal);
         let delay = amp.delay(sel.delay);
         let reverb = amp.reverb(sel.reverb);
+        let modulation = amp.modulation(sel.modulation);
         match binding {
             Binding::Amp(control) => match control {
                 AmpControl::Gain => k.gain / 10.0,
@@ -504,6 +506,14 @@ impl Host for App {
             Binding::DelayFeedback => delay.feedback / 10.0,
             Binding::DelayTone => delay.tone / 10.0,
             Binding::DelayMix => delay.mix / 10.0,
+            Binding::ModOn => f32::from(u8::from(modulation.on)),
+            Binding::ModKind => binding
+                .scale()
+                .travel(face::mod_kind_index(modulation.kind.into()) as f32),
+            Binding::ModRate => binding.scale().travel(modulation.rate_hz),
+            Binding::ModDepth => modulation.depth / 10.0,
+            Binding::ModTone => modulation.tone / 10.0,
+            Binding::ModMix => modulation.mix / 10.0,
             Binding::ReverbOn => f32::from(u8::from(reverb.on)),
             Binding::ReverbType => binding.scale().travel(reverb.kind.index() as f32),
             Binding::ReverbDecay => reverb.decay / 10.0,
@@ -574,6 +584,17 @@ impl Host for App {
             Binding::DelayFeedback => amp.delay_mut(sel.delay).feedback = knob,
             Binding::DelayTone => amp.delay_mut(sel.delay).tone = knob,
             Binding::DelayMix => amp.delay_mut(sel.delay).mix = knob,
+            Binding::ModOn => amp.modulation_mut(sel.modulation).on = on,
+            Binding::ModKind => {
+                amp.modulation_mut(sel.modulation).kind =
+                    face::mod_kind_at(binding.scale().plain(value)).into();
+            }
+            Binding::ModRate => {
+                amp.modulation_mut(sel.modulation).rate_hz = binding.scale().plain(value);
+            }
+            Binding::ModDepth => amp.modulation_mut(sel.modulation).depth = knob,
+            Binding::ModTone => amp.modulation_mut(sel.modulation).tone = knob,
+            Binding::ModMix => amp.modulation_mut(sel.modulation).mix = knob,
             Binding::ReverbOn => amp.reverb_mut(sel.reverb).on = on,
             Binding::ReverbType => {
                 amp.reverb_mut(sel.reverb).kind =
@@ -604,6 +625,7 @@ impl Host for App {
             BlockKind::Amp => self.selected.amp = copy,
             BlockKind::Cab => self.selected.cab = copy,
             BlockKind::Delay => self.selected.delay = copy,
+            BlockKind::Modulation => self.selected.modulation = copy,
             BlockKind::Reverb => self.selected.reverb = copy,
         }
     }

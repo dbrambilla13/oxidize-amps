@@ -3,8 +3,9 @@
 //! and pan. The plugin and the app share it.
 
 use amp_core::{
-    Amp, Controls, Delay, DelayControls, Fader, FilterControls, GateControls, NoiseGate,
-    OutFilters, OverdriveControls, PathControls, Pedal, Reverb, ReverbControls,
+    Amp, Controls, Delay, DelayControls, Fader, FilterControls, GateControls, Modulation,
+    ModulationControls, NoiseGate, OutFilters, OverdriveControls, PathControls, Pedal, Reverb,
+    ReverbControls,
 };
 use amp_ui::{BlockKind, Grid, Step, grid::MAX_ROWS};
 
@@ -23,6 +24,7 @@ pub const AMPS: usize = BlockKind::Amp.copies() as usize;
 pub const CABS: usize = BlockKind::Cab.copies() as usize;
 pub const DELAYS: usize = BlockKind::Delay.copies() as usize;
 pub const REVERBS: usize = BlockKind::Reverb.copies() as usize;
+pub const MODULATIONS: usize = BlockKind::Modulation.copies() as usize;
 
 /// Everything the rig's blocks are set to, as the audio thread needs it. Each copy of a block
 /// has its own controls, indexed by [`amp_ui::BlockId::copy`].
@@ -39,6 +41,7 @@ pub struct RigControls {
     pub cabs_on: [bool; CABS],
     pub delays: [DelayControls; DELAYS],
     pub reverbs: [ReverbControls; REVERBS],
+    pub modulations: [ModulationControls; MODULATIONS],
     pub filters: FilterControls,
     /// Each row's level and pan where it merges (the main row's at Out).
     pub paths: [PathControls; MAX_ROWS],
@@ -54,6 +57,7 @@ impl Default for RigControls {
             cabs_on: [true; CABS],
             delays: [DelayControls::default(); DELAYS],
             reverbs: [ReverbControls::default(); REVERBS],
+            modulations: [ModulationControls::default(); MODULATIONS],
             filters: FilterControls::default(),
             paths: [PathControls::default(); MAX_ROWS],
         }
@@ -68,6 +72,7 @@ pub struct Rig {
     pub cabs: [CabStage; CABS],
     pub delays: [Delay; DELAYS],
     pub reverbs: [Reverb; REVERBS],
+    pub modulations: [Modulation; MODULATIONS],
     cabs_on: [bool; CABS],
     /// The Out block's filters, left and right.
     out_filters: [OutFilters; 2],
@@ -98,6 +103,7 @@ impl Rig {
             cabs: std::array::from_fn(|_| CabStage::new(sample_rate, RIG_BLOCK)),
             delays: std::array::from_fn(|_| Delay::new(sample_rate)),
             reverbs: std::array::from_fn(|_| Reverb::new(sample_rate)),
+            modulations: std::array::from_fn(|_| Modulation::new(sample_rate)),
             cabs_on: [true; CABS],
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
@@ -130,6 +136,9 @@ impl Rig {
         }
         for r in &mut self.reverbs {
             r.set_sample_rate(sample_rate);
+        }
+        for m in &mut self.modulations {
+            m.set_sample_rate(sample_rate);
         }
         for f in &mut self.out_filters {
             f.set_sample_rate(sample_rate);
@@ -175,6 +184,9 @@ impl Rig {
         for (r, c) in self.reverbs.iter_mut().zip(rig.reverbs) {
             r.set_controls(c);
         }
+        for (m, c) in self.modulations.iter_mut().zip(rig.modulations) {
+            m.set_controls(c);
+        }
         for f in &mut self.out_filters {
             f.set_controls(rig.filters);
         }
@@ -200,6 +212,9 @@ impl Rig {
         }
         for r in &mut self.reverbs {
             r.reset();
+        }
+        for m in &mut self.modulations {
+            m.reset();
         }
         for f in &mut self.out_filters {
             f.reset();
@@ -273,6 +288,7 @@ impl Rig {
             cabs,
             delays,
             reverbs,
+            modulations,
             cabs_on,
             faders,
             branches,
@@ -306,6 +322,7 @@ impl Rig {
                         main_stereo = true;
                     }
                     BlockKind::Reverb => reverbs[copy].process(buf),
+                    BlockKind::Modulation => modulations[copy].process(buf),
                 }
             }
             Step::Merge { row, at_end: true } => at_end[row] = true,

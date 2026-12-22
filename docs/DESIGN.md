@@ -664,6 +664,27 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
   its range.
 - **Listening**: `amp-cli render in.wav out.wav --cab --delay analog --delay-time 380`.
 
+## Modulation
+
+The modulation block (`amp-core/src/modulation.rs`) sits after the cabinet like the delay, at
+the host rate, wherever it is placed in the grid. In the grid it is a pedal 1 wide, up to 4
+copies. One block with a type selector and one set of controls (Rate, Depth, Tone, Mix), as
+with delay and reverb, so a player can run several at once and the host ids stay fixed. Off by
+default; the dry signal always passes whole and the effect is added on top (Mix).
+
+Decided with Daniele (2026-12-22): types arrive one at a time, each with its own PR: chorus,
+flanger, phaser, tremolo, uni-vibe, rotary. The pitch shifter is not a modulation and waits.
+
+| Type | Reference | Model |
+| --- | --- | --- |
+| Chorus | BBD pedals (CE-2 family) | one delay line swept by a sine LFO around 7 ms (up to ±3.5 ms), 9 kHz pre-filter, Tone-controlled post-filter (2.5–12 kHz) |
+
+- **Off**: the wet signal fades out in 20 ms; with the block never turned on the output equals
+  the input, sample for sample.
+- **Host parameters**: `mod_on`, `mod_type`, `mod_rate` (Hz), `mod_depth`, `mod_tone`,
+  `mod_mix`; copies 2 to 4 are `mod2_mod_on` and so on. Grid code `m`.
+- **Listening**: `amp-cli render in.wav out.wav --cab --modulation chorus --mod-rate 1.2`.
+
 ## Reverb
 
 The reverb block (`amp-core/src/reverb.rs`) sits wherever it is placed in the grid, before

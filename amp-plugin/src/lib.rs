@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, OverdriveControls,
-    OverdriveKind, PathControls, ReverbControls, ReverbKind, delay, filters, gate, mix,
+    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls,
+    ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
+    ReverbControls, ReverbKind, delay, filters, gate, mix, modulation,
 };
 use amp_ui::{BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -89,6 +90,30 @@ impl From<DelayKind> for DelayType {
             DelayKind::Analog => DelayType::Analog,
             DelayKind::Tape => DelayType::Tape,
             DelayKind::Digital => DelayType::Digital,
+        }
+    }
+}
+
+/// The modulation block's kind. Ids are stored in hosts' projects: never rename them.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+enum ModType {
+    #[id = "chorus"]
+    #[name = "Chorus"]
+    Chorus,
+}
+
+impl From<ModType> for ModulationKind {
+    fn from(t: ModType) -> Self {
+        match t {
+            ModType::Chorus => ModulationKind::Chorus,
+        }
+    }
+}
+
+impl From<ModulationKind> for ModType {
+    fn from(k: ModulationKind) -> Self {
+        match k {
+            ModulationKind::Chorus => ModType::Chorus,
         }
     }
 }
@@ -365,6 +390,48 @@ impl DelayParams {
     }
 }
 
+/// One modulation pedal. Off by default.
+#[derive(Params)]
+struct ModParams {
+    #[id = "mod_on"]
+    on: BoolParam,
+    #[id = "mod_type"]
+    kind: EnumParam<ModType>,
+    #[id = "mod_rate"]
+    rate: FloatParam,
+    #[id = "mod_depth"]
+    depth: FloatParam,
+    #[id = "mod_tone"]
+    tone: FloatParam,
+    #[id = "mod_mix"]
+    mix: FloatParam,
+}
+
+impl ModParams {
+    /// `name` is the copy's: "Modulation", "Modulation 2"…
+    fn new(name: &str) -> Self {
+        let d = ModulationControls::default();
+        Self {
+            on: BoolParam::new(name, false),
+            kind: EnumParam::new(format!("{name} type"), ModulationKind::default().into()),
+            rate: FloatParam::new(
+                format!("{name} rate"),
+                modulation::DEFAULT_RATE_HZ,
+                FloatRange::Skewed {
+                    min: modulation::RATE_HZ.0,
+                    max: modulation::RATE_HZ.1,
+                    factor: FloatRange::skew_factor(-1.0),
+                },
+            )
+            .with_unit(" Hz")
+            .with_value_to_string(formatters::v2s_f32_rounded(2)),
+            depth: knob_at(&format!("{name} depth"), d.depth),
+            tone: knob_at(&format!("{name} tone"), d.tone),
+            mix: knob_at(&format!("{name} mix"), d.mix),
+        }
+    }
+}
+
 /// One reverb. The first copy keeps the ids from before there were copies. Off by default.
 #[derive(Params)]
 struct ReverbParams {
@@ -452,6 +519,14 @@ struct AmpParams {
     delay3: DelayParams,
     #[nested(id_prefix = "dly4", group = "Delay 4")]
     delay4: DelayParams,
+    #[nested]
+    modulation: ModParams,
+    #[nested(id_prefix = "mod2", group = "Modulation 2")]
+    modulation2: ModParams,
+    #[nested(id_prefix = "mod3", group = "Modulation 3")]
+    modulation3: ModParams,
+    #[nested(id_prefix = "mod4", group = "Modulation 4")]
+    modulation4: ModParams,
     #[nested]
     reverb: ReverbParams,
     #[nested(id_prefix = "rev2", group = "Reverb 2")]
@@ -669,6 +744,10 @@ impl Default for AmpParams {
             delay2: DelayParams::new("Delay 2"),
             delay3: DelayParams::new("Delay 3"),
             delay4: DelayParams::new("Delay 4"),
+            modulation: ModParams::new("Modulation"),
+            modulation2: ModParams::new("Modulation 2"),
+            modulation3: ModParams::new("Modulation 3"),
+            modulation4: ModParams::new("Modulation 4"),
             reverb: ReverbParams::new("Reverb"),
             reverb2: ReverbParams::new("Reverb 2"),
             reverb3: ReverbParams::new("Reverb 3"),
@@ -812,6 +891,27 @@ impl AmpParams {
         }
     }
 
+    fn modulation(&self, copy: usize) -> &ModParams {
+        match copy {
+            0 => &self.modulation,
+            1 => &self.modulation2,
+            2 => &self.modulation3,
+            _ => &self.modulation4,
+        }
+    }
+
+    fn modulation_controls(&self, copy: usize) -> ModulationControls {
+        let m = self.modulation(copy);
+        ModulationControls {
+            on: m.on.value() && self.has_block(BlockKind::Modulation, copy),
+            kind: m.kind.value().into(),
+            rate_hz: m.rate.value(),
+            depth: m.depth.value() / 10.0,
+            tone: m.tone.value() / 10.0,
+            mix: m.mix.value() / 10.0,
+        }
+    }
+
     fn reverb(&self, copy: usize) -> &ReverbParams {
         match copy {
             0 => &self.reverb,
@@ -871,6 +971,7 @@ impl AmpParams {
             }),
             delays: std::array::from_fn(|i| self.delay_controls(i)),
             reverbs: std::array::from_fn(|i| self.reverb_controls(i)),
+            modulations: std::array::from_fn(|i| self.modulation_controls(i)),
             filters: self.filters(),
             paths: [
                 path(&self.row0_level, &self.row0_pan),
@@ -1158,6 +1259,14 @@ mod tests {
             "dly4_dly_mix",
             "rev2_rev_on",
             "rev4_rev_mix",
+            "mod_on",
+            "mod_type",
+            "mod_rate",
+            "mod_depth",
+            "mod_tone",
+            "mod_mix",
+            "mod2_mod_on",
+            "mod4_mod_mix",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} missing");
         }

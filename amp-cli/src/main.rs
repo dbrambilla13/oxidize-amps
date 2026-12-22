@@ -20,8 +20,9 @@ mod synth;
 use std::path::{Path, PathBuf};
 
 use amp_core::{
-    Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, OverdriveControls,
-    OverdriveKind, Pedal, Reverb, ReverbControls, ReverbKind,
+    Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
+    ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
+    ReverbControls, ReverbKind,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -232,6 +233,21 @@ struct Args {
     /// Delay mix, 0 to 10.
     #[arg(long, default_value_t = 3.5)]
     delay_mix: f32,
+    /// Switch on the modulation pedal after the delay, of this kind.
+    #[arg(long, value_enum)]
+    modulation: Option<ModType>,
+    /// Modulation rate in Hz.
+    #[arg(long, default_value_t = amp_core::modulation::DEFAULT_RATE_HZ)]
+    mod_rate: f32,
+    /// Modulation depth, 0 to 10.
+    #[arg(long, default_value_t = 5.0)]
+    mod_depth: f32,
+    /// Modulation tone, 0 to 10.
+    #[arg(long, default_value_t = 6.0)]
+    mod_tone: f32,
+    /// Modulation mix, 0 to 10.
+    #[arg(long, default_value_t = 5.0)]
+    mod_mix: f32,
     /// Oversampling of the nonlinear stages: 1, 2, 4 or 8.
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
     oversampling: usize,
@@ -319,6 +335,21 @@ fn parse_factor(s: &str) -> Result<usize, String> {
     Factor::from_ratio(ratio)
         .map(|_| ratio)
         .ok_or_else(|| "must be 1, 2, 4 or 8".to_string())
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+#[value(rename_all = "lower")]
+enum ModType {
+    /// Bucket-brigade chorus.
+    Chorus,
+}
+
+impl From<ModType> for ModulationKind {
+    fn from(t: ModType) -> Self {
+        match t {
+            ModType::Chorus => ModulationKind::Chorus,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -768,6 +799,22 @@ fn render(args: Args) -> Result<()> {
         out.extend(std::iter::repeat_n(0.0, 2 * sample_rate as usize));
         for block in out.chunks_mut(BLOCK) {
             delay.process(block);
+        }
+    }
+
+    if let Some(kind) = args.modulation {
+        let mut modulation = Modulation::new(sample_rate as f32);
+        modulation.set_controls(ModulationControls {
+            on: true,
+            kind: kind.into(),
+            rate_hz: args.mod_rate,
+            depth: args.mod_depth / 10.0,
+            tone: args.mod_tone / 10.0,
+            mix: args.mod_mix / 10.0,
+        });
+        modulation.reset();
+        for block in out.chunks_mut(BLOCK) {
+            modulation.process(block);
         }
     }
 

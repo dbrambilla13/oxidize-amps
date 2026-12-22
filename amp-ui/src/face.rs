@@ -153,6 +153,14 @@ pub enum Binding {
     DelayFeedback,
     DelayTone,
     DelayMix,
+    /// The modulation block.
+    ModOn,
+    /// Which modulation: one of [`MOD_KINDS`].
+    ModKind,
+    ModRate,
+    ModDepth,
+    ModTone,
+    ModMix,
     /// The reverb block.
     ReverbOn,
     /// Which reverb: one of [`REVERB_KINDS`].
@@ -256,6 +264,7 @@ impl Binding {
         use amp_core::{DelayControls, filters, gate};
         let s = self.scale();
         let delay = DelayControls::default();
+        let modulation = amp_core::ModulationControls::default();
         match self {
             Binding::AmpOn | Binding::CabOn | Binding::SpeakerLoad => 1.0,
             Binding::Output => s.travel(0.0),
@@ -264,8 +273,14 @@ impl Binding {
             Binding::DelayFeedback => delay.feedback,
             Binding::DelayTone => delay.tone,
             Binding::DelayMix => delay.mix,
+            Binding::ModRate => s.travel(modulation.rate_hz),
+            Binding::ModDepth => modulation.depth,
+            Binding::ModTone => modulation.tone,
+            Binding::ModMix => modulation.mix,
             Binding::Jumped
             | Binding::DelayOn
+            | Binding::ModOn
+            | Binding::ModKind
             | Binding::PedalOn
             | Binding::PedalType
             | Binding::GateOn
@@ -296,18 +311,28 @@ impl Binding {
             | Binding::DelayFeedback
             | Binding::DelayTone
             | Binding::DelayMix
+            | Binding::ModDepth
+            | Binding::ModTone
+            | Binding::ModMix
             | Binding::ReverbDecay
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
             Binding::ReverbType => Scale::Steps(&REVERB_NAMES),
             Binding::PedalType => Scale::Steps(&PEDAL_NAMES),
             Binding::DelayKind => Scale::Steps(&DELAY_KINDS),
+            Binding::ModKind => Scale::Steps(&MOD_KINDS),
+            Binding::ModRate => Scale::Log {
+                min: amp_core::modulation::RATE_HZ.0,
+                max: amp_core::modulation::RATE_HZ.1,
+                unit: "Hz",
+            },
             Binding::DelayTime => Scale::Log {
                 min: delay::TIME_MS_RANGE.0,
                 max: delay::TIME_MS_RANGE.1,
                 unit: "ms",
             },
             Binding::DelayOn
+            | Binding::ModOn
             | Binding::Jumped
             | Binding::SpeakerLoad
             | Binding::AmpOn
@@ -355,6 +380,23 @@ impl Binding {
 /// The delay kinds' names, in [`amp_core::DelayKind::ALL`]'s order: the positions of
 /// [`Binding::DelayKind`].
 pub const DELAY_KINDS: [&str; 3] = ["Analog", "Tape", "Digital"];
+
+/// The modulation kinds' names, in [`amp_core::ModulationKind::ALL`]'s order.
+pub const MOD_KINDS: [&str; 1] = ["Chorus"];
+
+/// The position of `kind` on [`Binding::ModKind`].
+pub fn mod_kind_index(kind: amp_core::ModulationKind) -> usize {
+    amp_core::ModulationKind::ALL
+        .iter()
+        .position(|k| *k == kind)
+        .unwrap_or_default()
+}
+
+/// The modulation kind at position `index` of [`Binding::ModKind`].
+pub fn mod_kind_at(index: f32) -> amp_core::ModulationKind {
+    let i = (index.round().max(0.0) as usize).min(amp_core::ModulationKind::ALL.len() - 1);
+    amp_core::ModulationKind::ALL[i]
+}
 
 /// The position of `kind` on [`Binding::DelayKind`].
 pub fn delay_kind_index(kind: amp_core::DelayKind) -> usize {

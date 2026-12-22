@@ -336,56 +336,56 @@ fn soft_clip(x: f32, level: f32) -> f32 {
 
 /// A one-pole filter: low-pass, and the high-pass as what it leaves.
 #[derive(Debug, Clone, Copy, Default)]
-struct OnePole {
+pub(crate) struct OnePole {
     a: f32,
     s: f32,
 }
 
 impl OnePole {
-    fn set(&mut self, hz: f32, sample_rate: f32) {
+    pub(crate) fn set(&mut self, hz: f32, sample_rate: f32) {
         let hz = hz.min(sample_rate * 0.45);
         self.a = 1.0 - (-(TAU as f32) * hz / sample_rate).exp();
     }
 
     #[inline]
-    fn low(&mut self, x: f32) -> f32 {
+    pub(crate) fn low(&mut self, x: f32) -> f32 {
         self.s += self.a * (x - self.s);
         self.s
     }
 
     #[inline]
-    fn high(&mut self, x: f32) -> f32 {
+    pub(crate) fn high(&mut self, x: f32) -> f32 {
         x - self.low(x)
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.s = 0.0;
     }
 }
 
 /// A delay line read between samples (four-point Hermite).
 #[derive(Debug, Clone, Default)]
-struct Line {
+pub(crate) struct Line {
     /// A power of two long, so the write position wraps with a mask.
     buf: Vec<f32>,
     write: usize,
 }
 
 impl Line {
-    fn resize(&mut self, longest: f32) {
+    pub(crate) fn resize(&mut self, longest: f32) {
         let len = (longest.ceil() as usize + 8).next_power_of_two();
         self.buf = vec![0.0; len];
         self.write = 0;
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.buf.fill(0.0);
         self.write = 0;
     }
 
     /// Reads `delay` samples back, then writes `x`.
     #[inline]
-    fn process(&mut self, x: f32, delay: f32) -> f32 {
+    pub(crate) fn process(&mut self, x: f32, delay: f32) -> f32 {
         let len = self.buf.len();
         let mask = len - 1;
         let delay = delay.clamp(2.0, (len - 4) as f32);

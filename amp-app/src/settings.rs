@@ -6,10 +6,11 @@
 use std::path::PathBuf;
 
 use amp_core::{
-    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, OverdriveControls,
-    OverdriveKind, PathControls, ReverbControls, ReverbKind,
+    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls,
+    ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
+    ReverbControls, ReverbKind,
 };
-use amp_ir::{DELAYS, PEDALS, REVERBS, RigControls};
+use amp_ir::{DELAYS, MODULATIONS, PEDALS, REVERBS, RigControls};
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
@@ -248,6 +249,10 @@ pub struct Amp {
     pub delay: Delay,
     /// The other delays: copies 1, 2 and 3.
     pub more_delays: [Delay; DELAYS - 1],
+    /// The first modulation pedal.
+    pub modulation: ModSettings,
+    /// The other modulation pedals: copies 1, 2 and 3.
+    pub more_modulations: [ModSettings; MODULATIONS - 1],
     /// The first reverb.
     pub reverb: ReverbSettings,
     /// The other reverbs: copies 1, 2 and 3.
@@ -315,6 +320,56 @@ pub struct Delay {
     pub feedback: f32,
     pub tone: f32,
     pub mix: f32,
+}
+
+/// The modulation block's kind, as saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModType {
+    #[default]
+    Chorus,
+}
+
+impl From<ModType> for ModulationKind {
+    fn from(t: ModType) -> Self {
+        match t {
+            ModType::Chorus => ModulationKind::Chorus,
+        }
+    }
+}
+
+impl From<ModulationKind> for ModType {
+    fn from(k: ModulationKind) -> Self {
+        match k {
+            ModulationKind::Chorus => ModType::Chorus,
+        }
+    }
+}
+
+/// The modulation pedal. Rate in Hz, knobs 0–10.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModSettings {
+    pub on: bool,
+    pub kind: ModType,
+    pub rate_hz: f32,
+    pub depth: f32,
+    pub tone: f32,
+    pub mix: f32,
+}
+
+impl Default for ModSettings {
+    fn default() -> Self {
+        let d = ModulationControls::default();
+        Self {
+            on: d.on,
+            kind: d.kind.into(),
+            rate_hz: d.rate_hz,
+            depth: d.depth * 10.0,
+            tone: d.tone * 10.0,
+            mix: d.mix * 10.0,
+        }
+    }
 }
 
 /// The reverb block. Knobs 0–10, as on the window.
@@ -507,6 +562,8 @@ impl Default for Amp {
             gate: Gate::default(),
             delay: Delay::default(),
             more_delays: Default::default(),
+            modulation: ModSettings::default(),
+            more_modulations: Default::default(),
             reverb: ReverbSettings::default(),
             more_reverbs: Default::default(),
             filters: Filters::default(),
@@ -558,6 +615,21 @@ impl Amp {
         match copy.checked_sub(1) {
             None => &mut self.delay,
             Some(i) => &mut self.more_delays[i.min(DELAYS - 2)],
+        }
+    }
+
+    /// Modulation `copy`.
+    pub fn modulation(&self, copy: usize) -> &ModSettings {
+        match copy.checked_sub(1) {
+            None => &self.modulation,
+            Some(i) => &self.more_modulations[i.min(MODULATIONS - 2)],
+        }
+    }
+
+    pub fn modulation_mut(&mut self, copy: usize) -> &mut ModSettings {
+        match copy.checked_sub(1) {
+            None => &mut self.modulation,
+            Some(i) => &mut self.more_modulations[i.min(MODULATIONS - 2)],
         }
     }
 
@@ -668,6 +740,17 @@ impl Amp {
                     mix: d.mix / 10.0,
                 }
             }),
+            modulations: std::array::from_fn(|i| {
+                let m = self.modulation(i);
+                ModulationControls {
+                    on: m.on && has(BlockKind::Modulation, i),
+                    kind: m.kind.into(),
+                    rate_hz: m.rate_hz,
+                    depth: m.depth / 10.0,
+                    tone: m.tone / 10.0,
+                    mix: m.mix / 10.0,
+                }
+            }),
             reverbs: std::array::from_fn(|i| {
                 let r = self.reverb(i);
                 ReverbControls {
@@ -753,6 +836,7 @@ mod tests {
         s.amp.more_pedals[2].drive = 9.0;
         s.amp.more_delays[0].time_ms = 123.0;
         s.amp.more_reverbs[2].on = true;
+        s.amp.more_modulations[1].rate_hz = 2.5;
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
         let partial: Settings = serde_json::from_str(r#"{"amp":{"crunch":{"gain":3.0}}}"#).unwrap();

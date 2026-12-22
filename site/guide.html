@@ -57,10 +57,10 @@
       <li>The window is a grid of blocks between <b>In</b> and <b>Out</b>; the signal flows left to right.</li>
       <li><b>Click</b> a block to open its panel; click the blurred chain around it to go back.</li>
       <li><b>Drag</b> a block to another cell to change the order. The <b>+</b> of an empty cell adds a block: pick a category, then a model. <b>×</b> takes it out.</li>
-      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cabinet, delay, reverb) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
+      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cabinet, delay, modulation, reverb) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. Add or remove columns and branches with <b>+</b> and <b>−</b>.</li>
-      <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabinets, 4 delays and 4 reverbs, each with its own settings.</li>
+      <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabinets, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
       <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default. A knob drawn fainter is not on the original amp's panel: it was added so every amp has the same set of controls.</li>
     </ul>
 
@@ -147,6 +147,10 @@
     <div class="card">
       <h3>Delay</h3>
       <p>After the cabinet, so the repeats stay clean of the amp's distortion. Three types: <b>Analog</b> (a bucket-brigade pedal, 20–600 ms: darker repeats as the time gets longer), <b>Tape</b> (a tape echo, 50–1000 ms: saturation, wow and flutter, pitch that slides when you turn Time), <b>Digital</b> (clean, up to 2 s). <b>Time</b>, <b>Feedback</b> (how many repeats), <b>Tone</b>, <b>Mix</b>. Switching it off lets the last repeats fade out.</p>
+    </div>
+    <div class="card">
+      <h3>Modulation</h3>
+      <p>After the cabinet, like the delay. One pedal with a type selector; for now there is <b>Chorus</b> (a bucket-brigade chorus: a short delay swept by a slow wave, darkened by the chip). <b>Rate</b> is the sweep speed (0.1–10 Hz), <b>Depth</b> how far it sweeps, <b>Tone</b> how bright the swirl is, <b>Mix</b> how much of it you hear over the dry sound. More types are coming.</p>
     </div>
     <div class="card">
       <h3>Reverb</h3>

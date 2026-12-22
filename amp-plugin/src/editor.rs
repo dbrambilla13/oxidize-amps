@@ -17,7 +17,7 @@ use nice_plug_egui::{
     create_egui_editor, widgets::ParamSlider,
 };
 
-use crate::{AmpParams, DelayType, InputChannel, PedalType, ReverbType, Style};
+use crate::{AmpParams, DelayType, InputChannel, ModType, PedalType, ReverbType, Style};
 use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
@@ -54,6 +54,7 @@ struct Selected {
     cab: usize,
     delay: usize,
     reverb: usize,
+    modulation: usize,
 }
 
 /// The window's own state: the IR folder and the files found in it.
@@ -112,6 +113,8 @@ enum Target<'a> {
     Switch(&'a BoolParam),
     /// The delay's kind, a position of [`Binding::DelayKind`].
     DelayType(&'a EnumParam<DelayType>),
+    /// The modulation's kind: the binding's steps are its variants.
+    ModType(&'a EnumParam<ModType>),
     /// The reverb's kind: the binding's steps ([`amp_ui::Scale::Steps`]) are its variants.
     ReverbType(&'a EnumParam<ReverbType>),
     /// The pedal's kind: the binding's steps are its variants.
@@ -139,6 +142,7 @@ impl PluginHost<'_> {
         let pedal = p.pedal(sel.pedal);
         let delay = p.delay(sel.delay);
         let reverb = p.reverb(sel.reverb);
+        let modulation = p.modulation(sel.modulation);
         match binding {
             Binding::Amp(control) => Target::Float(match control {
                 AmpControl::Gain => &k.gain,
@@ -171,6 +175,12 @@ impl PluginHost<'_> {
             Binding::DelayFeedback => Target::Float(&delay.feedback),
             Binding::DelayTone => Target::Float(&delay.tone),
             Binding::DelayMix => Target::Float(&delay.mix),
+            Binding::ModOn => Target::Switch(&modulation.on),
+            Binding::ModKind => Target::ModType(&modulation.kind),
+            Binding::ModRate => Target::Float(&modulation.rate),
+            Binding::ModDepth => Target::Float(&modulation.depth),
+            Binding::ModTone => Target::Float(&modulation.tone),
+            Binding::ModMix => Target::Float(&modulation.mix),
             Binding::ReverbOn => Target::Switch(&reverb.on),
             Binding::ReverbType => Target::ReverbType(&reverb.kind),
             Binding::ReverbDecay => Target::Float(&reverb.decay),
@@ -200,6 +210,7 @@ impl Host for PluginHost<'_> {
             Target::DelayType(p) => binding
                 .scale()
                 .travel(face::delay_kind_index(p.value().into()) as f32),
+            Target::ModType(p) => binding.scale().travel(p.value().to_index() as f32),
             Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
             Target::PedalType(p) => binding.scale().travel(p.value().to_index() as f32),
         }
@@ -212,6 +223,9 @@ impl Host for PluginHost<'_> {
             Target::DelayType(p) => binding
                 .scale()
                 .travel(face::delay_kind_index(p.default_plain_value().into()) as f32),
+            Target::ModType(p) => binding
+                .scale()
+                .travel(p.default_plain_value().to_index() as f32),
             Target::ReverbType(p) => binding
                 .scale()
                 .travel(p.default_plain_value().to_index() as f32),
@@ -226,6 +240,7 @@ impl Host for PluginHost<'_> {
             Target::Float(p) => self.setter.begin_set_parameter(p),
             Target::Switch(p) => self.setter.begin_set_parameter(p),
             Target::DelayType(p) => self.setter.begin_set_parameter(p),
+            Target::ModType(p) => self.setter.begin_set_parameter(p),
             Target::ReverbType(p) => self.setter.begin_set_parameter(p),
             Target::PedalType(p) => self.setter.begin_set_parameter(p),
         }
@@ -238,6 +253,10 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => {
                 let i = binding.scale().plain(value) as usize;
                 self.setter.set_parameter(p, ReverbType::from_index(i));
+            }
+            Target::ModType(p) => {
+                let i = binding.scale().plain(value) as usize;
+                self.setter.set_parameter(p, ModType::from_index(i));
             }
             Target::PedalType(p) => {
                 let i = binding.scale().plain(value) as usize;
@@ -255,6 +274,7 @@ impl Host for PluginHost<'_> {
             Target::Float(p) => self.setter.end_set_parameter(p),
             Target::Switch(p) => self.setter.end_set_parameter(p),
             Target::DelayType(p) => self.setter.end_set_parameter(p),
+            Target::ModType(p) => self.setter.end_set_parameter(p),
             Target::ReverbType(p) => self.setter.end_set_parameter(p),
             Target::PedalType(p) => self.setter.end_set_parameter(p),
         }
@@ -269,6 +289,7 @@ impl Host for PluginHost<'_> {
             BlockKind::Cab => sel.cab = copy,
             BlockKind::Delay => sel.delay = copy,
             BlockKind::Reverb => sel.reverb = copy,
+            BlockKind::Modulation => sel.modulation = copy,
         }
     }
 
