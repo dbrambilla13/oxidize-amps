@@ -1,5 +1,5 @@
 // Google Analytics 4, loaded only after the visitor accepts. No ID set = nothing loads and no banner shows.
-const GA_ID = ""; // e.g. "G-XXXXXXXXXX"
+const GA_ID = "G-PRCP8ZHL36";
 const KEY = "analytics-consent";
 
 function load() {
