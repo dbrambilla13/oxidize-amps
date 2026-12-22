@@ -242,7 +242,7 @@ struct Args {
     /// Modulation depth, 0 to 10.
     #[arg(long, default_value_t = 5.0)]
     mod_depth: f32,
-    /// Modulation color (chorus tone, flanger and phaser regeneration, detune delay, tremolo wave shape), 0 to 10.
+    /// Modulation color (chorus tone, flanger and phaser regeneration, detune delay, tremolo wave shape, vibe chorus to vibrato), 0 to 10.
     #[arg(long, default_value_t = 6.0)]
     mod_tone: f32,
     /// Modulation mix, 0 to 10.
@@ -358,6 +358,8 @@ enum ModType {
     Detune,
     /// Bias-style tremolo.
     Tremolo,
+    /// Uni-Vibe style: four staggered all-pass stages, lopsided sweep.
+    Vibe,
 }
 
 impl From<ModType> for ModulationKind {
@@ -368,6 +370,7 @@ impl From<ModType> for ModulationKind {
             ModType::Phaser => ModulationKind::Phaser,
             ModType::Detune => ModulationKind::Detune,
             ModType::Tremolo => ModulationKind::Tremolo,
+            ModType::Vibe => ModulationKind::Vibe,
         }
     }
 }

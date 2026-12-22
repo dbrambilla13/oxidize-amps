@@ -23,6 +23,11 @@
 //!   the LFO, from full down to `1 - Depth` and back. Color bends the wave from a round sine
 //!   towards a squarer chop (a `tanh` of the sine, steeper as Color rises), the way harder
 //!   driven bias and opto circuits sound choppier. Mix blends the effect with the dry sound.
+//! - **Vibe** (reference: the Uni-Vibe): four all-pass stages like the phaser's, but with staggered
+//!   break frequencies (the original's four stages use different capacitors) and a lopsided
+//!   sweep (the lamp and photocells linger at the dark end and snap through the bright one).
+//!   There is no feedback. Color goes from chorus (dry plus the shifted signal) to vibrato
+//!   (the shifted signal alone: a pitch wobble); Mix is the amount of the effect.
 //!
 //! **Off** fades the wet signal out in 20 ms; with the block never turned on the output equals
 //! the input, sample for sample.
@@ -55,6 +60,11 @@ const PHASER_STAGES: usize = 4;
 const DETUNE_CENTS: f32 = 50.0;
 const DETUNE_DELAY_MS: f32 = 30.0;
 const DETUNE_WINDOW_MS: f32 = 40.0;
+/// Vibe: lowest break frequency of the first stage in Hz, octaves of sweep at Depth 10, and the
+/// four stages' break frequencies relative to the first.
+const VIBE_HZ: f32 = 110.0;
+const VIBE_OCTAVES: f32 = 4.0;
+const VIBE_STAGES: [f32; 4] = [1.0, 0.62, 0.39, 1.9];
 const SMOOTH_MS: f32 = 20.0;
 /// Fade when the type changes, in ms.
 const FADE_MS: f32 = 10.0;
@@ -68,15 +78,17 @@ pub enum ModulationKind {
     Phaser,
     Detune,
     Tremolo,
+    Vibe,
 }
 
 impl ModulationKind {
-    pub const ALL: [ModulationKind; 5] = [
+    pub const ALL: [ModulationKind; 6] = [
         ModulationKind::Chorus,
         ModulationKind::Flanger,
         ModulationKind::Phaser,
         ModulationKind::Detune,
         ModulationKind::Tremolo,
+        ModulationKind::Vibe,
     ];
 
     /// Name shown to the musician.
@@ -87,6 +99,7 @@ impl ModulationKind {
             ModulationKind::Phaser => "Phaser",
             ModulationKind::Detune => "Detune",
             ModulationKind::Tremolo => "Tremolo",
+            ModulationKind::Vibe => "Vibe",
         }
     }
 }
@@ -350,6 +363,22 @@ impl Modulation {
                     let shaped = (k * lfo).tanh() / k.tanh();
                     x * -depth * 0.5 * (1.0 + shaped)
                 }
+                ModulationKind::Vibe => {
+                    // The sweep lingers near the dark end: 0..1, squared.
+                    let u = (0.5 * (1.0 + lfo)).powf(1.6);
+                    let base = VIBE_HZ * (VIBE_OCTAVES * depth * u).exp2();
+                    let mut y = x;
+                    for (z, ratio) in self.stages.iter_mut().zip(VIBE_STAGES) {
+                        let hz = (base * ratio).clamp(20.0, self.sample_rate * 0.45);
+                        let t = (std::f32::consts::PI * hz / self.sample_rate).tan();
+                        let a = (t - 1.0) / (t + 1.0);
+                        let out = a * y + *z;
+                        *z = y - a * out;
+                        y = out;
+                    }
+                    // tone 0: dry + shifted (chorus); tone 1: shifted only (vibrato).
+                    y - tone * x
+                }
             };
             *sample = x + wet * echo;
         }
@@ -490,6 +519,30 @@ mod tests {
             (lo - 0.5 * 0.2).abs() < 0.01,
             "bottom at 1 - depth, got {lo}"
         );
+    }
+
+    #[test]
+    fn vibe_vibrato_has_no_dry_signal_and_chorus_sums_it() {
+        let run = |color: f32| {
+            let mut m = Modulation::new(SR);
+            m.set_controls(ModulationControls {
+                on: true,
+                kind: ModulationKind::Vibe,
+                depth: 0.0,
+                tone: color,
+                mix: 1.0,
+                ..Default::default()
+            });
+            m.reset();
+            let mut y = tone(24_000);
+            m.process(&mut y);
+            y[12_000..].iter().fold(0.0_f32, |p, v| p.max(v.abs()))
+        };
+        // Depth 0 holds the stages still: all-pass keeps the level, so vibrato is about the input's
+        // level and the chorus about twice it or less.
+        let vibrato = run(1.0);
+        assert!((vibrato - 0.3).abs() < 0.03, "vibrato level {vibrato}");
+        assert!(run(0.0) > vibrato * 1.05);
     }
 
     #[test]
