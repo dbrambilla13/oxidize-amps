@@ -63,7 +63,13 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("master", Binding::Amp(Master)),
             ("output", Binding::Output),
         ],
-        BlockKind::Cab => &[("on", Binding::CabOn)],
+        BlockKind::Cab => &[
+            ("on", Binding::CabOn),
+            ("high_pass_on", Binding::CabHighPassOn),
+            ("high_pass_hz", Binding::CabHighPassHz),
+            ("low_pass_on", Binding::CabLowPassOn),
+            ("low_pass_hz", Binding::CabLowPassHz),
+        ],
         BlockKind::Delay => &[
             ("on", Binding::DelayOn),
             ("kind", Binding::DelayKind),
@@ -136,9 +142,14 @@ fn globals() -> Vec<(String, Binding)> {
         ("low_pass_on", Binding::LowPassOn),
         ("low_pass_hz", Binding::LowPassHz),
         ("speaker_load", Binding::SpeakerLoad),
+        ("out_eq_on", Binding::OutEqOn),
+        ("out_eq_level", Binding::OutEqLevel),
     ]
     .map(|(k, b)| (k.to_string(), b))
     .into();
+    for band in 0..amp_core::eq::BANDS as u8 {
+        all.push((format!("out_eq_band{band}"), Binding::OutEqBand(band)));
+    }
     for row in 0..MAX_ROWS as u8 {
         all.push((format!("path{row}_level"), Binding::PathLevel(row)));
         all.push((format!("path{row}_pan"), Binding::PathPan(row)));
@@ -413,10 +424,11 @@ impl Snapshot {
                 }
             }
         }
+        // A file from before a control existed has the control at its default (the equalizer
+        // flat and off), not at whatever the last preset left.
         for (key, b) in globals() {
-            if let Some(value) = self.globals.get(&key) {
-                set(host, b, *value);
-            }
+            let value = self.globals.get(&key).copied();
+            set(host, b, value.unwrap_or_else(|| b.default_travel()));
         }
     }
 }
@@ -663,6 +675,40 @@ mod tests {
             extra: Extra::new(),
         };
         assert!(now.same(&old) && old.same(&now));
+    }
+
+    #[test]
+    fn a_file_from_before_the_equalizer_and_the_cab_filters_has_them_off() {
+        let mut host = Mock::default();
+        host.set(Binding::OutEqOn, 1.0);
+        host.set(Binding::OutEqBand(3), 1.0);
+        host.set(Binding::OutEqLevel, 1.0);
+        host.select(BlockId::new(BlockKind::Cab, 1));
+        host.set(Binding::CabHighPassOn, 1.0);
+        let old = Snapshot {
+            blocks: vec![BlockState {
+                block: "cab".into(),
+                copy: 1,
+                style: None,
+                ir: None,
+                values: [("on".to_string(), 1.0)].into(),
+                extra: Extra::new(),
+            }],
+            globals: [("high_pass_hz".to_string(), 0.4)].into(),
+            extra: Extra::new(),
+        };
+        old.apply(&mut host);
+        assert_eq!(host.value(Binding::OutEqOn), 0.0);
+        assert_eq!(host.value(Binding::OutEqBand(3)), 0.5);
+        assert_eq!(host.value(Binding::OutEqLevel), 0.5);
+        assert_eq!(host.value(Binding::CabHighPassOn), 0.0);
+        assert_eq!(host.value(Binding::HighPassHz), 0.4);
+        // The old keys keep their names.
+        assert!(
+            globals()
+                .iter()
+                .any(|(k, b)| k == "low_pass_hz" && *b == Binding::LowPassHz)
+        );
     }
 
     #[test]

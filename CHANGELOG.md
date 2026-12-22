@@ -4,6 +4,15 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## Unreleased
+
+- **Cabinet filters**: each cabinet has its own **high-pass** and **low-pass** under its IR, off by
+  default. They act before the delay, reverb and modulation, and go off with the cabinet.
+- **Out equalizer**: seven bands (100 Hz to 6.4 kHz, ±15 dB) and a Level, off and flat by default,
+  before the Out filters. Faders in the Out panel.
+- Nothing changes in saved sounds: the Out filters keep their place and their ids, and old presets
+  and projects load with the new controls off.
+
 ## 0.4.0-beta.3
 
 Test version: seven modulation pedals and four boosters.

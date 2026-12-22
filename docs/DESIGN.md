@@ -1112,11 +1112,19 @@ gate**, off by default: a peak follower on the guitar, before every block, opens
 the threshold (−90…−20 dBFS, default −60) and closes it 6 dB below, after 40 ms; opening
 takes half a millisecond, closing the Release (5–500 ms, default 80). The Out block has a
 **high-pass** (20–400 Hz, default 80) and a **low-pass** (2–20 kHz, default 8k),
-12 dB/octave (Butterworth), off by default and after the cabinet: state-variable filters in
-TPT form, which stay stable while the frequency turns. Every block that is off is a
+12 dB/octave (Butterworth), off by default and at the very end, after delay, reverb and the
+merge of every path: state-variable filters in TPT form, which stay stable while the frequency
+turns. Before them sits the Out **equalizer** (`amp_core::eq::GraphicEq`), seven peaking bands an
+octave apart (100 Hz to 6.4 kHz, about one octave wide, ±15 dB) and a Level of ±15 dB; flat and
+off by default. Gains are smoothed and the coefficients follow every 16 samples; switching off
+glides every band and the level to 0 dB, and once flat the module returns the signal untouched
+(bit for bit). The same module is meant for the EQ block of the chain (DBR-242). Out's panel is
+seven faders (`ControlKind::Slider`, double click: 0 dB), the equalizer's switch, then the two
+filters and the jack. Every block that is off is a
 **bypass**, with a short fade: the amp when off passes what it receives at input level,
 whatever the trim, and is not computed. New host parameters: `amp_on`, `gate_on`,
-`gate_thr`, `gate_rel`, `hpf_on`, `hpf_hz`, `lpf_on`, `lpf_hz`.
+`gate_thr`, `gate_rel`, `hpf_on`, `hpf_hz`, `lpf_on`, `lpf_hz`; the equalizer's
+`out_eq_on`, `out_eq_b0`…`out_eq_b6` (dB) and `out_eq_level` (dB).
 
 **Design system.** The look's values live in one place, `amp_ui::theme`, with no graphics
 libraries; `amp_ui_egui::theme` turns them into egui colours. Nothing is drawn in a colour
@@ -1193,6 +1201,16 @@ and scaled to unit energy (`amp_core::prepare_ir`, the same as `amp-cli`).
   first time, without a saved choice, the plugin takes the folder's first file.
 - **Cab** (id `cab`) switches the cabinet in or out with a 10 ms fade; when out, the
   convolution does not run.
+- **Cabinet filters**: each cabinet has its own high-pass (20–400 Hz, default 80) and low-pass
+  (2–20 kHz, default 8k), the same filters as Out's (`OutFilters`), off by default, right after
+  the convolution, so they trim the cabinet's sound before the delay, reverb and modulation
+  that follow it. They are part of the cabinet: when it is bypassed (switched off, or out of
+  the grid) they are too, and they work with no IR loaded. Host ids `cab_hpf_on`, `cab_hpf_hz`,
+  `cab_lpf_on`, `cab_lpf_hz` (`cab2_cab_…` for the second); in a preset, the cab block's
+  `high_pass_on`, `high_pass_hz`, `low_pass_on`, `low_pass_hz`. The Out filters keep their
+  ids and keys and their place at the end: the new controls are additions, so nothing saved
+  sounds different. A file from before them, or without the equalizer's keys, loads with them
+  at their defaults (off, flat) instead of keeping what the last preset left.
 - The file is read and prepared off the audio thread: in the window, or in `activate`
   (opening the project, sample rate change). The audio thread takes the new cabinet with
   `try_lock` and leaves the old one in the slot, which the window frees: it does not block

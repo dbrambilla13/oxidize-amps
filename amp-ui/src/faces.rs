@@ -591,7 +591,8 @@ const SPEAKER_Y: [f32; 2] = [
 /// Under the cabinet: the IR row and the status line.
 const IR_Y0: f32 = 436.0;
 const IR_Y1: f32 = 462.0;
-const CAB_H: f32 = 492.0;
+/// Under the IR row: the cabinet's own high-pass and low-pass.
+const CAB_H: f32 = 600.0;
 
 const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     Shape::Circle {
@@ -601,7 +602,7 @@ const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     }
 }
 
-static CAB_DRAWING: [Shape; 18] = [
+static CAB_DRAWING: [Shape; 22] = [
     // Cabinet and grille cloth.
     Shape::Rect {
         rect: BOX,
@@ -630,9 +631,28 @@ static CAB_DRAWING: [Shape; 18] = [
     speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 12.0, Ink::Secondary),
     speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 42.0, Ink::Secondary),
     speaker(SPEAKER_X[1], SPEAKER_Y[1], 17.0, Ink::Primary),
+    // The cabinet's filters.
+    Shape::Line(pt(10.0, 502.0), pt(CAB_W - 10.0, 502.0), Ink::Secondary),
+    Shape::Line(
+        pt(CAB_W / 2.0, 514.0),
+        pt(CAB_W / 2.0, 590.0),
+        Ink::Secondary,
+    ),
+    Shape::Text {
+        at: pt(105.0, 522.0),
+        text: "HIGH-PASS",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Text {
+        at: pt(315.0, 522.0),
+        text: "LOW-PASS",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
 ];
 
-static CAB: [Control; 5] = [
+static CAB: [Control; 9] = [
     Control::widget(
         ControlKind::IrSelect,
         "Impulse response",
@@ -659,6 +679,20 @@ static CAB: [Control; 5] = [
         "",
         Rect::new(10.0, 472.0, CAB_W - 10.0, 486.0),
     ),
+    Control::knob("Frequency", 70.0, 552.0, 20.0, Binding::CabHighPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(122.0, 536.0, 150.0, 572.0),
+    )
+    .bound(Binding::CabHighPassOn),
+    Control::knob("Frequency", 280.0, 552.0, 20.0, Binding::CabLowPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(332.0, 536.0, 360.0, 572.0),
+    )
+    .bound(Binding::CabLowPassOn),
 ];
 
 /// The In block: the guitar's jack and the noise gate.
@@ -720,77 +754,108 @@ static INPUT: [Control; 4] = [
     .bound(Binding::GateOn),
 ];
 
-/// The Out block: the two filters and the output jack.
-static OUTPUT_DRAWING: [Shape; 9] = [
+/// The Out block: a seven-band equalizer, the two filters and the output jack.
+const OUT_W: f32 = 580.0;
+const OUT_H: f32 = 336.0;
+/// The bands' faders, an octave apart, and the level's after them.
+const fn eq_x(band: usize) -> f32 {
+    52.0 + 44.0 * band as f32
+}
+const EQ_LEVEL_X: f32 = 366.0;
+
+static OUTPUT_DRAWING: [Shape; 10] = [
     Shape::Rect {
-        rect: Rect::new(10.0, 10.0, END_W - 10.0, END_H - 10.0),
+        rect: Rect::new(10.0, 10.0, OUT_W - 10.0, OUT_H - 10.0),
         radius: 10.0,
         ink: Ink::Primary,
     },
     Shape::Text {
-        at: pt(END_W / 2.0, 36.0),
+        at: pt(OUT_W / 2.0, 36.0),
         text: "OUTPUT",
         size: TextSize::Title,
         ink: Ink::Primary,
     },
     Shape::Text {
-        at: pt(84.0, 70.0),
+        at: pt(190.0, 70.0),
+        text: "EQUALIZER",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Line(pt(342.0, 80.0), pt(342.0, 226.0), Ink::Secondary),
+    Shape::Line(pt(400.0, 62.0), pt(400.0, 316.0), Ink::Secondary),
+    Shape::Text {
+        at: pt(450.0, 70.0),
         text: "HIGH-PASS",
         size: TextSize::Small,
         ink: Ink::Secondary,
     },
     Shape::Text {
-        at: pt(174.0, 70.0),
+        at: pt(520.0, 70.0),
         text: "LOW-PASS",
         size: TextSize::Small,
         ink: Ink::Secondary,
     },
-    Shape::Line(pt(138.0, 62.0), pt(138.0, 230.0), Ink::Secondary),
     // The jack.
     Shape::Circle {
-        center: pt(252.0, 130.0),
+        center: pt(485.0, 280.0),
         radius: 14.0,
         ink: Ink::Primary,
     },
     Shape::Circle {
-        center: pt(252.0, 130.0),
+        center: pt(485.0, 280.0),
         radius: 5.0,
         ink: Ink::Primary,
     },
     Shape::Text {
-        at: pt(252.0, 162.0),
+        at: pt(485.0, 308.0),
         text: "OUT",
         size: TextSize::Small,
         ink: Ink::Secondary,
     },
-    Shape::Line(pt(222.0, 62.0), pt(222.0, 230.0), Ink::Secondary),
 ];
 
-static OUTPUT: [Control; 6] = [
+const fn band(label: &'static str, i: u8) -> Control {
+    let x = eq_x(i as usize);
     Control::widget(
-        ControlKind::Led,
-        "High-pass",
-        Rect::new(118.0, 65.0, 128.0, 75.0),
+        ControlKind::Slider,
+        label,
+        Rect::new(x - 8.0, 88.0, x + 8.0, 208.0),
     )
-    .bound(Binding::HighPassOn),
+    .bound(Binding::OutEqBand(i))
+}
+
+static OUTPUT: [Control; 13] = [
+    band("100", 0),
+    band("200", 1),
+    band("400", 2),
+    band("800", 3),
+    band("1.6k", 4),
+    band("3.2k", 5),
+    band("6.4k", 6),
     Control::widget(
-        ControlKind::Led,
-        "Low-pass",
-        Rect::new(202.0, 65.0, 212.0, 75.0),
+        ControlKind::Slider,
+        "Level",
+        Rect::new(EQ_LEVEL_X - 8.0, 88.0, EQ_LEVEL_X + 8.0, 208.0),
     )
-    .bound(Binding::LowPassOn),
-    Control::knob("Frequency", 90.0, 130.0, 22.0, Binding::HighPassHz),
+    .bound(Binding::OutEqLevel),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(76.0, 190.0, 104.0, 226.0),
+        Rect::new(176.0, 244.0, 204.0, 280.0),
     )
-    .bound(Binding::HighPassOn),
-    Control::knob("Frequency", 180.0, 130.0, 22.0, Binding::LowPassHz),
+    .bound(Binding::OutEqOn),
+    Control::knob("Frequency", 450.0, 130.0, 22.0, Binding::HighPassHz),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(166.0, 190.0, 194.0, 226.0),
+        Rect::new(436.0, 190.0, 464.0, 226.0),
+    )
+    .bound(Binding::HighPassOn),
+    Control::knob("Frequency", 520.0, 130.0, 22.0, Binding::LowPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(506.0, 190.0, 534.0, 226.0),
     )
     .bound(Binding::LowPassOn),
 ];
@@ -809,8 +874,8 @@ pub fn input() -> Face {
 /// The Out block's face.
 pub fn output() -> Face {
     Face {
-        width: END_W,
-        height: END_H,
+        width: OUT_W,
+        height: OUT_H,
         drawing: &OUTPUT_DRAWING,
         controls: &OUTPUT,
         power: None,

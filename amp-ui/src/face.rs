@@ -138,6 +138,11 @@ pub enum Binding {
     PedalBass,
     PedalLevel,
     CabOn,
+    /// The cabinet's own filters, after its IR (off with the cabinet).
+    CabHighPassOn,
+    CabHighPassHz,
+    CabLowPassOn,
+    CabLowPassHz,
     /// The In block's noise gate.
     GateOn,
     GateThreshold,
@@ -147,6 +152,11 @@ pub enum Binding {
     HighPassHz,
     LowPassOn,
     LowPassHz,
+    /// The Out block's equalizer, before its filters: on, one of its bands
+    /// ([`amp_core::eq::BANDS`]) and its level.
+    OutEqOn,
+    OutEqBand(u8),
+    OutEqLevel,
     /// The delay block.
     DelayOn,
     DelayKind,
@@ -302,6 +312,9 @@ impl Binding {
             | Binding::GateOn
             | Binding::HighPassOn
             | Binding::LowPassOn
+            | Binding::CabHighPassOn
+            | Binding::CabLowPassOn
+            | Binding::OutEqOn
             | Binding::ReverbOn
             | Binding::ReverbType => 0.0,
             Binding::ReverbDecay => amp_core::ReverbControls::default().decay,
@@ -309,8 +322,9 @@ impl Binding {
             Binding::ReverbMix => amp_core::ReverbControls::default().mix,
             Binding::GateThreshold => s.travel(gate::DEFAULT_THRESHOLD_DB),
             Binding::GateRelease => s.travel(gate::DEFAULT_RELEASE_MS),
-            Binding::HighPassHz => s.travel(filters::DEFAULT_HIGH_PASS_HZ),
-            Binding::LowPassHz => s.travel(filters::DEFAULT_LOW_PASS_HZ),
+            Binding::HighPassHz | Binding::CabHighPassHz => s.travel(filters::DEFAULT_HIGH_PASS_HZ),
+            Binding::LowPassHz | Binding::CabLowPassHz => s.travel(filters::DEFAULT_LOW_PASS_HZ),
+            Binding::OutEqBand(_) | Binding::OutEqLevel => s.travel(0.0),
             Binding::Amp(_)
             | Binding::PedalDrive
             | Binding::PedalTone
@@ -364,7 +378,15 @@ impl Binding {
             | Binding::GateOn
             | Binding::HighPassOn
             | Binding::LowPassOn
+            | Binding::CabHighPassOn
+            | Binding::CabLowPassOn
+            | Binding::OutEqOn
             | Binding::ReverbOn => Scale::Switch,
+            Binding::OutEqBand(_) | Binding::OutEqLevel => Scale::Linear {
+                min: amp_core::eq::GAIN_DB_RANGE.0,
+                max: amp_core::eq::GAIN_DB_RANGE.1,
+                unit: "dB",
+            },
             Binding::GateThreshold => Scale::Linear {
                 min: gate::THRESHOLD_DB_RANGE.0,
                 max: gate::THRESHOLD_DB_RANGE.1,
@@ -375,12 +397,12 @@ impl Binding {
                 max: gate::RELEASE_MS_RANGE.1,
                 unit: "ms",
             },
-            Binding::HighPassHz => Scale::Log {
+            Binding::HighPassHz | Binding::CabHighPassHz => Scale::Log {
                 min: filters::HIGH_PASS_HZ_RANGE.0,
                 max: filters::HIGH_PASS_HZ_RANGE.1,
                 unit: "Hz",
             },
-            Binding::LowPassHz => Scale::Log {
+            Binding::LowPassHz | Binding::CabLowPassHz => Scale::Log {
                 min: filters::LOW_PASS_HZ_RANGE.0,
                 max: filters::LOW_PASS_HZ_RANGE.1,
                 unit: "Hz",
@@ -462,6 +484,9 @@ pub enum ControlKind {
     Rescan,
     /// One line on the IR's state.
     IrStatus,
+    /// A vertical fader: `0.0..=1.0` from bottom to top, a click on its centre mark or a
+    /// double click brings it back to its default.
+    Slider,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -186,6 +186,7 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
         let id = id.with(("control", i));
         match control.kind {
             ControlKind::Knob => knob(ui, host, d, xf, control, id),
+            ControlKind::Slider => slider(ui, host, d, xf, control, id),
             ControlKind::Toggle => toggle(ui, host, d, xf, control, id),
             ControlKind::Footswitch => footswitch(ui, host, d, xf, control, id),
             ControlKind::Led => led(host, d, xf, control),
@@ -330,6 +331,72 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
         } else {
             response.on_hover_text(hint);
         }
+    }
+}
+
+/// A vertical fader: the thumb goes where the pointer is, a double click brings it back.
+fn slider(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
+    let Some(binding) = control.binding else {
+        return;
+    };
+    let rect = xf.r(control.rect);
+    let response = interact(ui, d, rect.expand(xf.s(4.0)), id, Sense::click_and_drag());
+    let mut shown = control.shown(host.value(binding));
+    let mut busy = false;
+    // The thumb's centre travels over the track, which stops half a thumb short of each end.
+    let thumb = xf.s(5.0);
+    let (top, bottom) = (rect.top() + thumb, rect.bottom() - thumb);
+    if let Some(response) = &response {
+        if response.drag_started() || response.clicked() {
+            host.begin(binding);
+        }
+        if let Some(pos) = response.interact_pointer_pos()
+            && (response.dragged() || response.clicked())
+        {
+            shown = ((bottom - pos.y) / (bottom - top)).clamp(0.0, 1.0);
+            host.set(binding, control.stored(shown));
+        }
+        if response.drag_stopped() || response.clicked() {
+            host.end(binding);
+        }
+        if response.double_clicked() {
+            let default = host.default_value(binding);
+            gesture(host, binding, default);
+            shown = control.shown(default);
+        }
+        busy = response.dragged() || response.hovered();
+    }
+    let p = &d.p;
+    let x = rect.center().x;
+    let (main, minor) = (WHITE, GREY);
+    let ring = if busy { ACCENT } else { main };
+    // The track, with a longer mark at the default.
+    p.line_segment(
+        [pos2(x, top), pos2(x, bottom)],
+        Stroke::new(xf.s(1.2), minor),
+    );
+    let mid = (top + bottom) / 2.0;
+    p.line_segment(
+        [pos2(x - xf.s(5.0), mid), pos2(x + xf.s(5.0), mid)],
+        Stroke::new(xf.s(1.0), minor),
+    );
+    let y = bottom - shown * (bottom - top);
+    let half = rect.width() / 2.0;
+    p.rect_filled(
+        egui::Rect::from_center_size(pos2(x, y), vec2(half * 2.0, thumb * 1.6)),
+        xf.s(2.0),
+        crate::theme::BLACK,
+    );
+    p.rect_stroke(
+        egui::Rect::from_center_size(pos2(x, y), vec2(half * 2.0, thumb * 1.6)),
+        xf.s(2.0),
+        Stroke::new(xf.s(1.5), ring),
+        egui::StrokeKind::Inside,
+    );
+    let value = busy.then(|| binding.scale().format(control.stored(shown)));
+    caption(d, xf, rect, control.label, value, main);
+    if let Some(response) = response {
+        response.on_hover_text("Drag up or down. Double-click: back to 0 dB.");
     }
 }
 
