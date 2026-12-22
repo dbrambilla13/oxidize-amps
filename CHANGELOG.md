@@ -9,6 +9,8 @@ it for players, in English.
 - **Two boosters** in the overdrive pedal's Type menu: **Clean Lift**, a clean boost of up to
   +20 dB with a gentle treble trim, and **Range Booster**, a germanium treble booster that cuts
   the lows and softly clips the highs.
+  Saved presets and projects are unaffected, but a host lane that automates the pedal's Type
+  moves its steps (the menu now has six entries), so re-check any such automation.
 
 ## 0.4.0-beta.2
 
