@@ -423,29 +423,25 @@ static DELAY: [Control; 7] = [
     .bound(Binding::DelayOn),
 ];
 
-/// The modulation pedal: the overdrive's layout, with the controls of the type's original.
-static MOD_DRAWING: [Shape; 2] = [
-    Shape::Rect {
-        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
-        radius: 10.0,
-        ink: Ink::Primary,
-    },
-    Shape::Text {
-        at: pt(88.0, 214.0),
-        text: "MOD",
-        size: TextSize::Title,
-        ink: Ink::Primary,
-    },
-];
+/// The modulation pedals: one per type, each with its original's controls, so none has a type menu.
+const fn mod_drawing(name: &'static str) -> [Shape; 2] {
+    [
+        Shape::Rect {
+            rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+            radius: 10.0,
+            ink: Ink::Primary,
+        },
+        Shape::Text {
+            at: pt(88.0, 236.0),
+            text: name,
+            size: TextSize::Title,
+            ink: Ink::Primary,
+        },
+    ]
+}
 
 const MOD_LED: Control = Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
     .bound(Binding::ModOn);
-const MOD_TYPE: Control = Control::widget(
-    ControlKind::Menu,
-    "Type",
-    Rect::new(26.0, 230.0, PEDAL_W - 26.0, 254.0),
-)
-.bound(Binding::ModKind);
 const MOD_FOOTSWITCH: Control = Control::widget(
     ControlKind::Footswitch,
     "On",
@@ -463,80 +459,83 @@ const fn mod_switch(label: &'static str, x: f32, y: f32) -> Control {
     .bound(Binding::ModSwitch)
 }
 
-const fn two_knobs(rate: &'static str, depth: &'static str) -> [Control; 5] {
+const fn two_knobs(rate: &'static str, depth: &'static str) -> [Control; 4] {
     [
         MOD_LED,
         Control::knob(rate, 54.0, 112.0, 22.0, Binding::ModRate),
         Control::knob(depth, 122.0, 112.0, 22.0, Binding::ModDepth),
-        MOD_TYPE,
         MOD_FOOTSWITCH,
     ]
 }
 
 /// Reference: Boss CE-2.
-static CHORUS: [Control; 5] = two_knobs("Rate", "Depth");
+static CHORUS: [Control; 4] = two_knobs("Rate", "Depth");
 /// Reference: the tremolo channel of 1960s Fender amps.
-static TREMOLO: [Control; 5] = two_knobs("Speed", "Intensity");
+static TREMOLO: [Control; 4] = two_knobs("Speed", "Intensity");
 /// Reference: Electro-Harmonix Electric Mistress.
-static FLANGER: [Control; 7] = [
+static FLANGER: [Control; 6] = [
     MOD_LED,
     Control::knob("Rate", 54.0, 80.0, 18.0, Binding::ModRate),
     Control::knob("Range", 122.0, 80.0, 18.0, Binding::ModDepth),
     Control::knob("Color", 54.0, 152.0, 18.0, Binding::ModTone),
     mod_switch("Filter Matrix", 122.0, 152.0),
-    MOD_TYPE,
     MOD_FOOTSWITCH,
 ];
 /// Reference: MXR Phase 90, with the Phase 95's Script switch.
-static PHASER: [Control; 5] = [
+static PHASER: [Control; 4] = [
     MOD_LED,
     Control::knob("Speed", 88.0, 82.0, 24.0, Binding::ModRate),
     mod_switch("Script", 88.0, 156.0),
-    MOD_TYPE,
     MOD_FOOTSWITCH,
 ];
 /// Reference: Eventide micro-pitch patches, with one Pitch for both voices.
-static DETUNE: [Control; 6] = [
+static DETUNE: [Control; 5] = [
     MOD_LED,
     Control::knob("Pitch", 54.0, 84.0, 20.0, Binding::ModDepth),
     Control::knob("Delay", 122.0, 84.0, 20.0, Binding::ModTone),
     Control::knob("Mix", 88.0, 156.0, 15.0, Binding::ModMix),
-    MOD_TYPE,
     MOD_FOOTSWITCH,
 ];
 /// Reference: Shin-ei Uni-Vibe; its speed is on a foot pedal.
-static VIBE: [Control; 7] = [
+static VIBE: [Control; 6] = [
     MOD_LED,
     Control::knob("Speed", 54.0, 80.0, 18.0, Binding::ModRate),
     Control::knob("Intensity", 122.0, 80.0, 18.0, Binding::ModDepth),
     Control::knob("Volume", 54.0, 152.0, 18.0, Binding::ModVolume),
     mod_switch("Vibrato", 122.0, 152.0),
-    MOD_TYPE,
     MOD_FOOTSWITCH,
 ];
 /// Reference: Leslie 122/147: slow or fast. Balance is the mics', as on its simulators.
-static ROTARY: [Control; 5] = [
+static ROTARY: [Control; 4] = [
     MOD_LED,
     mod_switch("Fast", 54.0, 112.0),
     Control::knob("Balance", 122.0, 112.0, 22.0, Binding::ModTone),
-    MOD_TYPE,
     MOD_FOOTSWITCH,
 ];
 
+static CHORUS_DRAWING: [Shape; 2] = mod_drawing("CHORUS");
+static FLANGER_DRAWING: [Shape; 2] = mod_drawing("FLANGER");
+static PHASER_DRAWING: [Shape; 2] = mod_drawing("PHASER");
+static DETUNE_DRAWING: [Shape; 2] = mod_drawing("DETUNE");
+static TREMOLO_DRAWING: [Shape; 2] = mod_drawing("TREMOLO");
+static VIBE_DRAWING: [Shape; 2] = mod_drawing("VIBE");
+static ROTARY_DRAWING: [Shape; 2] = mod_drawing("ROTARY");
+
 fn modulation(kind: ModulationKind) -> Face {
+    let (drawing, controls): (&'static [Shape], &'static [Control]) = match kind {
+        ModulationKind::Chorus => (&CHORUS_DRAWING, &CHORUS),
+        ModulationKind::Flanger => (&FLANGER_DRAWING, &FLANGER),
+        ModulationKind::Phaser => (&PHASER_DRAWING, &PHASER),
+        ModulationKind::Detune => (&DETUNE_DRAWING, &DETUNE),
+        ModulationKind::Tremolo => (&TREMOLO_DRAWING, &TREMOLO),
+        ModulationKind::Vibe => (&VIBE_DRAWING, &VIBE),
+        ModulationKind::Rotary => (&ROTARY_DRAWING, &ROTARY),
+    };
     Face {
         width: PEDAL_W,
         height: PEDAL_H,
-        drawing: &MOD_DRAWING,
-        controls: match kind {
-            ModulationKind::Chorus => &CHORUS,
-            ModulationKind::Flanger => &FLANGER,
-            ModulationKind::Phaser => &PHASER,
-            ModulationKind::Detune => &DETUNE,
-            ModulationKind::Tremolo => &TREMOLO,
-            ModulationKind::Vibe => &VIBE,
-            ModulationKind::Rotary => &ROTARY,
-        },
+        drawing,
+        controls,
         power: Some(Binding::ModOn),
     }
 }
