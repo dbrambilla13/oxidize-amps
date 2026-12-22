@@ -876,7 +876,8 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 as its format: name (for the amp, the model), a small drawing of the block, a line on how it
 is set (Drive, IR, gate, filters) and the power light, which bypasses it with a click (in
 grey). This is where the chain is arranged: drag a tile onto another cell to move it, ×
-removes it, the + of an empty cell offers the blocks; In and Out can be removed and come
+removes it, the + of an empty cell offers the blocks, a right click swaps the block for another
+(a submenu of models per kind; another kind takes its first free copy, switched on); In and Out can be removed and come
 back with "+ IN" / "+ OUT". Under the grid: "−" under an empty column removes it, "+ COLUMN"
 adds one before the Out, "+ BRANCH" adds a branch over every column before the stereo reverb
 (all of them, if there is none). Above each branch, "‹ ›" move where it splits off and where
@@ -983,7 +984,7 @@ shows it (at most a second), because hosts echo old parameter values later. The 
 the copy differs from the file (`Preset::same`, values within 0.005).
 
 The window: the bottom bar's strip (`PresetBar::quick`): previous and next preset across the
-banks, the name (click opens the browser: banks A to H, 4x2 slots, a "…" menu per slot with
+banks, the name (click opens the browser: banks A to H, 4x2 slots, a right-click menu per slot with
 Save current sound here, Rename, Copy, Paste, Clear; replacing or clearing a filled slot asks
 inside the slot; double-click renames), SAVE (also Ctrl/Cmd+S; with no slot yet it opens the
 browser to choose one) and the 8 scene pads (right-click: Copy, Paste, Reset). Loading a preset
@@ -1262,7 +1263,8 @@ in the Windows workflow, because nice-plug's allocation check refuses that targe
 
 **Website.** `site/index.html` is a static page in English, published on Vercel (project
 `oxidize-amps`, linked to the repo, folder `site/`, no build) on every push to `main`:
-https://oxidize-amps.vercel.app/. The old GitHub Pages address stays as a redirect:
+https://oxidizeamps.app/. The first address, `oxidize-amps.vercel.app`, redirects there
+(`site/vercel.json`). The old GitHub Pages address stays as a redirect:
 `.github/workflows/pages.yml` publishes there only pages that lead to the new one. It reads
 the latest release's version, date and notes from the GitHub API, so a release does not
 require touching it. The screenshot `site/rack.png` comes from the
@@ -1271,6 +1273,11 @@ require touching it. The screenshot `site/rack.png` comes from the
 chain. `site/guide.html` is the guide for players (how the chain works, the levels, what each
 style emulates, in generic terms without brands): it is updated in the same PR as every
 change you can see or hear. The two pages share `style.css`.
+For search engines: titles and texts target "free guitar amp sim" and its long-tail variants;
+`site/sitemap.xml` lists the indexable pages (add new ones); `site/og.png` is the link preview.
+`stats.html` stays out with its `noindex` tag, not in `robots.txt`, which would hide the tag.
+The site's address is written in the pages' heads, the sitemap, `robots.txt` and
+`vercel.json`: a new domain changes them all.
 
 ## Plan
 

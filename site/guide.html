@@ -1,12 +1,21 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Oxidize Amps: user guide</title>
-<meta name="description" content="How Oxidize Amps works and what each amp style is modelled on.">
+<title>Amp sim user guide: eight tube amps explained | Oxidize Amps</title>
+<meta name="description" content="How Oxidize Amps works: the eight tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M16 16 L16 8' stroke='%23f2b33d' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
+<link rel="canonical" href="https://oxidizeamps.app/guide.html">
+<meta name="theme-color" content="#000000">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Oxidize Amps">
+<meta property="og:title" content="Amp sim user guide: eight tube amps explained | Oxidize Amps">
+<meta property="og:description" content="How Oxidize Amps works: the eight tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
+<meta property="og:url" content="https://oxidizeamps.app/guide.html">
+<meta property="og:image" content="https://oxidizeamps.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
@@ -19,7 +28,7 @@
 </header>
 
 <main class="guide">
-  <h1>User guide</h1>
+  <h1>Oxidize Amps user guide</h1>
   <p>Oxidize Amps is a guitar amp computed from its circuit: tubes, tone controls, power amp, power supply and speaker load, stage by stage. Plugin (VST3) and standalone app share the same window and the same sound.</p>
   <p class="toc">
     <a href="#start">Getting started</a> ·
@@ -48,6 +57,7 @@
       <li>The window is a grid of blocks between <b>In</b> and <b>Out</b>; the signal flows left to right.</li>
       <li><b>Click</b> a block to open its panel; click the blurred chain around it to go back.</li>
       <li><b>Drag</b> a block to another cell to change the order. The <b>+</b> of an empty cell adds a block, <b>×</b> takes it out.</li>
+      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cabinet, delay, reverb) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. Add or remove columns and branches with <b>+</b> and <b>−</b>.</li>
       <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabinets, 4 delays and 4 reverbs, each with its own settings.</li>
@@ -68,7 +78,7 @@
   </section>
 
   <section id="amps">
-    <h2><span class="n">04</span><span>The amps</span></h2>
+    <h2><span class="n">04</span><span>The eight tube amps</span></h2>
     <p>Each style is built from the circuit of a well-known kind of amp: the same stages, the same tone stack, the same power tubes. They are inspired by those amps, not copies of a product.</p>
     <div class="card">
       <h3>Top Boost 30 <small>EL84</small></h3>
@@ -153,7 +163,7 @@
     <ul>
       <li>The bottom bar has everything for presets: arrows to step through your presets, the preset's name, <b>SAVE</b> and eight <b>scene</b> pads. Click a preset or a scene and the sound changes at once, with a short fade so there is no click.</li>
       <li>When you change something, the name turns amber with a dot. <b>SAVE</b> (or Ctrl/Cmd+S) writes it over the preset. Double-click the name to rename it.</li>
-      <li>Click the name to open the browser: eight banks (A to H) of eight presets. Click a preset to load it, or an empty slot to save the current sound there. The <b>&hellip;</b> on a slot has Rename, Copy, Paste and Clear; replacing or clearing a preset asks you right in the slot. A preset keeps the chain, every knob and switch, the amp style and the cabinet's IR file name. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
+      <li>Click the name to open the browser: eight banks (A to H) of eight presets. Click a preset to load it, or an empty slot to save the current sound there. Right-click a slot for Save here, Rename, Copy, Paste and Clear; replacing or clearing a preset asks you right in the slot. A preset keeps the chain, every knob and switch, the amp style and the cabinet's IR file name. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
       <li>If you load another preset with unsaved changes, the change is instant and for six seconds an <b>Undo</b> brings your edits back.</li>
       <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Click a pad to switch; an empty pad starts as a copy of what you hear, and your next change makes it a scene. One <b>SAVE</b> stores the preset with all its scenes. Right-click a pad for Copy, Paste and Reset. A scene never moves blocks or changes the cabinet.</li>
       <li>The plugin and the app share the same presets, saved as text files in <code>Music/Oxidize Amps/Presets</code>, one file per bank. Copy them to share or back them up. The plugin's own state still travels with your DAW project as before.</li>

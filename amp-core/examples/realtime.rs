@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)] // a bench tool, not the audio path
 //! Real-time budget: processes blocks the way a DAW does and reports how much of each block's
 //! duration the amp takes. Each run is repeated three times and every block keeps its fastest
 //! time, so what remains is the algorithm's cost rather than the operating system's noise.

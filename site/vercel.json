@@ -1,0 +1,10 @@
+{
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "oxidize-(amps|zeta)\\.vercel\\.app" }],
+      "destination": "https://oxidizeamps.app/:path*",
+      "permanent": true
+    }
+  ]
+}
