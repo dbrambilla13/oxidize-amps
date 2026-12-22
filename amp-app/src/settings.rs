@@ -330,6 +330,7 @@ pub enum ModType {
     Chorus,
     Flanger,
     Phaser,
+    Detune,
 }
 
 impl From<ModType> for ModulationKind {
@@ -338,6 +339,7 @@ impl From<ModType> for ModulationKind {
             ModType::Chorus => ModulationKind::Chorus,
             ModType::Flanger => ModulationKind::Flanger,
             ModType::Phaser => ModulationKind::Phaser,
+            ModType::Detune => ModulationKind::Detune,
         }
     }
 }
@@ -348,6 +350,7 @@ impl From<ModulationKind> for ModType {
             ModulationKind::Chorus => ModType::Chorus,
             ModulationKind::Flanger => ModType::Flanger,
             ModulationKind::Phaser => ModType::Phaser,
+            ModulationKind::Detune => ModType::Detune,
         }
     }
 }

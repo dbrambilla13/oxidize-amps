@@ -128,9 +128,8 @@ impl From<ModType> for ModulationKind {
             ModType::Chorus => ModulationKind::Chorus,
             ModType::Flanger => ModulationKind::Flanger,
             ModType::Phaser => ModulationKind::Phaser,
-            ModType::Detune | ModType::Tremolo | ModType::Vibe | ModType::Rotary => {
-                ModulationKind::Chorus
-            }
+            ModType::Detune => ModulationKind::Detune,
+            ModType::Tremolo | ModType::Vibe | ModType::Rotary => ModulationKind::Chorus,
         }
     }
 }
@@ -141,6 +140,7 @@ impl From<ModulationKind> for ModType {
             ModulationKind::Chorus => ModType::Chorus,
             ModulationKind::Flanger => ModType::Flanger,
             ModulationKind::Phaser => ModType::Phaser,
+            ModulationKind::Detune => ModType::Detune,
         }
     }
 }
