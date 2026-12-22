@@ -45,6 +45,35 @@ pub fn preset_dir() -> PathBuf {
     ir_dir_in(&home_dir().join("Music")).with_file_name("Presets")
 }
 
+/// The tuner's custom tuning, six MIDI notes in a text file next to the presets, shared by the
+/// plugin and the app.
+fn tuning_file() -> PathBuf {
+    preset_dir().with_file_name("custom-tuning.txt")
+}
+
+/// The saved custom tuning, if there is a valid one.
+pub fn load_custom_tuning() -> Option<[u8; 6]> {
+    parse_tuning(&std::fs::read_to_string(tuning_file()).ok()?)
+}
+
+/// Save the custom tuning. Errors are ignored: the tuning just does not come back next time.
+pub fn save_custom_tuning(notes: [u8; 6]) {
+    let text = notes.map(|n| n.to_string()).join(" ");
+    let file = tuning_file();
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(file, text);
+}
+
+fn parse_tuning(text: &str) -> Option<[u8; 6]> {
+    let notes: Vec<u8> = text
+        .split_whitespace()
+        .map(|n| n.parse().ok())
+        .collect::<Option<_>>()?;
+    notes.try_into().ok()
+}
+
 /// `music/Oxidize Amps/IR`, or the folder of the project's old name while only that one exists,
 /// so the rename keeps the user's IRs.
 fn ir_dir_in(music: &Path) -> PathBuf {
@@ -299,6 +328,16 @@ pub fn describe(cab: &Cabinet, sample_rate: u32) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn custom_tuning_text_is_six_notes() {
+        assert_eq!(
+            super::parse_tuning("38 45 50 55 59 64"),
+            Some([38, 45, 50, 55, 59, 64])
+        );
+        assert_eq!(super::parse_tuning("38 45 50"), None);
+        assert_eq!(super::parse_tuning("a b c d e f"), None);
+    }
+
     use super::*;
 
     #[test]

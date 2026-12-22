@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 amp-core.workspace = true
+amp-ir.workspace = true
 amp-ui.workspace = true
 # The same egui as nice-plug-egui and the app, so the workspace builds one copy.
 egui = { version = "0.37", default-features = false, features = ["default_fonts"] }
