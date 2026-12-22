@@ -162,6 +162,10 @@ pub enum Binding {
     ModDepth,
     ModTone,
     ModMix,
+    /// The original's switch: Filter Matrix, Script, Vibrato or Fast.
+    ModSwitch,
+    /// The vibe's volume.
+    ModVolume,
     /// The reverb block.
     ReverbOn,
     /// Which reverb: one of [`REVERB_KINDS`].
@@ -287,10 +291,12 @@ impl Binding {
             Binding::ModDepth => modulation.depth,
             Binding::ModTone => modulation.tone,
             Binding::ModMix => modulation.mix,
+            Binding::ModVolume => modulation.volume,
             Binding::Jumped
             | Binding::DelayOn
             | Binding::ModOn
             | Binding::ModKind
+            | Binding::ModSwitch
             | Binding::PedalOn
             | Binding::PedalType
             | Binding::GateOn
@@ -329,6 +335,7 @@ impl Binding {
             | Binding::ModDepth
             | Binding::ModTone
             | Binding::ModMix
+            | Binding::ModVolume
             | Binding::ReverbDecay
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
@@ -348,6 +355,7 @@ impl Binding {
             },
             Binding::DelayOn
             | Binding::ModOn
+            | Binding::ModSwitch
             | Binding::Jumped
             | Binding::SpeakerLoad
             | Binding::AmpOn

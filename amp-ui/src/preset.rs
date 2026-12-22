@@ -86,6 +86,8 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("depth", Binding::ModDepth),
             ("tone", Binding::ModTone),
             ("mix", Binding::ModMix),
+            ("switch", Binding::ModSwitch),
+            ("volume", Binding::ModVolume),
         ],
     }
 }
@@ -114,6 +116,7 @@ fn from_file(b: Binding, value: f32) -> f32 {
 fn type_binding(kind: BlockKind) -> Option<(&'static str, Binding)> {
     match kind {
         BlockKind::Overdrive => Some(("type", Binding::PedalType)),
+        BlockKind::Modulation => Some(("kind", Binding::ModKind)),
         _ => None,
     }
 }

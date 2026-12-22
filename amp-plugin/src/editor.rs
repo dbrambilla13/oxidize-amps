@@ -182,6 +182,8 @@ impl PluginHost<'_> {
             Binding::ModDepth => Target::Float(&modulation.depth),
             Binding::ModTone => Target::Float(&modulation.tone),
             Binding::ModMix => Target::Float(&modulation.mix),
+            Binding::ModSwitch => Target::Switch(&modulation.switch),
+            Binding::ModVolume => Target::Float(&modulation.volume),
             Binding::ReverbOn => Target::Switch(&reverb.on),
             Binding::ReverbType => Target::ReverbType(&reverb.kind),
             Binding::ReverbDecay => Target::Float(&reverb.decay),
