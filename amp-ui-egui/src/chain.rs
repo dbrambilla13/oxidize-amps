@@ -19,7 +19,7 @@ use egui::{
 };
 
 use crate::theme::{ACCENT, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
-use crate::{Draw, NO_IR, Xf, draw_face, gesture, label_button};
+use crate::{Draw, NO_IR, Xf, draw_face, gesture, ir_missing, label_button};
 
 /// The bar above the stage (screen pixels).
 const NAV_H: f32 = 40.0;
@@ -276,7 +276,13 @@ fn detail(item: Item, host: &dyn Host) -> String {
             ),
             BlockKind::Cab => {
                 let ir = host.ir();
-                if ir.is_empty() { "No IR".into() } else { ir }
+                if ir.is_empty() {
+                    "No IR".into()
+                } else if ir_missing(host) {
+                    "IR missing".into()
+                } else {
+                    ir
+                }
             }
             BlockKind::Reverb => fmt(B::ReverbType),
             BlockKind::Modulation => id.kind.display_name().into(),
@@ -536,7 +542,7 @@ fn draw_chain(
     // Inside a column, the wire runs under an empty cell or a narrow block.
     for (c, &(x, w)) in layout.cols.iter().enumerate() {
         let cell = layout.cell(grid, 0, c);
-        if grid.get(0, c).is_none() {
+        if grid.is_empty(0, c) {
             p.line_segment(
                 [camera.p(pos2(x, y)), camera.p(pos2(x + w, y))],
                 Stroke::new(1.0_f32, DIM),
@@ -679,6 +685,26 @@ fn draw_chain(
                         None => {}
                     }
                 }
+                None if !grid.is_empty(r, c) => {
+                    let mut tp = p.clone();
+                    if dragging == Some((r, c)) {
+                        tp.multiply_opacity(0.3);
+                    }
+                    let mut g = *grid;
+                    match missing_tile(ui, host, &tp, rect, s, live, cell_id, grid) {
+                        Some(Action::Lift) => {
+                            ui.data_mut(|d| d.insert_temp(drag_id, (r, c)));
+                        }
+                        Some(Action::Remove) if g.remove(r, c) => changed = Some(g),
+                        Some(Action::Swap(kind, i)) => {
+                            if let Some(id) = g.replace(r, c, kind) {
+                                set_up(host, id, i);
+                                changed = Some(g);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 None => {
                     if let Some((kind, i)) = empty(ui, host, p, rect, grid, live, cell_id)
                         && let Some(block) = grid.free_copy(kind)
@@ -763,7 +789,7 @@ fn edit_grid(
     let below = layout.rows_bottom() + 16.0;
     let small = vec2(20.0, 18.0);
     for (c, &(x, w)) in layout.cols.iter().enumerate() {
-        let empty = (0..grid.rows()).all(|r| grid.get(r, c).is_none());
+        let empty = (0..grid.rows()).all(|r| grid.is_empty(r, c));
         if empty && grid.cols() > 1 {
             let at = pos2(x + w / 2.0, below);
             if small_button(ui, p, camera, at, small, id.with(("col-", c)), "−") {
@@ -824,7 +850,7 @@ fn edit_grid(
                 changed = try_edit(&|g| g.set_span(r, next));
             }
         }
-        if (0..grid.cols()).all(|c| grid.get(r, c).is_none()) {
+        if (0..grid.cols()).all(|c| grid.is_empty(r, c)) {
             let at = pos2(a - 16.0, layout.row_top(r) + UNIT / 2.0);
             if small_button(ui, p, camera, at, small, id.with(("row-", r)), "×") {
                 changed = try_edit(&|g| g.remove_branch(r));
@@ -1150,20 +1176,8 @@ fn tile(
             gesture(host, binding, if on { 0.0 } else { 1.0 });
         }
     }
-    if hovered || ui.rect_contains_pointer(rect) {
-        let c = spot.remove;
-        let hit = Rect::from_center_size(c, Vec2::splat(r * 2.0 + 4.0));
-        let response = ui
-            .interact(hit, id.with("remove"), Sense::click())
-            .on_hover_text("Take out of the chain");
-        let colour = if response.hovered() { ACCENT } else { GREY };
-        let u = r * 0.6;
-        let stroke = Stroke::new(1.4_f32, colour);
-        p.line_segment([c + vec2(-u, -u), c + vec2(u, u)], stroke);
-        p.line_segment([c + vec2(u, -u), c + vec2(-u, u)], stroke);
-        if response.clicked() {
-            action = Some(Action::Remove);
-        }
+    if (hovered || ui.rect_contains_pointer(rect)) && remove_button(ui, p, &spot, id) {
+        action = Some(Action::Remove);
     }
     if action.is_none()
         && let Some(b) = &body
@@ -1173,6 +1187,69 @@ fn tile(
         } else if b.clicked() {
             action = Some(Action::Open);
         }
+    }
+    action
+}
+
+/// A tile's ×. Returns whether it was clicked.
+fn remove_button(ui: &mut Ui, p: &Painter, spot: &Spots, id: Id) -> bool {
+    let (c, r) = (spot.remove, spot.radius);
+    let hit = Rect::from_center_size(c, Vec2::splat(r * 2.0 + 4.0));
+    let response = ui
+        .interact(hit, id.with("remove"), Sense::click())
+        .on_hover_text("Take out of the chain");
+    let colour = if response.hovered() { ACCENT } else { GREY };
+    let u = r * 0.6;
+    let stroke = Stroke::new(1.4_f32, colour);
+    p.line_segment([c + vec2(-u, -u), c + vec2(u, u)], stroke);
+    p.line_segment([c + vec2(u, -u), c + vec2(-u, u)], stroke);
+    response.clicked()
+}
+
+/// The tile of a block this version cannot play: silent, but it moves, goes and is swapped like
+/// the others.
+#[allow(clippy::too_many_arguments)]
+fn missing_tile(
+    ui: &mut Ui,
+    host: &dyn Host,
+    p: &Painter,
+    rect: Rect,
+    s: f32,
+    live: bool,
+    id: Id,
+    grid: &Grid,
+) -> Option<Action> {
+    let radius = CornerRadius::same((6.0 * s) as u8);
+    p.rect_filled(rect, radius, egui::Color32::BLACK);
+    p.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.5_f32, ACCENT),
+        StrokeKind::Inside,
+    );
+    let at = |y: f32| pos2(rect.center().x, rect.center().y + y * s);
+    let font = |size: f32| FontId::proportional((size * s).max(8.0));
+    for (y, text, size, ink) in [
+        (-14.0, "MISSING", 11.0, ACCENT),
+        (4.0, "Needs a newer", 9.0, GREY),
+        (16.0, "version", 9.0, GREY),
+    ] {
+        p.text(at(y), Align2::CENTER_CENTER, text, font(size), ink);
+    }
+    if !live {
+        return None;
+    }
+    let body = ui
+        .interact(rect, id.with("tile"), Sense::click_and_drag())
+        .on_hover_text("It makes no sound here, and SAVE keeps it in the preset");
+    let mut action = body.drag_started().then_some(Action::Lift);
+    body.context_menu(|ui| {
+        if let Some((kind, i)) = block_menu(ui, host, grid, None) {
+            action = Some(Action::Swap(kind, i));
+        }
+    });
+    if ui.rect_contains_pointer(rect) && remove_button(ui, p, &spots(rect, s), id) {
+        action = Some(Action::Remove);
     }
     action
 }
@@ -1233,7 +1310,11 @@ fn draw_tile(p: &Painter, host: &dyn Host, rect: Rect, s: f32, item: Item, on: b
             Align2::LEFT_CENTER,
             detail(item, host),
             FontId::monospace(small),
-            GREY,
+            if matches!(item, Item::Block(id) if id.kind == BlockKind::Cab) && ir_missing(host) {
+                ACCENT
+            } else {
+                GREY
+            },
         );
     }
     // The power light.

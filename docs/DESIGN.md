@@ -1057,8 +1057,15 @@ a `Host` through the same bindings the window uses, so the app and the plugin sh
 and one implementation: the grid text, each block in the grid (copy, values as the binding's
 `0.0..=1.0` travel, an amp's style, a cabinet's IR file name) and the settings of no block
 (gate, Out filters, speaker load, path levels and pans). Input is left out: it is calibrated
-to the guitar and the interface. Files are JSON with `version: 1`; a reader skips what it
-does not know and clamps values, and an IR name with a path is ignored. Banks of 8 presets
+to the guitar and the interface. Files are JSON with `version: 1`; a reader clamps values, and
+an IR name with a path is ignored. What a newer version wrote is never lost: unknown keys are
+kept and written back, and a block this version cannot play (its kind, copy, style or type is
+unknown, in scene 1 or in any other scene) is a **missing** cell of the grid (`Grid::is_missing`): silent, drawn
+as a "Needs a newer version" tile, movable and removable, and saved again as it was. For this a
+list of types must grow past 1 on the saved travel (`to_file`), as the overdrive's does. A grid
+that does not read at all is not loaded. In the host's own state a missing block of a known kind is
+marked with `?` (`o0?`); its settings stay in the preset file only. An IR the computer does not have
+keeps its name; the cabinet's tile and panel and a note on loading say so. Banks of 8 presets
 (8 banks, A to H) are `bank-a.json`… in `amp_ir::preset_dir()` (`~/Music/Oxidize Amps/Presets`),
 written through a temporary file. Preset values are set as gestures, one per binding. Keys in
 files (`bindings()`, style names) are never renamed. Scenes (8 per preset) and cloud sync

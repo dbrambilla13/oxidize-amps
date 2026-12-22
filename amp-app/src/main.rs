@@ -666,6 +666,10 @@ impl Host for App {
 
     fn rescan_irs(&mut self) {
         self.irs = amp_ir::list_irs(&self.ir_dir);
+        // A file that was missing may be there now.
+        for (copy, cab) in self.shared.cabs.iter().enumerate() {
+            cab.select(&self.ir_dir, self.settings.amp.cab(copy).1);
+        }
     }
 
     fn open_ir_folder(&self) {

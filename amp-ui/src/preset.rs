@@ -5,8 +5,9 @@
 //! it (its copy, its values as the binding's `0.0..=1.0` travel, an amp's style, a cabinet's IR
 //! file name) and the settings that belong to no block (gate, Out filters, speaker load, path
 //! levels and pans). Input is not in it: it matches the guitar and the interface, not the
-//! sound. Files are JSON; `version` is 1, and a reader skips the keys it does not know, so a
-//! newer file opens with what this version understands.
+//! sound. Files are JSON; `version` is 1. A newer file opens with what this version understands:
+//! a block it cannot play is a missing block in the grid, and that block and every key it does
+//! not know are written back as they were.
 //!
 //! [`Bank`] is the unit stored on disk: [`SLOTS`] presets in one file.
 
@@ -17,7 +18,7 @@ use amp_core::Archetype;
 use serde::{Deserialize, Serialize};
 
 use crate::grid::MAX_ROWS;
-use crate::{Binding, BlockId, BlockKind, Grid, Host, PEDAL_KINDS, faces};
+use crate::{Binding, BlockId, BlockKind, Grid, Host, PEDAL_KINDS, Scale, faces};
 
 /// Presets in a bank.
 pub const SLOTS: usize = 8;
@@ -26,6 +27,8 @@ pub const SCENES: usize = 8;
 /// Banks, named A to H.
 pub const BANKS: usize = 8;
 const VERSION: u32 = 1;
+
+type Extra = serde_json::Map<String, serde_json::Value>;
 
 /// A bank's presets, in a file named after it: `bank-a.json`.
 pub fn bank_file(bank: usize) -> String {
@@ -154,6 +157,12 @@ fn kind_name(kind: BlockKind) -> &'static str {
     }
 }
 
+/// The grid as a preset holds it. A preset says why a block is missing in the block's own
+/// state, so it goes without [`Grid::encode`]'s mark: the version that has the block plays it.
+fn grid_text(grid: &Grid) -> String {
+    grid.encode().replace('?', "")
+}
+
 /// Archetypes are stored by these names: never rename one.
 fn archetype_name(a: Archetype) -> &'static str {
     match a {
@@ -181,6 +190,9 @@ pub struct BlockState {
     pub ir: Option<String>,
     #[serde(default)]
     pub values: BTreeMap<String, f32>,
+    /// What a newer version wrote and this one does not know, kept for it.
+    #[serde(flatten)]
+    extra: Extra,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -197,6 +209,9 @@ pub struct Preset {
     /// before scenes have none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub scenes: BTreeMap<u8, Snapshot>,
+    /// What a newer version wrote and this one does not know, kept for it.
+    #[serde(flatten)]
+    extra: Extra,
 }
 
 /// A sound without the chain: what a scene holds.
@@ -206,15 +221,39 @@ pub struct Snapshot {
     pub blocks: Vec<BlockState>,
     #[serde(default)]
     pub globals: BTreeMap<String, f32>,
+    /// What a newer version wrote and this one does not know, kept for it.
+    #[serde(flatten)]
+    extra: Extra,
 }
 
 /// Values closer than this are the same knob position (a host may round what it is given).
 const NEAR: f32 = 0.005;
 
+/// A key only one of them has is another version's, and says nothing about the sound here.
 fn near(a: &BTreeMap<String, f32>, b: &BTreeMap<String, f32>) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .all(|(k, v)| b.get(k).is_some_and(|w| (v - w).abs() < NEAR))
+    a.iter()
+        .all(|(k, v)| b.get(k).is_none_or(|w| (v - w).abs() < NEAR))
+}
+
+/// Carry over to `live`, a sound just read from the host, what `old` has and the host cannot
+/// tell: the blocks missing in `grid` and the keys of a newer version.
+fn keep_unknown(live: &mut Snapshot, old: Snapshot, grid: &Grid) {
+    for o in old.blocks {
+        if grid.is_missing(o.id()) {
+            live.blocks.push(o);
+        } else if let Some(b) = live.blocks.iter_mut().find(|b| {
+            (&b.block, b.copy, &b.style, b.pedal()) == (&o.block, o.copy, &o.style, o.pedal())
+        }) {
+            b.extra = o.extra;
+            for (key, value) in o.values {
+                b.values.entry(key).or_insert(value);
+            }
+        }
+    }
+    for (key, value) in old.globals {
+        live.globals.entry(key).or_insert(value);
+    }
+    live.extra = old.extra;
 }
 
 /// Add the blocks of `live` that `into` lacks, or has as another pedal; with `with_ir`, also bring the cabinets' IRs.
@@ -244,6 +283,29 @@ impl BlockState {
         BlockKind::ALL
             .into_iter()
             .find(|k| kind_name(*k) == self.block)
+    }
+
+    /// The block it is, if this version knows its kind.
+    fn id(&self) -> Option<BlockId> {
+        Some(BlockId::new(self.kind()?, self.copy))
+    }
+
+    /// Whether this version has the block, its style and its type. A list of types grows past
+    /// the end of the saved travel (see [`to_file`]), so a newer type is above 1.
+    fn playable(&self) -> bool {
+        let Some(kind) = self.kind() else {
+            return false;
+        };
+        let style = self.style.as_deref();
+        self.copy < kind.copies()
+            && style.is_none_or(|s| Archetype::ALL.into_iter().any(|a| archetype_name(a) == s))
+            && bindings(kind).iter().all(|(key, b)| {
+                !matches!(b.scale(), Scale::Steps(_))
+                    || self
+                        .values
+                        .get(*key)
+                        .is_none_or(|v| from_file(*b, *v) < 1.0 + NEAR)
+            })
     }
 
     /// The pedal it is, as the player sees it; `None` for a block whose types are one pedal.
@@ -298,6 +360,7 @@ impl Snapshot {
                         .iter()
                         .map(|(key, b)| (key.to_string(), to_file(*b, host.value(*b))))
                         .collect(),
+                    extra: Extra::new(),
                 });
             }
         }
@@ -305,7 +368,11 @@ impl Snapshot {
             .into_iter()
             .map(|(key, b)| (key, host.value(b)))
             .collect();
-        Self { blocks, globals }
+        Self {
+            blocks,
+            globals,
+            extra: Extra::new(),
+        }
     }
 
     /// A block's control the file does not hold goes to its default; anything else it does not
@@ -316,11 +383,12 @@ impl Snapshot {
 
     /// With `keep_pedals`, a block that is now another pedal only takes its on and off.
     fn write(&self, host: &mut dyn Host, keep_pedals: bool) {
+        let grid = host.grid();
         for state in &self.blocks {
             let Some(kind) = state.kind() else {
                 continue;
             };
-            if state.copy >= kind.copies() {
+            if state.copy >= kind.copies() || grid.is_missing(state.id()) {
                 continue;
             }
             host.select(BlockId::new(kind, state.copy));
@@ -356,8 +424,12 @@ impl Snapshot {
 impl Preset {
     /// The host's current sound, as scene 1.
     pub fn capture(host: &mut dyn Host, name: &str) -> Self {
-        let grid = host.grid().encode();
-        let Snapshot { blocks, globals } = Snapshot::capture(host, true);
+        let grid = grid_text(&host.grid());
+        let Snapshot {
+            blocks,
+            globals,
+            extra,
+        } = Snapshot::capture(host, true);
         Self {
             version: VERSION,
             name: name.to_string(),
@@ -365,13 +437,27 @@ impl Preset {
             blocks,
             globals,
             scenes: BTreeMap::new(),
+            extra,
         }
+    }
+
+    /// The grid, with every block this version cannot play as missing: also one that only a
+    /// scene sets to an unknown style or type, so that no scene is lost. `None` if unreadable.
+    pub fn chain(&self) -> Option<Grid> {
+        let mut grid = Grid::decode(&self.grid)?;
+        let scenes = self.scenes.values().flat_map(|s| &s.blocks);
+        for b in self.blocks.iter().chain(scenes) {
+            if let Some(id) = b.id().filter(|_| !b.playable()) {
+                grid.set_missing(id);
+            }
+        }
+        Some(grid)
     }
 
     /// Set the host to this preset: the chain and scene 1. An unreadable grid is skipped, so
     /// nothing the file says can break the grid's rules.
     pub fn apply(&self, host: &mut dyn Host) {
-        if let Some(grid) = Grid::decode(&self.grid) {
+        if let Some(grid) = self.chain() {
             host.set_grid(grid);
         }
         self.base().apply(host);
@@ -381,6 +467,7 @@ impl Preset {
         Snapshot {
             blocks: self.blocks.clone(),
             globals: self.globals.clone(),
+            extra: Extra::new(),
         }
     }
 
@@ -417,17 +504,25 @@ impl Preset {
     /// Write the host's sound (`live`, with its `grid`) into scene `n`. The chain and the
     /// cabinets belong to the whole preset: a block or an IR changed while in scene `n` reaches
     /// every scene.
-    pub fn track(&mut self, n: usize, live: &Snapshot, grid: String) {
-        self.grid = grid;
+    pub fn track(&mut self, n: usize, live: &Snapshot, grid: &Grid) {
+        self.grid = grid_text(grid);
+        // A missing block taken out of the chain leaves every scene.
+        let scenes = self.scenes.values_mut().map(|s| &mut s.blocks);
+        for blocks in scenes.chain([&mut self.blocks]) {
+            blocks.retain(|b| b.playable() || grid.is_missing(b.id()));
+        }
+        let mut now = live.clone();
         if n == 0 {
-            self.blocks = live.blocks.clone();
-            self.globals = live.globals.clone();
+            keep_unknown(&mut now, self.base(), grid);
+            self.blocks = now.blocks;
+            self.globals = now.globals;
         } else if n < SCENES {
-            let mut scene = live.clone();
-            for b in &mut scene.blocks {
+            let old = self.scenes.remove(&(n as u8));
+            keep_unknown(&mut now, old.unwrap_or_else(|| self.base()), grid);
+            for b in &mut now.blocks {
                 b.ir = None;
             }
-            self.scenes.insert(n as u8, scene);
+            self.scenes.insert(n as u8, now);
             adopt(&mut self.blocks, &live.blocks, true);
         }
         for scene in self.scenes.values_mut() {
@@ -435,17 +530,22 @@ impl Preset {
         }
     }
 
-    /// Scene `n`'s sound without cabinets, if it has one.
+    /// Scene `n`'s sound without cabinets, if it has one: the blocks that play, as
+    /// [`Snapshot::capture`] reads them back.
     pub fn scene_snapshot(&self, n: usize) -> Option<Snapshot> {
-        if n == 0 {
-            let mut base = self.base();
-            for b in &mut base.blocks {
-                b.ir = None;
-            }
-            Some(base)
+        let mut sound = if n == 0 {
+            self.base()
         } else {
-            self.scenes.get(&(n as u8)).cloned()
+            self.scenes.get(&(n as u8)).cloned()?
+        };
+        let grid = self.chain();
+        sound
+            .blocks
+            .retain(|b| grid.is_none_or(|g| b.id().is_some_and(|id| g.contains(id))));
+        for b in &mut sound.blocks {
+            b.ir = None;
         }
+        Some(sound)
     }
 
     /// Empty scene `n`; the first cannot be emptied.
@@ -478,6 +578,9 @@ fn set(host: &mut dyn Host, binding: Binding, value: f32) {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Bank {
     pub slots: Vec<Option<Preset>>,
+    /// What a newer version wrote and this one does not know, kept for it.
+    #[serde(flatten)]
+    extra: Extra,
 }
 
 impl Bank {
@@ -540,10 +643,12 @@ mod tests {
             style: None,
             ir: None,
             values: [("drive".to_string(), 0.7)].into(),
+            extra: Extra::new(),
         };
         let old = Snapshot {
             blocks: vec![state],
             globals: BTreeMap::new(),
+            extra: Extra::new(),
         };
         old.apply(&mut host);
         assert_eq!(host.value(Binding::PedalDrive), 0.7);
@@ -555,6 +660,7 @@ mod tests {
                 ..old.blocks[0].clone()
             }],
             globals: BTreeMap::new(),
+            extra: Extra::new(),
         };
         assert!(now.same(&old) && old.same(&now));
     }
@@ -607,7 +713,7 @@ mod tests {
         assert_eq!(host.value(Binding::PedalOn), 1.0);
         // Tracked, the swap reaches the other scenes.
         let live = Snapshot::capture(&mut host, false);
-        preset.track(0, &live, host.grid().encode());
+        preset.track(0, &live, &host.grid());
         assert_eq!(preset.scenes[&1].blocks[0].pedal(), Some("Gold Horse"));
         // The whole preset does bring its pedal back.
         put(&mut host, 0.0, 0.5);
@@ -746,7 +852,7 @@ mod tests {
         m.styles.insert(0, Archetype::ModernHighGain);
         m.irs.insert(0, "other.wav".into());
         let live = Snapshot::capture(&mut m, true);
-        preset.track(2, &live, m.grid.encode());
+        preset.track(2, &live, &m.grid);
         assert!(preset.has_scene(0) && preset.has_scene(2) && !preset.has_scene(1));
         let json = serde_json::to_string(&preset).unwrap();
         let preset: Preset = serde_json::from_str(&json).unwrap();
@@ -777,15 +883,15 @@ mod tests {
         let mut m = sample();
         let saved = Preset::capture(&mut m, "Lead");
         let mut work = saved.clone();
-        let live = |m: &mut Mock| (Snapshot::capture(m, true), m.grid.encode());
+        let live = |m: &mut Mock| (Snapshot::capture(m, true), m.grid);
         let (l, g) = live(&mut m);
-        work.track(0, &l, g);
+        work.track(0, &l, &g);
         assert!(work.same(&saved));
         // A knob moved in scene 2 makes the preset differ, and scene 1 keeps its value.
         m.values.insert(gain, 0.3);
         m.irs.insert(0, "other.wav".into());
         let (l, g) = live(&mut m);
-        work.track(1, &l, g);
+        work.track(1, &l, &g);
         assert!(!work.same(&saved) && work.has_scene(1));
         // The scene holds the new gain and no cabinet; the base keeps its gain, the new IR.
         let cab = |p: &Preset| p.base().blocks.iter().find(|b| b.block == "cab").cloned();
@@ -826,6 +932,90 @@ mod tests {
             m.values[&(BlockKind::Amp, 0, Binding::Amp(AmpControl::Gain))],
             1.0
         );
+    }
+
+    /// A preset from a newer version: a new kind, a new overdrive type, a style only scene 2
+    /// has, one amp too many, and new keys everywhere.
+    #[test]
+    fn what_a_newer_version_wrote_survives_a_save() {
+        let json = serde_json::json!({
+            "version": 1, "name": "New", "grid": "g1;6;io;o0,z0,a0,c0,a4,d0", "tempo": 120,
+            "blocks": [
+                {"block": "overdrive", "copy": 0, "values": {"type": 6.0, "drive": 0.5}},
+                {"block": "fuzz", "copy": 0, "values": {"fuzz": 0.5}, "mode": "gated"},
+                {"block": "amp", "copy": 0, "style": "british_lead", "values": {"gain": 0.5}},
+                {"block": "cab", "copy": 0, "ir": "cab.wav", "values": {"on": 1.0, "mic": 0.25}},
+                {"block": "amp", "copy": 4, "style": "british_lead", "values": {"gain": 0.5}},
+                {"block": "delay", "copy": 0, "values": {"on": 1.0}, "sync": true}
+            ],
+            "globals": {"gate_on": 1.0, "eq_on": 1.0},
+            "scenes": {"1": {"blocks": [
+                {"block": "amp", "copy": 0, "style": "new_amp", "values": {"gain": 0.75}}
+            ], "globals": {}, "color": "red"}}
+        });
+        let file: Preset = serde_json::from_value(json.clone()).unwrap();
+        let mut m = Mock::default();
+        file.apply(&mut m);
+        assert_eq!(m.grid.encode(), "g1;6;io;o0?,z0,a0?,c0,a4,d0");
+        assert!(m.log.is_empty(), "no amp plays, so none is set");
+
+        // Loaded and settled it reads as the file; edited and saved from scenes 1 and 2, every
+        // block and key is still there.
+        let mut work = file.clone();
+        let live = Snapshot::capture(&mut m, true);
+        assert!(live.blocks.iter().all(|b| b.block != "amp"));
+        work.track(0, &live, &m.grid);
+        let mut heard = live.clone();
+        heard.blocks.iter_mut().for_each(|b| b.ir = None);
+        assert!(heard.same(&file.scene_snapshot(0).unwrap()), "settled");
+        let loaded = work.clone();
+        m.set(Binding::DelayMix, 0.9);
+        let live = Snapshot::capture(&mut m, true);
+        work.track(0, &live, &m.grid);
+        work.track(1, &live, &m.grid);
+        work.track(2, &live, &m.grid);
+        assert!(!work.same(&loaded));
+        let saved = serde_json::to_value(&work).unwrap();
+        assert_eq!(
+            (&saved["grid"], &saved["tempo"]),
+            (&json["grid"], &json["tempo"])
+        );
+        assert_eq!(saved["globals"]["eq_on"], 1.0);
+        assert_eq!(saved["scenes"]["1"]["color"], "red");
+        let find = |list: &serde_json::Value, block: &serde_json::Value| {
+            let same = |b: &&serde_json::Value| {
+                (&b["block"], &b["copy"]) == (&block["block"], &block["copy"])
+            };
+            list["blocks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(same)
+                .cloned()
+        };
+        for i in [0, 1, 2, 4] {
+            let block = &json["blocks"][i];
+            assert_eq!(find(&saved, block).as_ref(), Some(block));
+            assert!(
+                find(&saved["scenes"]["2"], block).is_some(),
+                "a new scene too"
+            );
+        }
+        let amp = &json["scenes"]["1"]["blocks"][0];
+        assert_eq!(find(&saved["scenes"]["1"], amp).as_ref(), Some(amp));
+        assert_eq!(
+            find(&saved, &json["blocks"][3]).unwrap()["values"]["mic"],
+            0.25
+        );
+        assert_eq!(find(&saved, &json["blocks"][5]).unwrap()["sync"], true);
+
+        // A missing block swapped for a known one is gone from the file and from every scene.
+        assert!(m.grid.remove(0, 0) && m.grid.remove(0, 1) && m.grid.remove(0, 2));
+        assert!(m.grid.place(BlockId::new(BlockKind::Overdrive, 0), 0, 0));
+        let live = Snapshot::capture(&mut m, true);
+        work.track(2, &live, &m.grid);
+        assert_eq!(work.chain(), Some(m.grid));
+        assert!(work.blocks.iter().all(|b| b.block != "fuzz"));
     }
 
     #[test]

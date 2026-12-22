@@ -23,6 +23,9 @@ Test version: seven modulation pedals and four boosters.
 - Saved presets and projects keep their pedal. A host lane that automates the pedal's Type
   moves its steps this once: the list is now sized for future pedals (16 slots), so it will
   not move again. Re-check any such automation.
+- **Presets from newer versions are safe**: a block this version does not have shows as
+  **Missing**, makes no sound and is kept when you save. A cabinet IR that is not on your
+  computer is now marked **IR missing** on the cabinet, and **Rescan** loads it once you add it.
 
 ## 0.4.0-beta.2
 
