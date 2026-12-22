@@ -886,8 +886,8 @@ it merges back; "×" removes an empty branch. Further down, for each path, level
 (−30…+6 dB) and pan, by dragging sideways (double click: default value). If the chain does
 not fit in the window it scrolls along the x axis (wheel or drag). A click on a block grows
 it into the **module** view: its face, large and opaque, with live controls; around it the
-chain remains, blurred and translucent (egui has no blur: the chain is drawn nine times,
-shifted by a few pixels and very transparent, under a black veil). A click on that
+chain remains, blurred and translucent (egui has no blur: the chain is drawn once with
+egui's anti-aliasing fade widened to 5 points, and only the text in faint copies). A click on that
 background, like Chain or Esc, returns to the chain; ‹ › (or the arrow keys) go to the next
 block. The mini-map in the top bar shows where you are and leads to the other blocks.
 

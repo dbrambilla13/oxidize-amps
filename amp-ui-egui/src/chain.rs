@@ -12,8 +12,10 @@ use amp_core::Archetype;
 use amp_ui::grid::END_WIDTH;
 use amp_ui::{Binding, BlockId, BlockKind, Face, Grid, Host, Span, faces};
 use egui::{
-    Align2, CornerRadius, FontId, Id, Key, Painter, Pos2, Rect, Response, Sense, Stroke,
-    StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, CornerRadius, FontId, Id, Key, LayerId, Mesh, Order, Painter, Pos2, Rect, Response,
+    Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
+    epaint::{TessellationOptions, Tessellator},
+    pos2, vec2,
 };
 
 use crate::theme::{ACCENT, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
@@ -35,12 +37,14 @@ const CHAIN_SCALE: (f32, f32) = (0.6, 1.4);
 const ZOOM_FILL: (f32, f32) = (0.92, 0.86);
 const ZOOM_MAX: f32 = 3.0;
 const ZOOM_TIME: f32 = 0.28;
-/// Behind an open face the chain stays, blurred: copies spread over this radius, in pixels…
-const BACKDROP_BLUR: f32 = 3.0;
-/// …each copy this opaque, so together they read about as faint as a quarter of the chain…
-const BACKDROP_ALPHA: f32 = 0.12;
-/// …under a veil of black this opaque.
-const BACKDROP_VEIL: f32 = 0.45;
+/// Behind an open face the chain stays: its lines fade out over this width, in points…
+const BACKDROP_BLUR: f32 = 5.0;
+/// …this opaque.
+const BACKDROP_ALPHA: f32 = 0.5;
+
+/// Copies of each text in the blur, and how opaque each is.
+const GLYPH_COPIES: usize = 24;
+const GLYPH_ALPHA: f32 = 0.05;
 
 /// Something the chain shows: an end or a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -256,6 +260,39 @@ fn detail(item: Item, host: &dyn Host) -> String {
     }
 }
 
+/// `shapes` out of focus. egui has no blur, but it fades every edge over a pixel against
+/// aliasing: a wider fade is a blur, for the price of drawing once. Glyphs are pictures and have
+/// no such edge: they are spread in faint copies, close enough to merge.
+fn blurred(shapes: impl IntoIterator<Item = Shape>, width: f32, ppp: f32) -> Vec<Shape> {
+    let options = TessellationOptions {
+        feathering_size_in_pixels: (width * ppp).max(1.0),
+        prerasterized_discs: false,
+        ..Default::default()
+    };
+    // Text never reaches the tessellator, so it needs no font texture.
+    let mut tessellator = Tessellator::new(ppp, options, [1, 1], Vec::new());
+    let mut mesh = Mesh::default();
+    let mut texts = Vec::new();
+    for shape in shapes {
+        match shape {
+            Shape::Text(text) => {
+                for i in 0..GLYPH_COPIES {
+                    // A sunflower: even cover of a disc, with no rows to show as lines.
+                    let k = (i as f32 + 0.5) / GLYPH_COPIES as f32;
+                    let offset = Vec2::angled(i as f32 * 2.4) * (k.sqrt() * width * 0.6);
+                    let mut copy = text.clone();
+                    copy.pos += offset;
+                    copy.opacity_factor *= GLYPH_ALPHA;
+                    texts.push(Shape::Text(copy));
+                }
+            }
+            shape => tessellator.tessellate_shape(shape, &mut mesh),
+        }
+    }
+    texts.insert(0, Shape::mesh(mesh));
+    texts
+}
+
 /// Draw the chain in the space `ui` has left and apply what the musician does.
 pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
     let id = ui.scope_id().with("amp-ui-chain");
@@ -293,45 +330,26 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
     let painter = ui.painter_at(stage);
     let mut new_view = view;
 
-    // Behind the face, the chain stays, faint and blurred: it is drawn several times around
-    // its place (egui has no blur) and veiled. A click there goes back to the chain.
+    // Behind the face, the chain stays, faint and blurred. A click there goes back to the chain.
     if t > 0.0 {
-        let copies = [
-            (0.0, 0.0),
-            (1.0, 0.0),
-            (-1.0, 0.0),
-            (0.0, 1.0),
-            (0.0, -1.0),
-            (0.7, 0.7),
-            (-0.7, 0.7),
-            (0.7, -0.7),
-            (-0.7, -0.7),
-        ];
-        for (dx, dy) in copies {
-            let mut p = painter.clone();
-            p.multiply_opacity(BACKDROP_ALPHA * t);
-            let shifted = Camera {
-                center: camera.center + vec2(dx, dy) * BACKDROP_BLUR * t,
-                ..camera
-            };
-            let mut ignored = view;
-            draw_chain(
-                ui,
-                host,
-                &p,
-                &shifted,
-                &layout,
-                &grid,
-                false,
-                &mut ignored,
-                id,
-            );
-        }
-        painter.rect_filled(
-            stage,
-            CornerRadius::ZERO,
-            egui::Color32::from_black_alpha((255.0 * BACKDROP_VEIL * t) as u8),
+        let scratch = LayerId::new(Order::Background, id.with("backdrop"));
+        let mut p = painter.clone().with_layer_id(scratch);
+        p.multiply_opacity(BACKDROP_ALPHA * t);
+        let mut ignored = view;
+        draw_chain(
+            ui,
+            host,
+            &p,
+            &camera,
+            &layout,
+            &grid,
+            false,
+            &mut ignored,
+            id,
         );
+        let sharp = ctx.graphics_mut(|g| std::mem::take(g.entry(scratch)));
+        let shapes = sharp.all_entries().map(|s| s.shape.clone());
+        painter.extend(blurred(shapes, BACKDROP_BLUR * t, ctx.pixels_per_point()));
     }
 
     if t < 1.0 {
@@ -1443,5 +1461,25 @@ fn nav_bar(
             }
             right = r.left() - 8.0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blurred_line_is_one_soft_line() {
+        let line = Shape::line_segment([pos2(0.0, 0.0), pos2(100.0, 0.0)], Stroke::new(1.0, WHITE));
+        let shapes = blurred([line], 5.0, 2.0);
+        let [Shape::Mesh(mesh)] = &shapes[..] else {
+            panic!("one mesh, not {shapes:?}");
+        };
+        // Brightest on the line, gone at the edges, nothing in between to read as a second line.
+        for v in &mesh.vertices {
+            assert_eq!(v.color.a() > 0, v.pos.y.abs() < 0.01, "{v:?}");
+        }
+        let reach = mesh.vertices.iter().map(|v| v.pos.y).fold(0.0, f32::max);
+        assert!((reach - 5.0).abs() < 0.5, "{reach}");
     }
 }
