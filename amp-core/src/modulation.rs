@@ -28,6 +28,13 @@
 //!   sweep (the lamp and photocells linger at the dark end and snap through the bright one).
 //!   There is no feedback. Color goes from chorus (dry plus the shifted signal) to vibrato
 //!   (the shifted signal alone: a pitch wobble); Mix is the amount of the effect.
+//! - **Rotary** (reference: the Leslie 122/147 cabinet, in mono): the signal splits at 800 Hz into
+//!   the horn (highs) and the drum (lows). Each rotor swings its level (the speaker turns away
+//!   from the mic) and its delay (the Doppler shift as it moves) at its own speed: Rate is the
+//!   horn's speed in Hz and the drum runs at 85% of it. The rotors have inertia, like the real
+//!   ones: the horn takes about 1 s to change speed, the drum about 2.5 s. Depth is how far
+//!   the rotors swing, Color the balance between horn and drum. Mono only: the stereo spread
+//!   of a miked Leslie is not modelled.
 //!
 //! **Off** fades the wet signal out in 20 ms; with the block never turned on the output equals
 //! the input, sample for sample.
@@ -65,6 +72,13 @@ const DETUNE_WINDOW_MS: f32 = 40.0;
 const VIBE_HZ: f32 = 110.0;
 const VIBE_OCTAVES: f32 = 4.0;
 const VIBE_STAGES: [f32; 4] = [1.0, 0.62, 0.39, 1.9];
+/// Rotary: crossover in Hz, the rotors' Doppler delay and level swing at Depth 10, the drum's
+/// speed relative to the horn, and how long each rotor takes to change speed.
+const ROTARY_SPLIT_HZ: f32 = 800.0;
+const ROTARY_DOPPLER_MS: (f32, f32) = (0.35, 0.8);
+const ROTARY_SWING: (f32, f32) = (0.45, 0.25);
+const ROTARY_DRUM_RATIO: f32 = 0.85;
+const ROTARY_INERTIA_MS: (f32, f32) = (1_000.0, 2_500.0);
 const SMOOTH_MS: f32 = 20.0;
 /// Fade when the type changes, in ms.
 const FADE_MS: f32 = 10.0;
@@ -79,16 +93,18 @@ pub enum ModulationKind {
     Detune,
     Tremolo,
     Vibe,
+    Rotary,
 }
 
 impl ModulationKind {
-    pub const ALL: [ModulationKind; 6] = [
+    pub const ALL: [ModulationKind; 7] = [
         ModulationKind::Chorus,
         ModulationKind::Flanger,
         ModulationKind::Phaser,
         ModulationKind::Detune,
         ModulationKind::Tremolo,
         ModulationKind::Vibe,
+        ModulationKind::Rotary,
     ];
 
     /// Name shown to the musician.
@@ -100,6 +116,7 @@ impl ModulationKind {
             ModulationKind::Detune => "Detune",
             ModulationKind::Tremolo => "Tremolo",
             ModulationKind::Vibe => "Vibe",
+            ModulationKind::Rotary => "Rotary",
         }
     }
 }
@@ -179,6 +196,11 @@ pub struct Modulation {
     pre: OnePole,
     post: OnePole,
     line: Line,
+    /// The rotary's drum line, and its crossover and speeds, phases: horn, drum.
+    drum_line: Line,
+    split: OnePole,
+    speeds: [Smoothed; 2],
+    rotors: [f32; 2],
 }
 
 impl Modulation {
@@ -206,6 +228,17 @@ impl Modulation {
             pre: OnePole::default(),
             post: OnePole::default(),
             line: Line::default(),
+            drum_line: Line::default(),
+            split: OnePole::default(),
+            speeds: [
+                Smoothed::new(c.rate_hz, ROTARY_INERTIA_MS.0, sample_rate),
+                Smoothed::new(
+                    c.rate_hz * ROTARY_DRUM_RATIO,
+                    ROTARY_INERTIA_MS.1,
+                    sample_rate,
+                ),
+            ],
+            rotors: [0.0; 2],
         };
         m.set_sample_rate(sample_rate);
         m
@@ -225,6 +258,11 @@ impl Modulation {
         ] {
             s.set_time(SMOOTH_MS, sample_rate);
         }
+        self.drum_line
+            .resize((ROTARY_DOPPLER_MS.1 * 2.0) * 1e-3 * sample_rate + 8.0);
+        self.speeds[0].set_time(ROTARY_INERTIA_MS.0, sample_rate);
+        self.speeds[1].set_time(ROTARY_INERTIA_MS.1, sample_rate);
+        self.split.set(ROTARY_SPLIT_HZ, sample_rate);
         self.fade.set_time(FADE_MS, sample_rate);
         self.loop_hp.set(LOOP_HIGH_PASS_HZ, sample_rate);
         self.pre.set(PRE_HZ, sample_rate);
@@ -240,6 +278,8 @@ impl Modulation {
         let c = controls.clamped();
         self.controls = c;
         self.rate.set_target(c.rate_hz);
+        self.speeds[0].set_target(c.rate_hz);
+        self.speeds[1].set_target(c.rate_hz * ROTARY_DRUM_RATIO);
         self.depth.set_target(c.depth);
         self.tone.set_target(c.tone);
         self.mix.set_target(c.mix);
@@ -276,6 +316,9 @@ impl Modulation {
         self.repeat = 0.0;
         self.stages = [0.0; PHASER_STAGES];
         self.grains = [0.0; 2];
+        self.drum_line.clear();
+        self.split.reset();
+        self.rotors = [0.0; 2];
     }
 
     /// Process a block in place. Real-time safe.
@@ -378,6 +421,27 @@ impl Modulation {
                     }
                     // tone 0: dry + shifted (chorus); tone 1: shifted only (vibrato).
                     y - tone * x
+                }
+                ModulationKind::Rotary => {
+                    let low = self.split.low(x);
+                    let high = x - low;
+                    let mut rotor = |i: usize, line: &mut Line, input: f32, gain: f32| {
+                        let hz = self.speeds[i].next_value();
+                        self.rotors[i] = (self.rotors[i] + hz / self.sample_rate).fract();
+                        let (s, c) = (TAU * self.rotors[i]).sin_cos();
+                        let (doppler_ms, swing) = if i == 0 {
+                            (ROTARY_DOPPLER_MS.0, ROTARY_SWING.0)
+                        } else {
+                            (ROTARY_DOPPLER_MS.1, ROTARY_SWING.1)
+                        };
+                        // Moving towards the mic shortens the delay; facing it is loudest.
+                        let delay = doppler_ms * (1.0 + depth * s) * to_samples;
+                        let level = 1.0 - swing * depth * 0.5 * (1.0 - c);
+                        gain * level * line.process(input, delay)
+                    };
+                    let horn = rotor(0, &mut self.line, high, 0.4 + 1.2 * tone);
+                    let drum = rotor(1, &mut self.drum_line, low, 1.6 - 1.2 * tone);
+                    horn + drum - x
                 }
             };
             *sample = x + wet * echo;
@@ -543,6 +607,41 @@ mod tests {
         let vibrato = run(1.0);
         assert!((vibrato - 0.3).abs() < 0.03, "vibrato level {vibrato}");
         assert!(run(0.0) > vibrato * 1.05);
+    }
+
+    #[test]
+    fn rotary_swings_the_level_and_the_rotors_take_time_to_speed_up() {
+        let mut m = Modulation::new(SR);
+        m.set_controls(ModulationControls {
+            on: true,
+            kind: ModulationKind::Rotary,
+            rate_hz: 0.7,
+            depth: 1.0,
+            tone: 0.5,
+            mix: 1.0,
+        });
+        m.reset();
+        let x = tone(96_000);
+        let mut y = x.clone();
+        m.process(&mut y);
+        assert!(y.iter().all(|v| v.is_finite() && v.abs() < 1.5));
+        // The 440 Hz note sits in the drum band: its level must wander over the turns.
+        let peak = |a: &[f32]| a.iter().fold(0.0_f32, |p, v| p.max(v.abs()));
+        let blocks: Vec<f32> = y[24_000..].chunks(2_400).map(peak).collect();
+        let (lo, hi) = blocks
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+        assert!(hi > lo * 1.1, "level should swing, got {lo}..{hi}");
+        // Asking for the fast speed does not change it at once.
+        m.set_controls(ModulationControls {
+            on: true,
+            kind: ModulationKind::Rotary,
+            rate_hz: 6.0,
+            depth: 1.0,
+            tone: 0.5,
+            mix: 1.0,
+        });
+        assert!(m.speeds[0].current() < 1.0);
     }
 
     #[test]

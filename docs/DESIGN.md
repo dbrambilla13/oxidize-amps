@@ -695,14 +695,14 @@ flanger, phaser, tremolo, uni-vibe, rotary. The pitch shifter is not a modulatio
 | Detune | Eventide harmonizer micro-pitch patches, ADT doubling | the main voice plus two shifted voices, up and down by Depth (0 to 50 cents); each voice is two taps sliding along a 40 ms line under Hann windows (delay-line pitch shifter); Color delays the voices 0 to 30 ms; Rate unused |
 | Tremolo | bias tremolo of 1960s American amps | gain from 1 down to 1 − Depth under the LFO; Color bends the wave from sine to a squarer chop (`tanh` of the sine); Mix blends with the dry sound |
 | Vibe | Uni-Vibe | four all-pass stages with staggered break frequencies (1, 0.62, 0.39, 1.9 × a base swept 110 Hz up to 4 octaves) and a lopsided sweep (the LFO's 0..1 raised to 1.6: the lamp lingers dark and snaps bright); no feedback; Color goes from chorus (dry plus shifted) to vibrato (shifted only) |
+| Rotary | Leslie 122/147 | split at 800 Hz into horn and drum; each rotor swings its level (up to 45% horn, 25% drum) and its Doppler delay (0.35 ms horn, 0.8 ms drum); Rate is the horn's speed in Hz, the drum runs at 85%; inertia 1 s (horn) and 2.5 s (drum); Color balances horn against drum; mono, no stereo spread |
 
 - **Color** is the one knob that each type reads its own way (a name and a position the panel
-  keeps for all types): brightness of the swirl for the chorus, regeneration for the flanger and the phaser, the delay of the two shifted voices for the detune, the wave shape (sine to chop) for the tremolo, chorus to vibrato for the vibe.
+  keeps for all types): brightness of the swirl for the chorus, regeneration for the flanger and the phaser, the delay of the two shifted voices for the detune, the wave shape (sine to chop) for the tremolo, chorus to vibrato for the vibe, horn against drum for the rotary.
   The host id stays `mod_tone`.
 - **Type change**: the block fades in 10 ms and restarts with an empty line.
 - **Reserved types**: `mod_type` already lists all seven planned types (chorus, flanger, phaser, detune, tremolo, vibe, rotary, in that order: the panel's steps follow it), because hosts store an
-  enum's automation as position / (count − 1); the ones not built yet play as the chorus and
-  do not show in the panel.
+  enum's automation as position / (count − 1); all seven are built now.
 - **Off**: the wet signal fades out in 20 ms; with the block never turned on the output equals
   the input, sample for sample.
 - **Host parameters**: `mod_on`, `mod_type`, `mod_rate` (Hz), `mod_depth`, `mod_tone`,

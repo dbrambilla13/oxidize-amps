@@ -333,6 +333,7 @@ pub enum ModType {
     Detune,
     Tremolo,
     Vibe,
+    Rotary,
 }
 
 impl From<ModType> for ModulationKind {
@@ -344,6 +345,7 @@ impl From<ModType> for ModulationKind {
             ModType::Detune => ModulationKind::Detune,
             ModType::Tremolo => ModulationKind::Tremolo,
             ModType::Vibe => ModulationKind::Vibe,
+            ModType::Rotary => ModulationKind::Rotary,
         }
     }
 }
@@ -357,6 +359,7 @@ impl From<ModulationKind> for ModType {
             ModulationKind::Detune => ModType::Detune,
             ModulationKind::Tremolo => ModType::Tremolo,
             ModulationKind::Vibe => ModType::Vibe,
+            ModulationKind::Rotary => ModType::Rotary,
         }
     }
 }
