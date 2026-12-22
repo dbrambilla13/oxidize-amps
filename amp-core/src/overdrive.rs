@@ -230,6 +230,23 @@ impl OverdriveValues {
         ..Self::TS808
     };
 
+    /// Reference: Xotic EP Booster, a discrete FET preamp (the Echoplex EP-3 preamp's idea): a
+    /// boost from +3 dB at Drive 0 to +20 dB, Rf 400 Ω to 9 kΩ over 1k. Its own Bright switch
+    /// (flat against "vintage") is the Tone knob here: a treble shelf of ±6 dB from 2 kHz.
+    /// The FET's soft, even-harmonic edge and the EP-3's high-mid accent are not modelled:
+    /// the sources agree only on a mild FET stage and disagree on how much it colours.
+    pub const TAPE: Self = Self {
+        r_drive: 400.0,
+        pot_drive: 8.6e3,
+        tone: ToneShape::Shelf {
+            hz: 2_000.0,
+            r_a: 3.3e3,
+            pot: 3.3e3,
+            r_b: 3.3e3,
+        },
+        ..Self::CLEAN
+    };
+
     /// Reference: Boss SP-1 Spectrum, a single-band mid boost. A unity stage followed by a
     /// peaking EQ: Tone sweeps its centre from 300 Hz to 3 kHz, Drive raises it from 0 to
     /// +15 dB (Q 1.2). Level at noon is unity, so Drive 0 leaves the guitar as it was.
@@ -298,10 +315,12 @@ pub enum OverdriveKind {
     Treble,
     /// Reference: Boss SP-1 Spectrum, a mid boost.
     Mid,
+    /// Reference: Xotic EP Booster, a FET preamp boost.
+    Tape,
 }
 
 impl OverdriveKind {
-    pub const ALL: [OverdriveKind; 7] = [
+    pub const ALL: [OverdriveKind; 8] = [
         OverdriveKind::Green,
         OverdriveKind::Yellow,
         OverdriveKind::Gold,
@@ -309,13 +328,14 @@ impl OverdriveKind {
         OverdriveKind::Clean,
         OverdriveKind::Treble,
         OverdriveKind::Mid,
+        OverdriveKind::Tape,
     ];
 
     /// Clean or treble boosters, which the block menu lists apart from the overdrives.
     pub fn is_booster(self) -> bool {
         matches!(
             self,
-            OverdriveKind::Clean | OverdriveKind::Treble | OverdriveKind::Mid
+            OverdriveKind::Clean | OverdriveKind::Treble | OverdriveKind::Mid | OverdriveKind::Tape
         )
     }
 
@@ -328,6 +348,7 @@ impl OverdriveKind {
             OverdriveKind::Clean => "Clean Lift",
             OverdriveKind::Treble => "Range Booster",
             OverdriveKind::Mid => "Mid Booster",
+            OverdriveKind::Tape => "Tape Pre",
         }
     }
 
@@ -340,6 +361,7 @@ impl OverdriveKind {
             OverdriveKind::Clean => OverdriveValues::CLEAN,
             OverdriveKind::Treble => OverdriveValues::TREBLE,
             OverdriveKind::Mid => OverdriveValues::MID,
+            OverdriveKind::Tape => OverdriveValues::TAPE,
         }
     }
 }
@@ -788,6 +810,17 @@ mod tests {
         // Tone moves the centre.
         assert!(at(1.0, 0.0, 300.0) > 4.0 && at(1.0, 1.0, 300.0) < 1.6);
         assert!(at(1.0, 1.0, 3_000.0) > 4.0);
+    }
+
+    #[test]
+    fn the_tape_preamp_boosts_from_3_to_20_db() {
+        let at = |drive| {
+            let out = run_kind(OverdriveKind::Tape, drive, 0.5, 1_000.0, 0.01);
+            harmonic(&out, 1_000.0, 1.0) / 0.01 / 2.0
+        };
+        // 1 + 400/1000 = 1.4 (+2.9 dB) and 1 + 9000/1000 = 10 (+20 dB).
+        assert!((1.25..1.6).contains(&at(0.0)), "drive 0: {:.2}", at(0.0));
+        assert!((8.0..11.0).contains(&at(1.0)), "drive 10: {:.2}", at(1.0));
     }
 
     #[test]

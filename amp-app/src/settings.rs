@@ -354,11 +354,12 @@ pub enum PedalType {
     Clean,
     Treble,
     Mid,
+    Tape,
 }
 
 impl PedalType {
     /// In the order of the window's choice ([`amp_ui::PEDAL_KINDS`]).
-    const ALL: [PedalType; 7] = [
+    const ALL: [PedalType; 8] = [
         PedalType::Green,
         PedalType::Yellow,
         PedalType::Gold,
@@ -366,6 +367,7 @@ impl PedalType {
         PedalType::Clean,
         PedalType::Treble,
         PedalType::Mid,
+        PedalType::Tape,
     ];
 
     pub fn index(self) -> usize {
@@ -387,6 +389,7 @@ impl From<PedalType> for OverdriveKind {
             PedalType::Clean => OverdriveKind::Clean,
             PedalType::Treble => OverdriveKind::Treble,
             PedalType::Mid => OverdriveKind::Mid,
+            PedalType::Tape => OverdriveKind::Tape,
         }
     }
 }
