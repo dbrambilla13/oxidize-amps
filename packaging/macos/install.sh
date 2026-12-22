@@ -189,6 +189,8 @@ if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
       target="$CARGO_TARGET_DIR"
       say "Building the source in $src"
       [ ! -f "$src/COMMIT" ] || echo "Commit $(cat "$src/COMMIT")"
+      # The shared target compares file times: an archive older than the last build looks unchanged.
+      find "$src" \( -name target -o -name .git \) -prune -o -type f -exec touch {} +
     else
       src="$SRC"
       target="$SRC/target"
