@@ -42,9 +42,8 @@ pub enum ToneShape {
         pot: f64,
         r_b: f64,
     },
-    /// A single-band peak EQ (a peaking biquad) whose centre Tone sweeps from `low` to `high`
-    /// along a log curve; Drive sets its height, 0 to `max_db`. A functional model, not a
-    /// circuit: the schematic's values are not at hand.
+    /// A single-band peak EQ (a peaking biquad) whose centre Tone sweeps from `low` to `high`,
+    /// as a linear pot in an RC filter does; Drive sets its height, 0 to `max_db`.
     Peak {
         low: f64,
         high: f64,
@@ -205,19 +204,20 @@ impl OverdriveValues {
         ..Self::TS808
     };
 
-    /// Reference: Xotic RC Booster. A clean non-inverting stage with no clipping diodes: gain
-    /// 1 + Rf / 1k, from ×1.1 to ×10 (+20 dB) as Drive turns a linear pot, flat down to the
-    /// deep bass (10 µF to ground). It only runs out of room on the ±4.5 V rails. Tone is a
-    /// gentle ±6 dB treble trim from 1 kHz, flat at noon. Level at noon is unity, so Drive 0
-    /// leaves the guitar as it was. Values are typical.
+    /// Reference: Xotic RC Booster. A non-inverting stage, gain 1 + Rf / 22k with a 250k pot:
+    /// unity to ×12 (+22 dB), flat down to the deep bass (1 µF to ground). Three silicon diodes
+    /// in series each way in the feedback round off what the boost adds above about 1.5 V, so
+    /// it gives before it hits the rails. Tone is a gentle ±6 dB treble trim from 1 kHz, flat at
+    /// noon. Level at noon is unity, so Drive 0 leaves the guitar as it was. Values from
+    /// builders' traces; the pot's taper and the Tone are ours.
     pub const CLEAN: Self = Self {
-        r_ground: 1e3,
-        c_ground: 10e-6,
-        r_drive: 100.0,
-        pot_drive: 9e3,
-        c_feedback: 51e-12,
-        drive_audio: false,
-        diode_is: 0.0,
+        r_ground: 22e3,
+        c_ground: 1e-6,
+        r_drive: 1.0,
+        pot_drive: 250e3,
+        c_feedback: 0.0,
+        diodes_up: 3.0,
+        diodes_down: 3.0,
         tone: ToneShape::Shelf {
             hz: 1_000.0,
             r_a: 4.7e3,
@@ -230,19 +230,19 @@ impl OverdriveValues {
         ..Self::TS808
     };
 
-    /// Reference: Boss SP-1 Spectrum, a single-band mid boost. A unity stage followed by a
-    /// peaking EQ: Tone sweeps its centre from 300 Hz to 3 kHz, Drive raises it from 0 to
-    /// +15 dB (Q 1.2). Level at noon is unity, so Drive 0 leaves the guitar as it was.
+    /// Reference: Boss SP-1 Spectrum, a single-band mid boost, as a function: a unity stage and
+    /// a peaking EQ. Tone sweeps the centre with the original's 100k linear pot and 3.3 nF,
+    /// 440 Hz to 4.8 kHz and 800 Hz at noon; Drive raises it from 0 to +15 dB (Q 1.2, ours).
+    /// Level at noon is unity, so Drive 0 leaves the guitar as it was.
     pub const MID: Self = Self {
         r_ground: 1e3,
         c_ground: 10e-6,
         r_drive: 1.0,
         pot_drive: 0.0,
-        drive_audio: false,
         diode_is: 0.0,
         tone: ToneShape::Peak {
-            low: 300.0,
-            high: 3_000.0,
+            low: 440.0,
+            high: 4_800.0,
             q: 1.2,
             max_db: 15.0,
         },
@@ -252,30 +252,31 @@ impl OverdriveValues {
         ..Self::TS808
     };
 
-    /// Reference: a germanium treble booster (the Rangemaster). A high-pass at the input (the
-    /// small coupling capacitor, 700 Hz) keeps the bass out of a stage that gains ×2 to ×32,
-    /// then soft germanium clipping, a diode one way and two the other, so it is asymmetric.
-    /// The pedal's one knob is Drive here; Tone is a top-end trim. Values are typical; the level
-    /// is set for the Green pedal's loudness at noon on a clean amp.
+    /// Reference: a germanium treble booster (the Rangemaster): one transistor with a 5 nF
+    /// input capacitor into about 12k (2.6 kHz), gain ×70 above it. The collector has 2 V of
+    /// room one way and 6 V the other, so it bends early and asymmetrically: even harmonics.
+    /// The diodes stand in for the transistor: their values are fitted to a SPICE run of the
+    /// circuit (`spice/treble_booster.cir`), 1 kHz at 10 to 100 mV. The original always runs at
+    /// full gain, Drive 10 here, and Level at noon is its volume full up. Tone is ours: the top end the pickup loses into that low input.
     pub const TREBLE: Self = Self {
         r_ground: 1e3,
-        c_ground: 1e-6,
-        r_drive: 1e3,
-        pot_drive: 30e3,
-        c_feedback: 51e-12,
-        drive_audio: true,
-        diode_is: 2e-7,
+        c_ground: 10e-6,
+        r_drive: 5e3,
+        pot_drive: 65e3,
+        c_feedback: 0.0,
+        diode_is: 1e-7,
         diode_n: 1.3,
-        diodes_up: 1.0,
-        diodes_down: 2.0,
+        diodes_up: 18.0,
+        diodes_down: 6.0,
+        rail: 5.0,
         tone: ToneShape::LowPass {
-            low: 3_000.0,
+            low: 1_500.0,
             high: 12_000.0,
             taper: 1.0,
         },
         top_hz: 14_000.0,
-        input_hp: 700.0,
-        level_max: 1.8,
+        input_hp: 2_600.0,
+        level_max: 2.0,
         ..Self::TS808
     };
 }
@@ -311,7 +312,7 @@ impl OverdriveKind {
         OverdriveKind::Mid,
     ];
 
-    /// Clean or treble boosters, which the block menu lists apart from the overdrives.
+    /// The boosters come last in [`Self::ALL`]: the block menu lists them apart.
     pub fn is_booster(self) -> bool {
         matches!(
             self,
@@ -536,7 +537,7 @@ impl Overdrive {
                 q,
                 max_db,
             } => {
-                let centre = low * (high / low).powf(tone);
+                let centre = 1.0 / ((1.0 - tone) / low + tone / high);
                 self.peak.set(centre, q, max_db * drive, self.sample_rate);
                 self.shelf = 0.0;
             }
@@ -560,8 +561,14 @@ impl Overdrive {
         // Feedback: ig = vf / Rf + (gc vf − hf) + i_diodes(vf), solved for vf.
         let gc = 2.0 * v.c_feedback / self.t;
         let nvt = v.diode_n * VT;
-        let mut vf = self.vf;
-        for _ in 0..MAX_ITER {
+        // The answer without diodes; with them, Newton starts from the last sample's.
+        let linear = v.diode_is == 0.0;
+        let mut vf = if linear {
+            (ig + self.hf) / (1.0 / self.r_feedback + gc)
+        } else {
+            self.vf
+        };
+        for _ in 0..if linear { 0 } else { MAX_ITER } {
             let (id, did) = diodes(vf, v.diode_is, nvt, v.diodes_up, v.diodes_down);
             let f = vf / self.r_feedback + gc * vf - self.hf + id - ig;
             let df = 1.0 / self.r_feedback + gc + did;
@@ -739,55 +746,67 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_clean_boost_is_unity_at_zero_and_ten_times_at_full() {
-        let at = |drive| {
-            let out = run_kind(OverdriveKind::Clean, drive, 0.5, 1_000.0, 0.01);
-            harmonic(&out, 1_000.0, 1.0) / 0.01
-        };
-        // Level at noon is 1.0 in the code's units (level 1.0 here, so 2.0); tone is flat.
-        let (low, high) = (at(0.0) / 2.0, at(1.0) / 2.0);
-        assert!((0.9..1.3).contains(&low), "drive 0 gain {low:.2}");
-        assert!((8.0..11.0).contains(&high), "drive 10 gain {high:.2}");
-        // Linear while it has room: almost no third harmonic.
-        let out = run_kind(OverdriveKind::Clean, 1.0, 0.5, 1_000.0, 0.1);
-        assert!(harmonic(&out, 1_000.0, 3.0) / harmonic(&out, 1_000.0, 1.0) < 0.01);
+    fn gain(kind: OverdriveKind, drive: f64, tone: f64, hz: f64) -> f64 {
+        harmonic(&run_kind(kind, drive, tone, hz, 1e-3), hz, 1.0) / 1e-3
     }
 
     #[test]
-    fn the_treble_booster_cuts_the_bass_and_clips_asymmetrically() {
-        let at = |hz| {
-            let out = run_kind(OverdriveKind::Treble, 0.5, 0.5, hz, 0.01);
-            harmonic(&out, hz, 1.0)
+    fn the_boosters_come_last() {
+        assert!(OverdriveKind::ALL.is_sorted_by_key(|k| k.is_booster()));
+    }
+
+    #[test]
+    fn the_clean_boost_goes_from_unity_to_22_db_and_gives_softly() {
+        // Level at noon is 1.0: half of `level_max`, which these runs have.
+        let at = |drive, hz| gain(OverdriveKind::Clean, drive, 0.5, hz) / 2.0;
+        for hz in [50.0, 1_000.0, 8_000.0] {
+            let g = at(0.0, hz);
+            assert!((0.9..1.01).contains(&g), "{hz} Hz at drive 0: {g:.2}");
+        }
+        assert!((11.5..12.5).contains(&at(1.0, 1_000.0)));
+        let thd = |amp| {
+            let out = run_kind(OverdriveKind::Clean, 1.0, 0.5, 440.0, amp);
+            harmonic(&out, 440.0, 3.0) / harmonic(&out, 440.0, 1.0)
         };
+        // Clean on a soft note, compressing on a hard one, short of a square wave (0.33).
+        assert!(thd(0.03) < 0.01, "{}", thd(0.03));
+        assert!((0.03..0.28).contains(&thd(0.5)), "{}", thd(0.5));
+    }
+
+    /// `spice/treble_booster.cir`: 1 kHz straight into the pedal.
+    #[test]
+    fn the_treble_booster_follows_its_circuit() {
+        for (amp, h1, h2) in [
+            (0.01, 0.235, 0.013),
+            (0.03, 0.700, 0.038),
+            (0.1, 2.17, 0.149),
+        ] {
+            let out = run_kind(OverdriveKind::Treble, 1.0, 1.0, 1_000.0, amp);
+            let a = harmonic(&out, 1_000.0, 1.0) / OverdriveValues::TREBLE.level_max;
+            let second = harmonic(&out, 1_000.0, 2.0) / harmonic(&out, 1_000.0, 1.0);
+            let db = 20.0 * (a / h1).log10();
+            assert!(db.abs() < 2.5, "{amp} V: {a:.3} V, want {h1}");
+            assert!((second / h2).log2().abs() < 1.0, "{amp} V: {second:.4}");
+        }
         assert!(
-            at(3_000.0) > 4.0 * at(100.0),
-            "{} vs {}",
-            at(3_000.0),
-            at(100.0)
+            gain(OverdriveKind::Treble, 1.0, 1.0, 3_000.0)
+                > 10.0 * gain(OverdriveKind::Treble, 1.0, 1.0, 100.0)
         );
-        let out = run_kind(OverdriveKind::Treble, 0.8, 0.5, 2_000.0, 0.3);
-        assert!(harmonic(&out, 2_000.0, 2.0) / harmonic(&out, 2_000.0, 1.0) > 0.02);
     }
 
     #[test]
     fn the_mid_booster_peaks_where_tone_says_and_is_unity_at_zero() {
-        let at = |drive, tone, hz| {
-            let out = run_kind(OverdriveKind::Mid, drive, tone, hz, 0.01);
-            harmonic(&out, hz, 1.0) / 0.01 / 2.0
-        };
-        // Drive 0: flat, unity.
+        let at = |drive, tone, hz| gain(OverdriveKind::Mid, drive, tone, hz) / 2.0;
         for hz in [100.0, 1_000.0, 5_000.0] {
             let g = at(0.0, 0.5, hz);
             assert!((0.9..1.1).contains(&g), "{hz} Hz at drive 0: {g:.2}");
         }
-        // Drive 10, Tone 0.5: centre at about 950 Hz, +15 dB (x5.6), little at the ends.
-        let peak = at(1.0, 0.5, 950.0);
-        assert!((4.5..6.5).contains(&peak), "peak gain {peak:.2}");
-        assert!(at(1.0, 0.5, 100.0) < 1.5 && at(1.0, 0.5, 8_000.0) < 1.5);
-        // Tone moves the centre.
-        assert!(at(1.0, 0.0, 300.0) > 4.0 && at(1.0, 1.0, 300.0) < 1.6);
-        assert!(at(1.0, 1.0, 3_000.0) > 4.0);
+        // +15 dB is x5.6 at the centre: 440, 806 and 4800 Hz.
+        for (tone, hz) in [(0.0, 440.0), (0.5, 806.0), (1.0, 4_800.0)] {
+            let g = at(1.0, tone, hz);
+            assert!((5.0..6.0).contains(&g), "{hz} Hz: {g:.2}");
+        }
+        assert!(at(1.0, 0.5, 80.0) < 1.5 && at(1.0, 0.5, 8_000.0) < 1.5);
     }
 
     #[test]

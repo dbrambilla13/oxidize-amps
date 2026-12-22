@@ -192,9 +192,9 @@ impl PluginHost<'_> {
     }
 }
 
-/// The panel's step for a pedal type; a reserved slot a host set shows as the last real one.
+/// The panel's step for a pedal type: the pedal that sounds, also for a reserved slot.
 fn pedal_step(t: PedalType) -> f32 {
-    t.to_index().min(amp_core::OverdriveKind::ALL.len() - 1) as f32
+    amp_core::OverdriveKind::from(t) as usize as f32
 }
 
 impl Host for PluginHost<'_> {

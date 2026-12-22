@@ -187,6 +187,12 @@ fn face_of(item: Item, archetype: Archetype) -> Face {
     }
 }
 
+fn is_booster(host: &dyn Host) -> bool {
+    current_model(host, BlockKind::Overdrive)
+        .and_then(|i| amp_core::OverdriveKind::ALL.get(i))
+        .is_some_and(|k| k.is_booster())
+}
+
 fn title(item: Item, host: &dyn Host) -> String {
     match item {
         Item::In => "IN".into(),
@@ -194,6 +200,7 @@ fn title(item: Item, host: &dyn Host) -> String {
         Item::Block(id) => {
             let name = match id.kind {
                 BlockKind::Amp => host.archetype().display_name().to_uppercase(),
+                BlockKind::Overdrive if is_booster(host) => "BOOST".into(),
                 BlockKind::Overdrive => "OVERDRIVE".into(),
                 BlockKind::Cab => "CAB".into(),
                 BlockKind::Delay => "DELAY".into(),
