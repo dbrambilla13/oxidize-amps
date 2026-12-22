@@ -876,8 +876,9 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 as its format: name (for the amp, the model), a small drawing of the block, a line on how it
 is set (Drive, IR, gate, filters) and the power light, which bypasses it with a click (in
 grey). This is where the chain is arranged: drag a tile onto another cell to move it, ×
-removes it, the + of an empty cell offers the blocks, a right click swaps the block for another
-(a submenu of models per kind; another kind takes its first free copy, switched on); In and Out can be removed and come
+removes it, the + of an empty cell adds a block and a right click on a block swaps it for another, from
+the same menu (a submenu of models per kind; a new block takes its kind's first free copy,
+switched on); In and Out can be removed and come
 back with "+ IN" / "+ OUT". Under the grid: "−" under an empty column removes it, "+ COLUMN"
 adds one before the Out, "+ BRANCH" adds a branch over every column before the stereo reverb
 (all of them, if there is none). Above each branch, "‹ ›" move where it splits off and where
