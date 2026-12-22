@@ -568,7 +568,8 @@ the amp.
 
 In front of the amp there is a drive or boost pedal, off by default: **Overdrive** (with a
 menu for **Scream 808** and **Super Drive**), **Gold Horse**, **Red Pre** and the boosters
-**Clean Lift**, **Range Booster**, **Mid Booster** and **Tape Pre**, names that recall the
+**Clean Lift**, **Range Booster**, **Mid Booster** and **Tape Pre**, and the compressors
+**Comp 72**, **Grey Comp** and **Sustainer 81** (below, "Compressors"), names that recall the
 originals without their trademarks (below, "Other types").
 
 **One pedal, one set of controls.** Each pedal shows its original's controls, with their names,
@@ -577,7 +578,7 @@ category (overdrive, boost, a modulation) *and* have exactly the same controls; 
 is a pedal of its own, listed under its category in the block menus. This holds for every block
 with types.
 
-Inside, the eight are still types of one block (`BlockKind::Overdrive`, `od_type`, four copies):
+Inside, the eleven are still types of one block (`BlockKind::Overdrive`, `od_type`, four copies):
 a chain holds four drive and boost pedals in all, saved sounds need no migration, and a pedal
 does not cost a set of host parameters times four. `faces::pedal_name` says which types are one
 pedal and `faces::face` gives each its face. A knob the original lacks is hidden and stays
@@ -632,6 +633,9 @@ names the knobs are the same four: Drive, Tone (the Treble, where there is one),
 | Range Booster | Boost (Level) | Drive 10, Tone 5 |
 | Mid Booster | Spectrum (Tone), Balance (Drive) | Level 5, unity |
 | Tape Pre | Boost (Drive); switches +3 dB (Level) and Bright (Tone) | |
+| Comp 72 | Output (Level), Sensitivity (Drive) | Tone and Attack |
+| Grey Comp | Sustain (Drive), Output (Level) | Tone and Attack |
+| Sustainer 81 | Level, Tone, Attack (Bass), Sustain (Drive) | |
 
 | Type | Reference | What changes from the Scream 808 |
 | --- | --- | --- |
@@ -663,6 +667,31 @@ In the plugin the type is the `od_type` parameter (ids `green`, `yellow`, `gold`
 default. Hosts save the id, but store automation as position / (count − 1), so the list has 16
 slots from the start: a new pedal takes the first reserved one. Presets save the position / 3,
 the scale of the first four pedals, so they too keep their pedal as the list grows.
+
+### Compressors
+
+Comp 72 (reference: MXR Dyna Comp), Grey Comp (Ross Compressor) and Sustainer 81 (Boss CS-2)
+are types of the pedal block that run `amp-core/src/compressor.rs` instead of the overdrive
+circuit (`OverdriveKind::compressor`; `Pedal` swaps them in, in the same oversampled loop, so
+the OTA's tanh does not alias). One circuit, the Dyna Comp's drawn with each pedal's values
+(`CompressorValues`), so a fourth is a new constant: a CA3080-style transconductance amplifier
+whose gain is its bias current; a full-wave rectifier and an RC on the *output* pull that
+current down (a feedback compressor: the first milliseconds of a note pass, the pedal's
+"snap"). The signal is divided down before the OTA's differential pair, so a hot chord rounds
+at the top whatever the gain. Gain = 1 − k·envelope, never below 0.02.
+
+- Dyna Comp and Ross: attack 1 ms, release 150 ms, Sensitivity or Sustain a log pot for the
+  detector gain 0.2 to 30 per volt, Output ±20 dB. The Ross schematic has the same OTA, the same
+  150k recovery resistor and the same output path as the Dyna Comp (a 500k reverse-taper
+  Sustain pot), so they share the values: the two differ in names and knob order, not in sound.
+- Sustainer 81: Attack sets the detector attack from 2 to 50 ms (a slower attack lets the pluck
+  through), release 300 ms, gentler detector gain (0.15 to 6), a bigger divider (cleaner), Level
+  ±12 dB and a Tone treble shelf (3 kHz, ±8 dB).
+
+The values are typical, not measured on a unit, and nothing is fitted to captures. Where the
+panel has no Tone or Attack (Comp 72, Grey Comp) they stay at noon. The pedal takes about 1% of
+the 64-sample, 96 kHz budget (the Scream 808, 3%). The host's `od_type` slots 10 to 12 are
+`dyna`, `ross` and `sustain`; the list stays at 16.
 
 ## Delay
 

@@ -17,6 +17,7 @@ pub mod filters;
 mod follower;
 pub mod gate;
 
+mod compressor;
 mod inverter;
 mod levels;
 pub mod mix;
@@ -37,6 +38,7 @@ pub use amp::Amp;
 pub use archetype::Archetype;
 pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
 pub use chain::{Chain, Jumped};
+pub use compressor::{Compressor, CompressorValues};
 pub use controls::Controls;
 pub use delay::{Delay, DelayControls, DelayKind};
 pub use eq::{EqControls, GraphicEq, ToneEq, ToneEqControls};

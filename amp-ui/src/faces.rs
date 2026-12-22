@@ -352,6 +352,30 @@ static TAPE: [Control; 5] = [
     PEDAL_SWITCH,
 ];
 
+/// Reference: MXR Dyna Comp.
+static DYNA: [Control; 4] = [
+    CHECK,
+    Control::knob("Output", 54.0, 112.0, 22.0, Binding::PedalLevel),
+    Control::knob("Sensitivity", 122.0, 112.0, 22.0, Binding::PedalDrive),
+    PEDAL_SWITCH,
+];
+/// Reference: Ross Compressor.
+static ROSS: [Control; 4] = [
+    CHECK,
+    Control::knob("Sustain", 54.0, 112.0, 22.0, Binding::PedalDrive),
+    Control::knob("Output", 122.0, 112.0, 22.0, Binding::PedalLevel),
+    PEDAL_SWITCH,
+];
+/// Reference: Boss CS-2 Compression Sustainer. Attack is the Bass binding.
+static CS2: [Control; 6] = [
+    CHECK,
+    Control::knob("Level", 54.0, 80.0, 18.0, Binding::PedalLevel),
+    Control::knob("Tone", 122.0, 80.0, 18.0, Binding::PedalTone),
+    Control::knob("Attack", 54.0, 152.0, 18.0, Binding::PedalBass),
+    Control::knob("Sustain", 122.0, 152.0, 18.0, Binding::PedalDrive),
+    PEDAL_SWITCH,
+];
+
 static OVERDRIVE_DRAWING: [Shape; 3] = pedal_drawing("OVERDRIVE");
 static GOLD_DRAWING: [Shape; 3] = pedal_drawing("GOLD HORSE");
 static RED_DRAWING: [Shape; 3] = pedal_drawing("RED PRE");
@@ -359,6 +383,9 @@ static CLEAN_DRAWING: [Shape; 3] = pedal_drawing("CLEAN LIFT");
 static RANGE_DRAWING: [Shape; 3] = pedal_drawing("RANGE BOOSTER");
 static MID_DRAWING: [Shape; 3] = pedal_drawing("MID BOOSTER");
 static TAPE_DRAWING: [Shape; 3] = pedal_drawing("TAPE PRE");
+static DYNA_DRAWING: [Shape; 3] = pedal_drawing("COMP 72");
+static ROSS_DRAWING: [Shape; 3] = pedal_drawing("GREY COMP");
+static CS2_DRAWING: [Shape; 3] = pedal_drawing("SUSTAINER 81");
 
 fn pedal(kind: OverdriveKind) -> Face {
     use OverdriveKind::*;
@@ -370,6 +397,9 @@ fn pedal(kind: OverdriveKind) -> Face {
         OverdriveKind::Treble => (&RANGE_DRAWING, &RANGE),
         OverdriveKind::Mid => (&MID_DRAWING, &SPECTRUM),
         Tape => (&TAPE_DRAWING, &TAPE),
+        Dyna => (&DYNA_DRAWING, &DYNA),
+        Ross => (&ROSS_DRAWING, &ROSS),
+        Sustain => (&CS2_DRAWING, &CS2),
     };
     Face {
         width: PEDAL_W,
@@ -1162,6 +1192,9 @@ mod tests {
             (OverdriveKind::Treble, &["Boost"]),
             (OverdriveKind::Mid, &["Spectrum", "Balance"]),
             (Tape, &["Boost", "+3 dB", "Bright"]),
+            (Dyna, &["Output", "Sensitivity"]),
+            (Ross, &["Sustain", "Output"]),
+            (Sustain, &["Level", "Tone", "Attack", "Sustain"]),
         ] {
             assert_eq!(labels(kind), want);
         }
