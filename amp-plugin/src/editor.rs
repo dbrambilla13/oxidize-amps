@@ -22,7 +22,7 @@ use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
-use amp_ui_egui::{Dialog, PresetBar};
+use amp_ui_egui::{Dialog, PresetBar, TunerWindow};
 
 const BAR_H: f32 = 48.0;
 const MARGIN: f32 = 16.0;
@@ -405,6 +405,7 @@ pub fn create(
         },
         presets: PresetBar::new(amp_ir::preset_dir()),
         dialog: Dialog::default(),
+        tuner: TunerWindow::default(),
     };
     create_egui_editor(
         default_state(),
@@ -424,6 +425,7 @@ pub struct App {
     gui: Gui,
     presets: PresetBar,
     dialog: Dialog,
+    tuner: TunerWindow,
 }
 
 impl NiceEguiApp for App {
@@ -440,6 +442,9 @@ impl NiceEguiApp for App {
     }
 
     fn editor_closed(&mut self) {
+        // A closed window cannot turn the tuner off: never leave the output muted.
+        self.tuner.open = false;
+        self.levels.set_tuner(false);
         self.context = None;
     }
 
@@ -448,6 +453,7 @@ impl NiceEguiApp for App {
             return;
         };
         let setter = &context.param_setter();
+        self.tuner.show(ui.ctx(), &self.levels);
         let (params, shared, levels, gui, presets, dialog) = (
             &self.params,
             &self.shared,
@@ -550,6 +556,14 @@ impl NiceEguiApp for App {
                         });
                         if ui.button(label).clicked() {
                             dialog.open = !dialog.open;
+                        }
+                        let label = RichText::new("Tuner").color(if self.tuner.open {
+                            ACCENT
+                        } else {
+                            WHITE
+                        });
+                        if ui.button(label).clicked() {
+                            self.tuner.open = !self.tuner.open;
                         }
                     });
                 });
