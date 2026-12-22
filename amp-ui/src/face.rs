@@ -157,6 +157,16 @@ pub enum Binding {
     OutEqOn,
     OutEqBand(u8),
     OutEqLevel,
+    /// The EQ block: on, one of its bands and its level.
+    EqOn,
+    EqBand(u8),
+    EqLevel,
+    /// The three-band tone EQ pedal: on and its four knobs.
+    ToneOn,
+    ToneBass,
+    ToneMid,
+    ToneTreble,
+    ToneLevel,
     /// The delay block.
     DelayOn,
     DelayKind,
@@ -315,6 +325,8 @@ impl Binding {
             | Binding::CabHighPassOn
             | Binding::CabLowPassOn
             | Binding::OutEqOn
+            | Binding::EqOn
+            | Binding::ToneOn
             | Binding::ReverbOn
             | Binding::ReverbType => 0.0,
             Binding::ReverbDecay => amp_core::ReverbControls::default().decay,
@@ -324,12 +336,18 @@ impl Binding {
             Binding::GateRelease => s.travel(gate::DEFAULT_RELEASE_MS),
             Binding::HighPassHz | Binding::CabHighPassHz => s.travel(filters::DEFAULT_HIGH_PASS_HZ),
             Binding::LowPassHz | Binding::CabLowPassHz => s.travel(filters::DEFAULT_LOW_PASS_HZ),
-            Binding::OutEqBand(_) | Binding::OutEqLevel => s.travel(0.0),
+            Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
+                s.travel(0.0)
+            }
             Binding::Amp(_)
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
-            | Binding::PedalLevel => 0.5,
+            | Binding::PedalLevel
+            | Binding::ToneBass
+            | Binding::ToneMid
+            | Binding::ToneTreble
+            | Binding::ToneLevel => 0.5,
             Binding::PathLevel(_) => s.travel(0.0),
             Binding::PathPan(_) => 0.5,
         }
@@ -350,6 +368,10 @@ impl Binding {
             | Binding::ModTone
             | Binding::ModMix
             | Binding::ModVolume
+            | Binding::ToneBass
+            | Binding::ToneMid
+            | Binding::ToneTreble
+            | Binding::ToneLevel
             | Binding::ReverbDecay
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
@@ -381,12 +403,16 @@ impl Binding {
             | Binding::CabHighPassOn
             | Binding::CabLowPassOn
             | Binding::OutEqOn
+            | Binding::EqOn
+            | Binding::ToneOn
             | Binding::ReverbOn => Scale::Switch,
-            Binding::OutEqBand(_) | Binding::OutEqLevel => Scale::Linear {
-                min: amp_core::eq::GAIN_DB_RANGE.0,
-                max: amp_core::eq::GAIN_DB_RANGE.1,
-                unit: "dB",
-            },
+            Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
+                Scale::Linear {
+                    min: amp_core::eq::GAIN_DB_RANGE.0,
+                    max: amp_core::eq::GAIN_DB_RANGE.1,
+                    unit: "dB",
+                }
+            }
             Binding::GateThreshold => Scale::Linear {
                 min: gate::THRESHOLD_DB_RANGE.0,
                 max: gate::THRESHOLD_DB_RANGE.1,

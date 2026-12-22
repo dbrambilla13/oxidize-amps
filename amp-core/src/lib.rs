@@ -39,7 +39,7 @@ pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
 pub use chain::{Chain, Jumped};
 pub use controls::Controls;
 pub use delay::{Delay, DelayControls, DelayKind};
-pub use eq::{EqControls, GraphicEq};
+pub use eq::{EqControls, GraphicEq, ToneEq, ToneEqControls};
 pub use filters::{FilterControls, OutFilters};
 pub use follower::{CathodeFollower, FollowerValues};
 pub use gate::{GateControls, NoiseGate};

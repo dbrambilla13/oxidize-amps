@@ -85,6 +85,24 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("tone", Binding::ReverbTone),
             ("mix", Binding::ReverbMix),
         ],
+        BlockKind::Tone => &[
+            ("on", Binding::ToneOn),
+            ("bass", Binding::ToneBass),
+            ("mid", Binding::ToneMid),
+            ("treble", Binding::ToneTreble),
+            ("level", Binding::ToneLevel),
+        ],
+        BlockKind::Eq => &[
+            ("on", Binding::EqOn),
+            ("band0", Binding::EqBand(0)),
+            ("band1", Binding::EqBand(1)),
+            ("band2", Binding::EqBand(2)),
+            ("band3", Binding::EqBand(3)),
+            ("band4", Binding::EqBand(4)),
+            ("band5", Binding::EqBand(5)),
+            ("band6", Binding::EqBand(6)),
+            ("level", Binding::EqLevel),
+        ],
         BlockKind::Modulation => &[
             ("on", Binding::ModOn),
             ("kind", Binding::ModKind),
@@ -165,6 +183,8 @@ fn kind_name(kind: BlockKind) -> &'static str {
         BlockKind::Delay => "delay",
         BlockKind::Reverb => "reverb",
         BlockKind::Modulation => "modulation",
+        BlockKind::Eq => "eq",
+        BlockKind::Tone => "tone",
     }
 }
 
@@ -787,6 +807,8 @@ mod tests {
                 BlockKind::Delay,
                 BlockKind::Reverb,
                 BlockKind::Modulation,
+                BlockKind::Eq,
+                BlockKind::Tone,
             ]
             .into_iter()
             .find(|k| bindings(*k).iter().any(|(_, x)| *x == b))

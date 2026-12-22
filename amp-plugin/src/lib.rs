@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use amp_core::{
     Archetype, Controls, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
-    ReverbControls, ReverbKind, delay, eq, filters, gate, mix, modulation,
+    ReverbControls, ReverbKind, ToneEqControls, delay, eq, filters, gate, mix, modulation,
 };
 use amp_ui::{BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -592,6 +592,82 @@ impl OutEqParams {
     }
 }
 
+/// One three-band tone EQ pedal: Bass, Mid, Treble and Level, 5 flat. Off by default.
+#[derive(Params)]
+struct ToneParams {
+    #[id = "tone_on"]
+    on: BoolParam,
+    #[id = "tone_bass"]
+    bass: FloatParam,
+    #[id = "tone_mid"]
+    mid: FloatParam,
+    #[id = "tone_treble"]
+    treble: FloatParam,
+    #[id = "tone_level"]
+    level: FloatParam,
+}
+
+impl ToneParams {
+    /// `name` is the copy's: "3-Band EQ", "3-Band EQ 2".
+    fn new(name: &str) -> Self {
+        Self {
+            on: BoolParam::new(name, false),
+            bass: knob(&format!("{name} bass")),
+            mid: knob(&format!("{name} mid")),
+            treble: knob(&format!("{name} treble")),
+            level: knob(&format!("{name} level")),
+        }
+    }
+}
+
+/// One EQ block: seven bands and a level, flat and off by default.
+#[derive(Params)]
+struct EqParams {
+    #[id = "eq_on"]
+    on: BoolParam,
+    #[id = "eq_b0"]
+    b0: FloatParam,
+    #[id = "eq_b1"]
+    b1: FloatParam,
+    #[id = "eq_b2"]
+    b2: FloatParam,
+    #[id = "eq_b3"]
+    b3: FloatParam,
+    #[id = "eq_b4"]
+    b4: FloatParam,
+    #[id = "eq_b5"]
+    b5: FloatParam,
+    #[id = "eq_b6"]
+    b6: FloatParam,
+    #[id = "eq_level"]
+    level: FloatParam,
+}
+
+impl EqParams {
+    /// `name` is the copy's: "EQ", "EQ 2".
+    fn new(name: &str) -> Self {
+        let band = |hz: f32| eq_gain(format!("{name} {hz} Hz"));
+        let [h0, h1, h2, h3, h4, h5, h6] = eq::BAND_HZ;
+        Self {
+            on: BoolParam::new(name, false),
+            b0: band(h0),
+            b1: band(h1),
+            b2: band(h2),
+            b3: band(h3),
+            b4: band(h4),
+            b5: band(h5),
+            b6: band(h6),
+            level: eq_gain(format!("{name} level")),
+        }
+    }
+
+    fn band(&self, i: u8) -> &FloatParam {
+        [
+            &self.b0, &self.b1, &self.b2, &self.b3, &self.b4, &self.b5, &self.b6,
+        ][usize::from(i).min(eq::BANDS - 1)]
+    }
+}
+
 /// One modulation pedal. Off by default.
 #[derive(Params)]
 struct ModParams {
@@ -735,6 +811,14 @@ struct AmpParams {
     delay3: DelayParams,
     #[nested(id_prefix = "dly4", group = "Delay 4")]
     delay4: DelayParams,
+    #[nested(group = "3-Band EQ")]
+    tone: ToneParams,
+    #[nested(id_prefix = "tone2", group = "3-Band EQ 2")]
+    tone2: ToneParams,
+    #[nested(group = "EQ")]
+    eq: EqParams,
+    #[nested(id_prefix = "eq2", group = "EQ 2")]
+    eq2: EqParams,
     #[nested]
     modulation: ModParams,
     #[nested(id_prefix = "mod2", group = "Modulation 2")]
@@ -963,6 +1047,10 @@ impl Default for AmpParams {
             delay2: DelayParams::new("Delay 2"),
             delay3: DelayParams::new("Delay 3"),
             delay4: DelayParams::new("Delay 4"),
+            tone: ToneParams::new("3-Band EQ"),
+            tone2: ToneParams::new("3-Band EQ 2"),
+            eq: EqParams::new("EQ"),
+            eq2: EqParams::new("EQ 2"),
             modulation: ModParams::new("Modulation"),
             modulation2: ModParams::new("Modulation 2"),
             modulation3: ModParams::new("Modulation 3"),
@@ -1184,6 +1272,40 @@ impl AmpParams {
         }
     }
 
+    fn eq_params(&self, copy: usize) -> &EqParams {
+        match copy {
+            0 => &self.eq,
+            _ => &self.eq2,
+        }
+    }
+
+    fn tone_params(&self, copy: usize) -> &ToneParams {
+        match copy {
+            0 => &self.tone,
+            _ => &self.tone2,
+        }
+    }
+
+    /// Knobs at 5 are flat; each turn of the knob is 3 dB, so 0 and 10 are -15 and +15.
+    fn tone_controls(&self, copy: usize) -> ToneEqControls {
+        let t = self.tone_params(copy);
+        let db = |p: &FloatParam| (p.value() - 5.0) * 3.0;
+        ToneEqControls {
+            on: t.on.value() && self.has_block(BlockKind::Tone, copy),
+            gains_db: [db(&t.bass), db(&t.mid), db(&t.treble)],
+            level_db: db(&t.level),
+        }
+    }
+
+    fn eq_block_controls(&self, copy: usize) -> EqControls {
+        let e = self.eq_params(copy);
+        EqControls {
+            on: e.on.value() && self.has_block(BlockKind::Eq, copy),
+            gains_db: std::array::from_fn(|i| e.band(i as u8).value()),
+            level_db: e.level.value(),
+        }
+    }
+
     fn cab_filter_controls(&self, copy: usize) -> FilterControls {
         let f = self.cab_filters(copy);
         FilterControls {
@@ -1221,6 +1343,8 @@ impl AmpParams {
             delays: std::array::from_fn(|i| self.delay_controls(i)),
             reverbs: std::array::from_fn(|i| self.reverb_controls(i)),
             modulations: std::array::from_fn(|i| self.modulation_controls(i)),
+            eqs: std::array::from_fn(|i| self.eq_block_controls(i)),
+            tones: std::array::from_fn(|i| self.tone_controls(i)),
             eq: self.eq(),
             filters: self.filters(),
             paths: [
@@ -1555,6 +1679,15 @@ mod tests {
             "mod_switch",
             "mod_volume",
             "mod2_mod_on",
+            "eq_on",
+            "eq_b6",
+            "eq_level",
+            "eq2_eq_on",
+            "eq2_eq_level",
+            "tone_on",
+            "tone_bass",
+            "tone_level",
+            "tone2_tone_on",
             "mod4_mod_mix",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} missing");

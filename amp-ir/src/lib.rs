@@ -17,7 +17,9 @@ use amp_core::{Cabinet, FilterControls, MAX_IR_SECONDS, OutFilters, Smoothed, pr
 pub mod levels;
 pub use levels::{CalibrationState, LevelShared, LevelStage};
 pub mod rig;
-pub use rig::{AMPS, CABS, DELAYS, MODULATIONS, PEDALS, REVERBS, RIG_BLOCK, Rig, RigControls};
+pub use rig::{
+    AMPS, CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RIG_BLOCK, Rig, RigControls, TONES,
+};
 
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where `HOME` is usually unset.
 pub fn home_dir() -> PathBuf {

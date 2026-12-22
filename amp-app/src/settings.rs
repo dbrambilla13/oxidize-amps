@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use amp_core::{
     Archetype, Controls, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
-    ReverbControls, ReverbKind,
+    ReverbControls, ReverbKind, ToneEqControls,
 };
-use amp_ir::{CABS, DELAYS, MODULATIONS, PEDALS, REVERBS, RigControls};
+use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, TONES};
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
@@ -260,7 +260,11 @@ pub struct Amp {
     /// The other reverbs: copies 1, 2 and 3.
     pub more_reverbs: [ReverbSettings; REVERBS - 1],
     /// The Out block's equalizer, before its filters.
-    pub eq: OutEq,
+    pub eq: EqSettings,
+    /// Each EQ block.
+    pub eqs: [EqSettings; EQS],
+    /// Each three-band tone EQ pedal.
+    pub tones: [ToneSettings; TONES],
     /// The Out block's filters.
     pub filters: Filters,
     /// Each cabinet's own filters.
@@ -572,10 +576,33 @@ pub struct Filters {
     pub low_pass_hz: f32,
 }
 
-/// The Out block's equalizer.
+/// A three-band tone EQ pedal's knobs, 0 to 10, 5 flat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct OutEq {
+pub struct ToneSettings {
+    pub on: bool,
+    pub bass: f32,
+    pub mid: f32,
+    pub treble: f32,
+    pub level: f32,
+}
+
+impl Default for ToneSettings {
+    fn default() -> Self {
+        Self {
+            on: false,
+            bass: 5.0,
+            mid: 5.0,
+            treble: 5.0,
+            level: 5.0,
+        }
+    }
+}
+
+/// An equalizer's settings: the Out block's, or an EQ block's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EqSettings {
     pub on: bool,
     pub bands_db: [f32; amp_core::eq::BANDS],
     pub level_db: f32,
@@ -592,7 +619,7 @@ impl From<&Filters> for FilterControls {
     }
 }
 
-impl Default for OutEq {
+impl Default for EqSettings {
     fn default() -> Self {
         let e = EqControls::default();
         Self {
@@ -637,7 +664,9 @@ impl Default for Amp {
             more_modulations: Default::default(),
             reverb: ReverbSettings::default(),
             more_reverbs: Default::default(),
-            eq: OutEq::default(),
+            eq: EqSettings::default(),
+            eqs: Default::default(),
+            tones: Default::default(),
             filters: Filters::default(),
             cab_filters: Default::default(),
             paths: [PathMix::default(); MAX_ROWS],
@@ -835,6 +864,23 @@ impl Amp {
                 }
             }),
             cab_filters: std::array::from_fn(|i| FilterControls::from(&self.cab_filters[i])),
+            tones: std::array::from_fn(|i| {
+                let t = &self.tones[i];
+                let db = |knob: f32| (knob - 5.0) * 3.0;
+                ToneEqControls {
+                    on: t.on && has(BlockKind::Tone, i),
+                    gains_db: [db(t.bass), db(t.mid), db(t.treble)],
+                    level_db: db(t.level),
+                }
+            }),
+            eqs: std::array::from_fn(|i| {
+                let e = &self.eqs[i];
+                EqControls {
+                    on: e.on && has(BlockKind::Eq, i),
+                    gains_db: e.bands_db,
+                    level_db: e.level_db,
+                }
+            }),
             eq: EqControls {
                 on: self.eq.on && grid.has_output(),
                 gains_db: self.eq.bands_db,
