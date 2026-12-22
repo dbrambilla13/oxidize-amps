@@ -335,6 +335,10 @@ impl Host for PluginHost<'_> {
 
     fn rescan_irs(&mut self) {
         self.gui.rescan();
+        // A file that was missing may be there now.
+        for (copy, cab) in self.shared.iter().enumerate() {
+            cab.select(&self.gui.dir, &self.params.cab_ir(copy));
+        }
     }
 
     fn open_ir_folder(&self) {

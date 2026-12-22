@@ -211,16 +211,28 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
             }
             ControlKind::IrStatus => {
                 let rect = xf.r(control.rect);
+                let (text, ink) = if ir_missing(host) {
+                    let text = "IR missing: put this file in Folder, then Rescan";
+                    (text.to_string(), ACCENT)
+                } else {
+                    (host.ir_status(), GREY)
+                };
                 p.with_clip_rect(rect.intersect(p.clip_rect())).text(
                     rect.left_center(),
                     Align2::LEFT_CENTER,
-                    host.ir_status(),
+                    text,
                     xf.font(9.5),
-                    GREY,
+                    ink,
                 );
             }
         }
     }
+}
+
+/// Whether the selected cabinet's IR is a file this computer does not have.
+fn ir_missing(host: &dyn Host) -> bool {
+    let ir = host.ir();
+    !ir.is_empty() && !host.irs().contains(&ir)
 }
 
 /// Whether `control` does nothing as the block is set: Detune's voices do not move, so it has no Rate.
