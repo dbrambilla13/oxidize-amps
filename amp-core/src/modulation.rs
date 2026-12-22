@@ -334,7 +334,8 @@ impl Modulation {
                         }
                     }
                     self.line.push(x);
-                    voices
+                    // Half each: at Mix 10 the three voices add up to about +4 dB, not +6.
+                    0.5 * voices
                 }
             };
             *sample = x + wet * echo;
