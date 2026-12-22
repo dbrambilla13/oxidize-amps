@@ -860,7 +860,12 @@ mod tests {
         // Near 1.4 V out the captures have 3 % of second harmonic and hardly any third.
         let out = run_kind(OverdriveKind::Tape, 0.5, 0.5, 1_000.0, 0.24);
         let h = |n| harmonic(&out, 1_000.0, n) / harmonic(&out, 1_000.0, 1.0);
-        assert!((0.02..0.05).contains(&h(2.0)) && h(2.0) > h(3.0), "{} {}", h(2.0), h(3.0));
+        assert!(
+            (0.02..0.05).contains(&h(2.0)) && h(2.0) > h(3.0),
+            "{} {}",
+            h(2.0),
+            h(3.0)
+        );
     }
 
     #[test]
