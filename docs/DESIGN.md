@@ -1092,6 +1092,8 @@ talks to Supabase on a thread of its own, `mod` ties both to the files and the s
 - Table (`supabase/migrations`): one row per preset with an id of its own, which it keeps when it
   changes slot, so that an online page and sharing can come later. The database checks the revision
   a save starts from, keeps what it replaced for 30 days, and lets each player reach only their rows.
+- SAVE compares the slot with what this window last read (`PresetBar::stale`): changed since by a sync
+  or by another window, app or plugin, it asks for a slot instead of writing over it.
 - `sync.json`, next to the banks, holds what the cloud had at the last sync. Changed on one side: that side
   wins. On both: this computer's keeps the slot, the other goes to a free one as "Name (other)". An
   edit wins over a delete. No free slot: nothing is overwritten, and the dialog says so.
