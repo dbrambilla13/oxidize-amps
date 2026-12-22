@@ -11,6 +11,7 @@
 
 mod audio;
 mod settings;
+mod sync;
 
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
@@ -91,6 +92,8 @@ struct App {
     selected: Selected,
     /// The preset strip; taken out while it draws, because it drives the app as a [`Host`].
     presets: Option<amp_ui_egui::PresetBar>,
+    /// `None` in tests, which must not reach the player's files or the network.
+    sync: Option<sync::Sync>,
 }
 
 /// Which copy of each block bindings refer to ([`Host::select`]). Between frames the chain
@@ -128,6 +131,10 @@ impl App {
             cpu: 0.0,
             selected: Selected::default(),
             presets: Some(amp_ui_egui::PresetBar::new(amp_ir::preset_dir())),
+            sync: Some(sync::Sync::new(
+                amp_ir::preset_dir(),
+                settings::path().with_file_name("session.json"),
+            )),
         };
         for copy in 0..CABS {
             if app.settings.amp.cab(copy).1.is_empty()
@@ -737,6 +744,9 @@ impl eframe::App for App {
         }
         self.collect_calibration();
         self.update_meters();
+        if let (Some(sync), Some(bar)) = (&mut self.sync, &mut self.presets) {
+            bar.files_changed(&sync.tick());
+        }
 
         let in_state = self.shared.levels.state();
         let out_state = self.shared.levels.output_state();
@@ -865,7 +875,15 @@ impl eframe::App for App {
             .show(ui, |ui| amp_ui_egui::chain(ui, self));
 
         let mut dialog = std::mem::take(&mut self.dialog);
-        dialog.show(&ctx, |ui| self.audio_settings(ui));
+        dialog.show(&ctx, |ui| {
+            self.audio_settings(ui);
+            if let Some(sync) = &mut self.sync {
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                sync.show(ui);
+            }
+        });
         self.dialog = dialog;
 
         self.apply();
@@ -902,6 +920,7 @@ mod tests {
             cpu: 0.0,
             selected: Selected::default(),
             presets: None,
+            sync: None,
         }
     }
 

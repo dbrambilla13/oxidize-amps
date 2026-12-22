@@ -275,6 +275,23 @@ impl PresetBar {
         }
     }
 
+    /// Slots changed on disk by something else than this window (a sync). The sound stays; if its
+    /// own slot changed it is a sound without a slot, so that SAVE does not undo the change.
+    pub fn files_changed(&mut self, slots: &[(u8, u8)]) {
+        if slots.is_empty() {
+            return;
+        }
+        self.slots = Bank::load(&self.dir, self.view);
+        if let Some((b, s)) = self
+            .loaded
+            .filter(|(b, s)| slots.contains(&(*b as u8, *s as u8)))
+        {
+            self.loaded = None;
+            self.saved = None;
+            self.say(format!("{} changed on another computer", label(b, s)));
+        }
+    }
+
     /// Store the working copy in a slot, which then is the one in use.
     fn save_to(&mut self, bank: usize, slot: usize, host: &mut dyn Host) {
         let mut p = self
