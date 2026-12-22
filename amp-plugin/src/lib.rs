@@ -512,6 +512,11 @@ struct ModParams {
     tone: FloatParam,
     #[id = "mod_mix"]
     mix: FloatParam,
+    /// Filter Matrix, Script, Vibrato or Fast, by type.
+    #[id = "mod_switch"]
+    switch: BoolParam,
+    #[id = "mod_volume"]
+    volume: FloatParam,
 }
 
 impl ModParams {
@@ -535,6 +540,8 @@ impl ModParams {
             depth: knob_at(&format!("{name} depth"), d.depth),
             tone: knob_at(&format!("{name} color"), d.tone),
             mix: knob_at(&format!("{name} mix"), d.mix),
+            switch: BoolParam::new(format!("{name} switch"), d.switch),
+            volume: knob_at(&format!("{name} volume"), d.volume),
         }
     }
 }
@@ -1017,6 +1024,8 @@ impl AmpParams {
             depth: m.depth.value() / 10.0,
             tone: m.tone.value() / 10.0,
             mix: m.mix.value() / 10.0,
+            switch: m.switch.value(),
+            volume: m.volume.value() / 10.0,
         }
     }
 
@@ -1396,6 +1405,8 @@ mod tests {
             "mod_depth",
             "mod_tone",
             "mod_mix",
+            "mod_switch",
+            "mod_volume",
             "mod2_mod_on",
             "mod4_mod_mix",
         ] {

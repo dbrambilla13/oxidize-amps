@@ -376,6 +376,8 @@ pub struct ModSettings {
     pub depth: f32,
     pub tone: f32,
     pub mix: f32,
+    pub switch: bool,
+    pub volume: f32,
 }
 
 impl Default for ModSettings {
@@ -388,6 +390,8 @@ impl Default for ModSettings {
             depth: d.depth * 10.0,
             tone: d.tone * 10.0,
             mix: d.mix * 10.0,
+            switch: d.switch,
+            volume: d.volume * 10.0,
         }
     }
 }
@@ -782,6 +786,8 @@ impl Amp {
                     depth: m.depth / 10.0,
                     tone: m.tone / 10.0,
                     mix: m.mix / 10.0,
+                    switch: m.switch,
+                    volume: m.volume / 10.0,
                 }
             }),
             reverbs: std::array::from_fn(|i| {
