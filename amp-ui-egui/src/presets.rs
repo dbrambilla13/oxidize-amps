@@ -666,47 +666,42 @@ impl PresetBar {
             }
             return;
         }
-        ui.allocate_ui(size, |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            ui.horizontal(|ui| {
-                let (text, color) = match &preset {
-                    Some(p) => (
-                        format!("{tag}\n{}", p.name),
-                        if here { ACCENT } else { WHITE },
-                    ),
-                    None => (tag.clone(), DIM),
-                };
-                let main = egui::Button::new(RichText::new(text).color(color))
-                    .min_size(vec2(92.0, size.y));
-                let r = ui.add(main);
-                if preset.is_none() {
-                    r.clone().on_hover_text("+ Save the sound here");
+        let (text, color) = match &preset {
+            Some(p) => (
+                format!("{tag}\n{}", p.name),
+                if here { ACCENT } else { WHITE },
+            ),
+            None => (tag.clone(), DIM),
+        };
+        let main = egui::Button::new(RichText::new(text).color(color)).min_size(size);
+        let r = ui.add(main).on_hover_text(if preset.is_some() {
+            "Right-click for more"
+        } else {
+            "Save the sound here (right-click for more)"
+        });
+        if r.clicked() {
+            *pick = Some((
+                slot,
+                if preset.is_some() && !self.choose {
+                    Slot::Open
+                } else {
+                    Slot::Save
+                },
+            ));
+        }
+        r.context_menu(|ui| {
+            let filled = preset.is_some();
+            let mut item = |ui: &mut Ui, text: &str, on: bool, what: Slot| {
+                if ui.add_enabled(on, egui::Button::new(text)).clicked() {
+                    *pick = Some((slot, what));
+                    ui.close();
                 }
-                if r.clicked() {
-                    *pick = Some((
-                        slot,
-                        if preset.is_some() && !self.choose {
-                            Slot::Open
-                        } else {
-                            Slot::Save
-                        },
-                    ));
-                }
-                ui.menu_button("\u{2026}", |ui| {
-                    let filled = preset.is_some();
-                    let mut item = |ui: &mut Ui, text: &str, on: bool, what: Slot| {
-                        if ui.add_enabled(on, egui::Button::new(text)).clicked() {
-                            *pick = Some((slot, what));
-                            ui.close();
-                        }
-                    };
-                    item(ui, "Save current sound here", true, Slot::Save);
-                    item(ui, "Rename", filled, Slot::Rename);
-                    item(ui, "Copy", filled, Slot::Copy);
-                    item(ui, "Paste", self.clip.is_some(), Slot::Paste);
-                    item(ui, "Clear", filled, Slot::Clear);
-                });
-            });
+            };
+            item(ui, "Save current sound here", true, Slot::Save);
+            item(ui, "Rename", filled, Slot::Rename);
+            item(ui, "Copy", filled, Slot::Copy);
+            item(ui, "Paste", self.clip.is_some(), Slot::Paste);
+            item(ui, "Clear", filled, Slot::Clear);
         });
     }
 
