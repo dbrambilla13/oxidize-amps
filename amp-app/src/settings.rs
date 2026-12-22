@@ -136,6 +136,7 @@ pub struct Pedal {
     pub kind: PedalType,
     pub drive: f32,
     pub tone: f32,
+    pub bass: f32,
     pub level: f32,
 }
 
@@ -146,6 +147,7 @@ impl Default for Pedal {
             kind: PedalType::default(),
             drive: 5.0,
             tone: 5.0,
+            bass: 5.0,
             level: 5.0,
         }
     }
@@ -754,6 +756,7 @@ impl Amp {
                     kind: p.kind.into(),
                     drive: p.drive / 10.0,
                     tone: p.tone / 10.0,
+                    bass: p.bass / 10.0,
                     level: p.level / 10.0,
                 }
             }),

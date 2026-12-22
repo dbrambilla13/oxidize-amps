@@ -342,10 +342,10 @@ fn toggle(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
     let rect = xf.r(control.rect);
     let response = interact(ui, d, rect, id, Sense::click());
     if response.as_ref().is_some_and(Response::clicked) {
-        let on = host.value(binding) > 0.5;
+        let on = host.value(binding) >= 0.5;
         gesture(host, binding, if on { 0.0 } else { 1.0 });
     }
-    let on = host.value(binding) > 0.5;
+    let on = host.value(binding) >= 0.5;
     let p = &d.p;
     let body = rect.shrink2(vec2(xf.s(6.0), xf.s(2.0)));
     let edge = if response.as_ref().is_some_and(Response::hovered) {
@@ -548,6 +548,9 @@ fn menu(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
         },
         |ui| {
             for (i, name) in names.iter().enumerate() {
+                if !control.offers.is_empty() && !control.offers.contains(&i) {
+                    continue;
+                }
                 if ui.selectable_label(i == current, *name).clicked() {
                     chosen = Some(i);
                 }

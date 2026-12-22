@@ -12,10 +12,14 @@ Test version: modulation pedal and four boosters.
   **Detune** (your note plus one voice a few cents above and one below), **Tremolo**, **Vibe**
   and **Rotary** (a rotating speaker, in mono). Up to four per chain. Mix at 5 blends dry and
   effect equally; turn it to 10 for the full Tremolo and Rotary.
-- **Four boosters** in the overdrive pedal's Type menu: **Clean Lift**, a clean boost of up to
+- **Four boosters**, under **Boost** in the block menus: **Clean Lift**, a clean boost of up to
   22 dB; **Range Booster**, a germanium treble booster; **Tape Pre**, a warm
   tape-echo style preamp from +3 to +20 dB; **Mid Booster**, a mid boost whose
-  centre you sweep from 440 Hz to 4.8 kHz. The block menus list them under **Boost**.
+  centre you sweep from 440 Hz to 4.8 kHz.
+- **Each pedal has its original's controls**. **Gold Horse** and **Red Pre** (Blue Pre until
+  now) are pedals of their own, under **Overdrive** in the block menus; Red Pre gains a **Bass** knob. Scream 808
+  and Super Drive, which have the same knobs, still share the Overdrive pedal. Swapping a pedal
+  for another starts it from its defaults, and a scene no longer turns one pedal into another.
 - Saved presets and projects keep their pedal. A host lane that automates the pedal's Type
   moves its steps this once: the list is now sized for future pedals (16 slots), so it will
   not move again. Re-check any such automation.

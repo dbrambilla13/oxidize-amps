@@ -17,7 +17,7 @@ use amp_core::Archetype;
 use serde::{Deserialize, Serialize};
 
 use crate::grid::MAX_ROWS;
-use crate::{Binding, BlockId, BlockKind, Grid, Host, PEDAL_KINDS};
+use crate::{Binding, BlockId, BlockKind, Grid, Host, PEDAL_KINDS, faces};
 
 /// Presets in a bank.
 pub const SLOTS: usize = 8;
@@ -46,6 +46,7 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("type", Binding::PedalType),
             ("drive", Binding::PedalDrive),
             ("tone", Binding::PedalTone),
+            ("bass", Binding::PedalBass),
             ("level", Binding::PedalLevel),
         ],
         BlockKind::Amp => &[
@@ -104,6 +105,18 @@ fn from_file(b: Binding, value: f32) -> f32 {
         Binding::PedalType => value / pedal_type_scale(),
         _ => value,
     }
+}
+
+/// The key and binding that say which pedal a block is, if its types are separate pedals.
+fn type_binding(kind: BlockKind) -> Option<(&'static str, Binding)> {
+    match kind {
+        BlockKind::Overdrive => Some(("type", Binding::PedalType)),
+        _ => None,
+    }
+}
+
+fn pedal_at(kind: BlockKind, b: Binding, travel: f32) -> &'static str {
+    faces::pedal_name(kind, b.scale().plain(travel) as usize)
 }
 
 /// The bindings that belong to no block.
@@ -201,13 +214,15 @@ fn near(a: &BTreeMap<String, f32>, b: &BTreeMap<String, f32>) -> bool {
             .all(|(k, v)| b.get(k).is_some_and(|w| (v - w).abs() < NEAR))
 }
 
-/// Add the blocks of `live` that `into` lacks; with `with_ir`, also bring the cabinets' IRs.
+/// Add the blocks of `live` that `into` lacks, or has as another pedal; with `with_ir`, also bring the cabinets' IRs.
 fn adopt(into: &mut Vec<BlockState>, live: &[BlockState], with_ir: bool) {
     for l in live {
         match into
             .iter_mut()
             .find(|b| b.block == l.block && b.copy == l.copy)
         {
+            // Another pedal in its place belongs to the chain too.
+            Some(b) if b.pedal() != l.pedal() => b.values = l.values.clone(),
             Some(b) if with_ir => b.ir = l.ir.clone(),
             Some(_) => {}
             None => {
@@ -221,6 +236,31 @@ fn adopt(into: &mut Vec<BlockState>, live: &[BlockState], with_ir: bool) {
     }
 }
 
+impl BlockState {
+    fn kind(&self) -> Option<BlockKind> {
+        BlockKind::ALL
+            .into_iter()
+            .find(|k| kind_name(*k) == self.block)
+    }
+
+    /// The pedal it is, as the player sees it; `None` for a block whose types are one pedal.
+    fn pedal(&self) -> Option<&'static str> {
+        let (key, b) = type_binding(self.kind()?)?;
+        let travel = self.values.get(key).map_or(0.0, |v| from_file(b, *v));
+        Some(pedal_at(self.kind()?, b, travel))
+    }
+
+    /// The values, with the default of each control newer than the file.
+    fn all_values(&self) -> BTreeMap<String, f32> {
+        let mut all = self.values.clone();
+        for (key, b) in self.kind().map(bindings).unwrap_or_default() {
+            all.entry(key.to_string())
+                .or_insert_with(|| to_file(*b, b.default_travel()));
+        }
+        all
+    }
+}
+
 impl Snapshot {
     /// The same sound, give or take what a host rounds.
     pub fn same(&self, other: &Self) -> bool {
@@ -228,7 +268,7 @@ impl Snapshot {
             && self.blocks.iter().all(|a| {
                 other.blocks.iter().any(|b| {
                     (&a.block, a.copy, &a.style, &a.ir) == (&b.block, b.copy, &b.style, &b.ir)
-                        && near(&a.values, &b.values)
+                        && near(&a.all_values(), &b.all_values())
                 })
             })
             && near(&self.globals, &other.globals)
@@ -265,14 +305,16 @@ impl Snapshot {
         Self { blocks, globals }
     }
 
-    /// What the file does not hold, or a version of the app does not know, stays as it is;
-    /// values are clamped to `0.0..=1.0`.
+    /// A block's control the file does not hold goes to its default; anything else it does not
+    /// hold, or this version does not know, stays as it is. Values are clamped to `0.0..=1.0`.
     pub fn apply(&self, host: &mut dyn Host) {
+        self.write(host, false);
+    }
+
+    /// With `keep_pedals`, a block that is now another pedal only takes its on and off.
+    fn write(&self, host: &mut dyn Host, keep_pedals: bool) {
         for state in &self.blocks {
-            let Some(kind) = BlockKind::ALL
-                .into_iter()
-                .find(|k| kind_name(*k) == state.block)
-            else {
+            let Some(kind) = state.kind() else {
                 continue;
             };
             if state.copy >= kind.copies() {
@@ -289,8 +331,13 @@ impl Snapshot {
             if let Some(ir) = state.ir.as_ref().filter(|n| is_file_name(n)) {
                 host.select_ir(ir);
             }
-            for (key, value) in &state.values {
-                if let Some((_, b)) = bindings(kind).iter().find(|(k, _)| k == key) {
+            let mut values = state.all_values();
+            let now = type_binding(kind).map(|(_, b)| pedal_at(kind, b, host.value(b)));
+            if keep_pedals && now != state.pedal() {
+                values.retain(|k, _| k == "on");
+            }
+            for (key, b) in bindings(kind) {
+                if let Some(value) = values.get(*key) {
                     set(host, *b, from_file(*b, *value));
                 }
             }
@@ -339,16 +386,16 @@ impl Preset {
         n == 0 || self.scenes.contains_key(&(n as u8))
     }
 
-    /// Recall scene `n`: its values on the chain as it is now (no chain, no IR).
+    /// Recall scene `n`: its values on the chain as it is now (no chain, no IR, no other pedal).
     pub fn apply_scene(&self, n: usize, host: &mut dyn Host) {
         if n == 0 {
             let mut base = self.base();
             for b in &mut base.blocks {
                 b.ir = None;
             }
-            base.apply(host);
+            base.write(host, true);
         } else if let Some(scene) = self.scenes.get(&(n as u8)) {
-            scene.apply(host);
+            scene.write(host, true);
         }
     }
 
@@ -481,6 +528,35 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
+    fn an_old_file_takes_the_default_of_a_newer_control() {
+        let mut host = Mock::default();
+        host.set(Binding::PedalBass, 0.9);
+        let state = BlockState {
+            block: "overdrive".into(),
+            copy: 0,
+            style: None,
+            ir: None,
+            values: [("drive".to_string(), 0.7)].into(),
+        };
+        let old = Snapshot {
+            blocks: vec![state],
+            globals: BTreeMap::new(),
+        };
+        old.apply(&mut host);
+        assert_eq!(host.value(Binding::PedalDrive), 0.7);
+        assert_eq!(host.value(Binding::PedalBass), 0.5);
+        // Loaded, it does not read as edited.
+        let now = Snapshot {
+            blocks: vec![BlockState {
+                values: old.blocks[0].all_values(),
+                ..old.blocks[0].clone()
+            }],
+            globals: BTreeMap::new(),
+        };
+        assert!(now.same(&old) && old.same(&now));
+    }
+
+    #[test]
     fn a_preset_keeps_its_pedal_as_the_list_grows() {
         let scale = Binding::PedalType.scale();
         for i in 0..PEDAL_KINDS.len() {
@@ -499,6 +575,41 @@ mod tests {
             saved.apply(&mut host);
             assert_eq!(scale.plain(host.value(Binding::PedalType)), i as f32);
         }
+    }
+
+    #[test]
+    fn a_scene_does_not_turn_a_pedal_into_another() {
+        let scale = Binding::PedalType.scale();
+        let mut host = Mock::default();
+        let block = BlockId::new(BlockKind::Overdrive, 0);
+        host.select(block);
+        let put = |host: &mut Mock, kind: f32, drive: f32| {
+            host.set(Binding::PedalType, scale.travel(kind));
+            host.set(Binding::PedalDrive, drive);
+        };
+        // Scene 2 on Super Drive, scene 1 on Scream 808: one pedal, so the type is a setting.
+        put(&mut host, 1.0, 0.8);
+        host.set(Binding::PedalOn, 1.0);
+        let mut preset = Preset::capture(&mut host, "x");
+        preset.scenes.insert(1, preset.base());
+        put(&mut host, 0.0, 0.2);
+        preset.apply_scene(1, &mut host);
+        assert_eq!(scale.plain(host.value(Binding::PedalType)), 1.0);
+        // Swapped for Gold Horse: the scene only turns it on.
+        put(&mut host, 2.0, 0.2);
+        host.set(Binding::PedalOn, 0.0);
+        preset.apply_scene(1, &mut host);
+        assert_eq!(scale.plain(host.value(Binding::PedalType)), 2.0);
+        assert_eq!(host.value(Binding::PedalDrive), 0.2);
+        assert_eq!(host.value(Binding::PedalOn), 1.0);
+        // Tracked, the swap reaches the other scenes.
+        let live = Snapshot::capture(&mut host, false);
+        preset.track(0, &live, host.grid().encode());
+        assert_eq!(preset.scenes[&1].blocks[0].pedal(), Some("Gold Horse"));
+        // The whole preset does bring its pedal back.
+        put(&mut host, 0.0, 0.5);
+        preset.apply(&mut host);
+        assert_eq!(scale.plain(host.value(Binding::PedalType)), 2.0);
     }
 
     /// A host over a map, with one value per binding, copy and kind.
