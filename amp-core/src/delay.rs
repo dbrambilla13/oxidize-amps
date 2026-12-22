@@ -386,6 +386,21 @@ impl Line {
     /// Reads `delay` samples back, then writes `x`.
     #[inline]
     pub(crate) fn process(&mut self, x: f32, delay: f32) -> f32 {
+        let read = self.tap(delay);
+        self.push(x);
+        read
+    }
+
+    /// Writes `x`: the next [`Line::tap`] sees it one sample back.
+    #[inline]
+    pub(crate) fn push(&mut self, x: f32) {
+        self.buf[self.write] = x;
+        self.write = (self.write + 1) & (self.buf.len() - 1);
+    }
+
+    /// Reads `delay` samples back from the last pushed sample (between samples, Hermite).
+    #[inline]
+    pub(crate) fn tap(&self, delay: f32) -> f32 {
         let len = self.buf.len();
         let mask = len - 1;
         let delay = delay.clamp(2.0, (len - 4) as f32);
@@ -396,10 +411,7 @@ impl Line {
         let c1 = 0.5 * (y2 - y0);
         let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
         let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
-        let read = ((c3 * t + c2) * t + c1) * t + y1;
-        self.buf[self.write] = x;
-        self.write = (self.write + 1) & mask;
-        read
+        ((c3 * t + c2) * t + c1) * t + y1
     }
 }
 

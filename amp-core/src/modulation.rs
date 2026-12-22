@@ -14,6 +14,11 @@
 //!   all-pass stages whose break frequency sweeps exponentially around 600 Hz (up to ±2.5
 //!   octaves) under the LFO; the chain's output added to the dry signal makes two notches that
 //!   travel. Color feeds the last stage back to the input (up to 80%) for the vocal peaks.
+//! - **Detune** (reference: the Eventide harmonizers' micro-pitch patches, ADT doubling): the
+//!   main voice plus two shifted ones, one up and one down by N cents (Depth, 0 to 50), each a
+//!   pair of taps sliding along a 40 ms line under complementary windows, the way a delay-line
+//!   pitch shifter works. Color delays the two voices (0 to 30 ms): none for the string-machine
+//!   shimmer, a few tens of ms for the doubled sound. Rate does nothing here.
 //!
 //! **Off** fades the wet signal out in 20 ms; with the block never turned on the output equals
 //! the input, sample for sample.
@@ -41,6 +46,11 @@ const PHASER_HZ: f32 = 600.0;
 const PHASER_OCTAVES: f32 = 2.5;
 const PHASER_FEEDBACK: f32 = 0.8;
 const PHASER_STAGES: usize = 4;
+/// Detune: the largest shift at Depth 10 in cents, the voices' delay at Color 10 and the window
+/// the shifted taps slide along, in ms.
+const DETUNE_CENTS: f32 = 50.0;
+const DETUNE_DELAY_MS: f32 = 30.0;
+const DETUNE_WINDOW_MS: f32 = 40.0;
 const SMOOTH_MS: f32 = 20.0;
 /// Fade when the type changes, in ms.
 const FADE_MS: f32 = 10.0;
@@ -52,13 +62,15 @@ pub enum ModulationKind {
     Chorus,
     Flanger,
     Phaser,
+    Detune,
 }
 
 impl ModulationKind {
-    pub const ALL: [ModulationKind; 3] = [
+    pub const ALL: [ModulationKind; 4] = [
         ModulationKind::Chorus,
         ModulationKind::Flanger,
         ModulationKind::Phaser,
+        ModulationKind::Detune,
     ];
 
     /// Name shown to the musician.
@@ -67,6 +79,7 @@ impl ModulationKind {
             ModulationKind::Chorus => "Chorus",
             ModulationKind::Flanger => "Flanger",
             ModulationKind::Phaser => "Phaser",
+            ModulationKind::Detune => "Detune",
         }
     }
 }
@@ -132,6 +145,8 @@ pub struct Modulation {
     loop_hp: OnePole,
     /// The phaser's all-pass states.
     stages: [f32; PHASER_STAGES],
+    /// The detune voices' window positions, `0.0..1.0`: up, down.
+    grains: [f32; 2],
     /// Off and already cleared: nothing to do until it is turned on.
     idle: bool,
     rate: Smoothed,
@@ -160,6 +175,7 @@ impl Modulation {
             repeat: 0.0,
             loop_hp: OnePole::default(),
             stages: [0.0; PHASER_STAGES],
+            grains: [0.0; 2],
             idle: false,
             rate: s(c.rate_hz),
             depth: s(c.depth),
@@ -179,7 +195,7 @@ impl Modulation {
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
         self.line
-            .resize((CHORUS_MS.0 + CHORUS_MS.1) * 1e-3 * sample_rate);
+            .resize((DETUNE_DELAY_MS + DETUNE_WINDOW_MS) * 1e-3 * sample_rate + 8.0);
         for s in [
             &mut self.rate,
             &mut self.depth,
@@ -239,6 +255,7 @@ impl Modulation {
         self.loop_hp.reset();
         self.repeat = 0.0;
         self.stages = [0.0; PHASER_STAGES];
+        self.grains = [0.0; 2];
     }
 
     /// Process a block in place. Real-time safe.
@@ -301,6 +318,23 @@ impl Modulation {
                     y = y.tanh();
                     self.repeat = if y.abs() < 1e-20 { 0.0 } else { y };
                     y
+                }
+                ModulationKind::Detune => {
+                    let base = DETUNE_DELAY_MS * tone * to_samples;
+                    let window = DETUNE_WINDOW_MS * to_samples;
+                    let mut voices = 0.0;
+                    for (grain, sign) in self.grains.iter_mut().zip([1.0_f32, -1.0]) {
+                        // A shift of `cents` is a delay that changes by (1 - ratio) per sample.
+                        let ratio = (sign * DETUNE_CENTS * depth / 1200.0).exp2();
+                        *grain = (*grain + (1.0 - ratio) / window).rem_euclid(1.0);
+                        for p in [*grain, (*grain + 0.5).fract()] {
+                            // Hann window: the two taps' weights always add up to one.
+                            let w = (std::f32::consts::PI * p).sin().powi(2);
+                            voices += w * self.line.tap(base + p * window);
+                        }
+                    }
+                    self.line.push(x);
+                    voices
                 }
             };
             *sample = x + wet * echo;
@@ -382,6 +416,41 @@ mod tests {
         m.process(&mut y);
         assert!(y.iter().all(|v| v.is_finite() && v.abs() < 3.0));
         assert!(y.iter().zip(&x).any(|(a, b)| (a - b).abs() > 0.05));
+    }
+
+    #[test]
+    fn detune_voices_sit_at_the_set_cents() {
+        // 1 kHz in, 50 cents up and down: spectral peaks at 1029.3 Hz and 971.6 Hz.
+        let mut m = Modulation::new(SR);
+        m.set_controls(ModulationControls {
+            on: true,
+            kind: ModulationKind::Detune,
+            depth: 1.0,
+            tone: 0.0,
+            mix: 1.0,
+            ..Default::default()
+        });
+        m.reset();
+        let n = 48_000;
+        let x: Vec<f32> = (0..n)
+            .map(|i| 0.3 * (TAU * 1000.0 * i as f32 / SR).sin())
+            .collect();
+        let mut y = x.clone();
+        m.process(&mut y);
+        let power = |hz: f32| {
+            let (mut re, mut im) = (0.0_f64, 0.0_f64);
+            for (i, v) in y[n / 2..].iter().enumerate() {
+                let a = TAU as f64 * hz as f64 * i as f64 / SR as f64;
+                re += *v as f64 * a.cos();
+                im += *v as f64 * a.sin();
+            }
+            re * re + im * im
+        };
+        let up = 1000.0 * (50.0_f32 / 1200.0).exp2();
+        let down = 1000.0 * (-50.0_f32 / 1200.0).exp2();
+        let off = power(1015.0);
+        assert!(power(up) > 20.0 * off, "no voice at {up} Hz");
+        assert!(power(down) > 20.0 * off, "no voice at {down} Hz");
     }
 
     #[test]
