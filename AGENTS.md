@@ -18,6 +18,12 @@ Interface (`amp-ui`, `amp-ui-egui`) → Interface; packaging and CI → Releases
 - `amp-core` holds all the sound. It must not depend on plugin or audio-device crates.
 - Nothing reached from `Amp::process` allocates, locks or blocks. Size buffers in `new` /
   `set_sample_rate`; smooth every control.
+  No `unwrap`/`expect`/`panic!` or unchecked indexing that can fail there (amp-core denies the first
+  three via clippy). No `Vec` growth, `format!`, logging, I/O or `Arc` clone/drop; denormals are
+  flushed by the plugin (`DESIGN.md`, "Real time"). `unsafe` needs a `// SAFETY:` comment.
+- Cloud sessions may have the general `rust-skills` skill (installed by the environment, not in the
+  repo). Where it disagrees with this file or `docs/DESIGN.md`, this repo wins (e.g. its advice to
+  prefer `Vec`/`String` ergonomics or `Arc` sharing does not apply on the audio path).
 - User-facing amp names evoke the original's nickname or model number without the brand (Plexi 59,
   Top Boost 30…; table in `docs/DESIGN.md`). Vox, Fender, Marshall and the other makers are
   trademarks: reference circuits only, in comments and docs.

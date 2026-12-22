@@ -9,3 +9,13 @@ license.workspace = true
 
 [dependencies]
 realfft = "3"
+
+# The audio thread must not panic: a panic there drops the host's audio. Tests may unwrap
+# (clippy.toml).
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
