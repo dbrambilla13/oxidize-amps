@@ -29,6 +29,7 @@ pub mod reverb;
 mod smooth;
 mod tonestack;
 mod triode;
+pub mod tuner;
 mod volume;
 
 pub use amp::Amp;

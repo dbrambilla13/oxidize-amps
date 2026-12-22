@@ -133,6 +133,7 @@ name = "amp-ui-egui"
 version = "0.4.0-beta.3"
 dependencies = [
  "amp-core",
+ "amp-ir",
  "amp-ui",
  "eframe",
  "egui",
