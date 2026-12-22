@@ -211,6 +211,7 @@ fn title(item: Item, host: &dyn Host) -> String {
                 BlockKind::Cab => "CAB".into(),
                 BlockKind::Delay => "DELAY".into(),
                 BlockKind::Reverb => "REVERB".into(),
+                BlockKind::Eq => "EQ".into(),
             };
             // Copies after the first carry their number, but not a pedal with a name of its own.
             let own_name = pedal_name(id.kind, host) != id.kind.display_name();
@@ -286,6 +287,13 @@ fn detail(item: Item, host: &dyn Host) -> String {
             }
             BlockKind::Reverb => fmt(B::ReverbType),
             BlockKind::Modulation => id.kind.display_name().into(),
+            BlockKind::Eq => {
+                if on(B::EqOn) {
+                    "7 bands".into()
+                } else {
+                    "Off".into()
+                }
+            }
         },
     }
 }
@@ -1002,6 +1010,7 @@ fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
         BlockKind::Delay => steps(Binding::DelayKind),
         BlockKind::Reverb => steps(Binding::ReverbType),
         BlockKind::Modulation => steps(Binding::ModKind),
+        BlockKind::Eq => vec!["7 bands".into()],
     }
 }
 
@@ -1020,6 +1029,7 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
         BlockKind::Delay => step(Binding::DelayKind),
         BlockKind::Reverb => step(Binding::ReverbType),
         BlockKind::Modulation => step(Binding::ModKind),
+        BlockKind::Eq => Some(0),
     }
 }
 
@@ -1046,6 +1056,7 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
         BlockKind::Delay => step(host, Binding::DelayKind),
         BlockKind::Reverb => step(host, Binding::ReverbType),
         BlockKind::Modulation => step(host, Binding::ModKind),
+        BlockKind::Eq => {}
     }
 }
 
@@ -1407,6 +1418,28 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                         2.0 * u,
                         ink.gamma_multiply(fade),
                     );
+                }
+            }
+            BlockKind::Eq => {
+                // A row of faders at different heights.
+                let body = Rect::from_center_size(c, vec2(40.0, 40.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((3.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                for (i, at) in [0.3, 0.6, 0.2, 0.5, 0.75].into_iter().enumerate() {
+                    let x = body.left() + (7.0 + i as f32 * 6.5) * u;
+                    p.line_segment(
+                        [
+                            pos2(x, body.top() + 5.0 * u),
+                            pos2(x, body.bottom() - 5.0 * u),
+                        ],
+                        thin,
+                    );
+                    let y = body.top() + (5.0 + at * 30.0) * u;
+                    p.line_segment([pos2(x - 2.5 * u, y), pos2(x + 2.5 * u, y)], line);
                 }
             }
             BlockKind::Modulation => {

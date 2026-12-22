@@ -25,6 +25,7 @@ pub const CABS: usize = BlockKind::Cab.copies() as usize;
 pub const DELAYS: usize = BlockKind::Delay.copies() as usize;
 pub const REVERBS: usize = BlockKind::Reverb.copies() as usize;
 pub const MODULATIONS: usize = BlockKind::Modulation.copies() as usize;
+pub const EQS: usize = BlockKind::Eq.copies() as usize;
 
 /// Everything the rig's blocks are set to, as the audio thread needs it. Each copy of a block
 /// has its own controls, indexed by [`amp_ui::BlockId::copy`].
@@ -44,6 +45,8 @@ pub struct RigControls {
     pub delays: [DelayControls; DELAYS],
     pub reverbs: [ReverbControls; REVERBS],
     pub modulations: [ModulationControls; MODULATIONS],
+    /// The EQ blocks.
+    pub eqs: [EqControls; EQS],
     /// The Out block's equalizer, before its filters.
     pub eq: EqControls,
     pub filters: FilterControls,
@@ -63,6 +66,7 @@ impl Default for RigControls {
             delays: [DelayControls::default(); DELAYS],
             reverbs: [ReverbControls::default(); REVERBS],
             modulations: [ModulationControls::default(); MODULATIONS],
+            eqs: [EqControls::default(); EQS],
             eq: EqControls::default(),
             filters: FilterControls::default(),
             paths: [PathControls::default(); MAX_ROWS],
@@ -79,6 +83,7 @@ pub struct Rig {
     pub delays: [Delay; DELAYS],
     pub reverbs: [Reverb; REVERBS],
     pub modulations: [Modulation; MODULATIONS],
+    pub eqs: [GraphicEq; EQS],
     cabs_on: [bool; CABS],
     /// The Out block's equalizer and filters, left and right.
     out_eq: [GraphicEq; 2],
@@ -111,6 +116,7 @@ impl Rig {
             delays: std::array::from_fn(|_| Delay::new(sample_rate)),
             reverbs: std::array::from_fn(|_| Reverb::new(sample_rate)),
             modulations: std::array::from_fn(|_| Modulation::new(sample_rate)),
+            eqs: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             cabs_on: [true; CABS],
             out_eq: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
@@ -150,6 +156,9 @@ impl Rig {
         }
         for m in &mut self.modulations {
             m.set_sample_rate(sample_rate);
+        }
+        for e in &mut self.eqs {
+            e.set_sample_rate(sample_rate);
         }
         for e in &mut self.out_eq {
             e.set_sample_rate(sample_rate);
@@ -208,6 +217,9 @@ impl Rig {
         for (m, c) in self.modulations.iter_mut().zip(rig.modulations) {
             m.set_controls(c);
         }
+        for (e, c) in self.eqs.iter_mut().zip(rig.eqs) {
+            e.set_controls(c);
+        }
         for e in &mut self.out_eq {
             e.set_controls(rig.eq);
         }
@@ -239,6 +251,9 @@ impl Rig {
         }
         for m in &mut self.modulations {
             m.reset();
+        }
+        for e in &mut self.eqs {
+            e.reset();
         }
         for e in &mut self.out_eq {
             e.reset();
@@ -316,6 +331,7 @@ impl Rig {
             delays,
             reverbs,
             modulations,
+            eqs,
             cabs_on,
             faders,
             branches,
@@ -350,6 +366,7 @@ impl Rig {
                     }
                     BlockKind::Reverb => reverbs[copy].process(buf),
                     BlockKind::Modulation => modulations[copy].process(buf),
+                    BlockKind::Eq => eqs[copy].process(buf),
                 }
             }
             Step::Merge { row, at_end: true } => at_end[row] = true,
@@ -492,6 +509,31 @@ mod tests {
             ..controls()
         });
         assert!(energy(&boost) > energy(&base) * 2.0);
+    }
+
+    /// An EQ block shapes the signal where it stands, and does nothing when it is off.
+    #[test]
+    fn an_eq_block_acts_only_when_on() {
+        let mut grid = Grid::default();
+        assert!(grid.place(BlockId::new(BlockKind::Eq, 0), 0, 3));
+        let run = |on: bool| {
+            let mut rig = Rig::new(48_000.0);
+            let eq = EqControls {
+                on,
+                gains_db: [12.0; 7],
+                level_db: 0.0,
+            };
+            rig.set_controls(&RigControls {
+                eqs: [eq; EQS],
+                ..controls()
+            });
+            let mut y: Vec<f32> = (0..48_000).map(|i| 0.1 * (i as f32 * 0.2).sin()).collect();
+            for chunk in y.chunks_mut(480) {
+                rig.process(&grid, chunk, None);
+            }
+            y[24_000..].iter().map(|v| v * v).sum::<f32>()
+        };
+        assert!(run(true) > run(false) * 2.0);
     }
 
     /// A preset that changes an amp's style rebuilds its stages: the fade must hide it.

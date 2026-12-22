@@ -55,6 +55,7 @@ struct Selected {
     delay: usize,
     reverb: usize,
     modulation: usize,
+    eq: usize,
 }
 
 /// The window's own state: the IR folder and the files found in it.
@@ -143,6 +144,7 @@ impl PluginHost<'_> {
         let delay = p.delay(sel.delay);
         let reverb = p.reverb(sel.reverb);
         let modulation = p.modulation(sel.modulation);
+        let eq = p.eq_params(sel.eq);
         match binding {
             Binding::Amp(control) => Target::Float(match control {
                 AmpControl::Gain => &k.gain,
@@ -169,6 +171,9 @@ impl PluginHost<'_> {
             Binding::OutEqOn => Target::Switch(&p.out_eq.on),
             Binding::OutEqBand(i) => Target::Float(p.out_eq.band(i)),
             Binding::OutEqLevel => Target::Float(&p.out_eq.level),
+            Binding::EqOn => Target::Switch(&eq.on),
+            Binding::EqBand(i) => Target::Float(eq.band(i)),
+            Binding::EqLevel => Target::Float(&eq.level),
             Binding::AmpOn => Target::Switch(&amp.amp_on),
             Binding::GateOn => Target::Switch(&p.gate_on),
             Binding::GateThreshold => Target::Float(&p.gate_threshold),
@@ -305,6 +310,7 @@ impl Host for PluginHost<'_> {
             BlockKind::Delay => sel.delay = copy,
             BlockKind::Reverb => sel.reverb = copy,
             BlockKind::Modulation => sel.modulation = copy,
+            BlockKind::Eq => sel.eq = copy,
         }
     }
 

@@ -157,6 +157,10 @@ pub enum Binding {
     OutEqOn,
     OutEqBand(u8),
     OutEqLevel,
+    /// The EQ block: on, one of its bands and its level.
+    EqOn,
+    EqBand(u8),
+    EqLevel,
     /// The delay block.
     DelayOn,
     DelayKind,
@@ -315,6 +319,7 @@ impl Binding {
             | Binding::CabHighPassOn
             | Binding::CabLowPassOn
             | Binding::OutEqOn
+            | Binding::EqOn
             | Binding::ReverbOn
             | Binding::ReverbType => 0.0,
             Binding::ReverbDecay => amp_core::ReverbControls::default().decay,
@@ -324,7 +329,9 @@ impl Binding {
             Binding::GateRelease => s.travel(gate::DEFAULT_RELEASE_MS),
             Binding::HighPassHz | Binding::CabHighPassHz => s.travel(filters::DEFAULT_HIGH_PASS_HZ),
             Binding::LowPassHz | Binding::CabLowPassHz => s.travel(filters::DEFAULT_LOW_PASS_HZ),
-            Binding::OutEqBand(_) | Binding::OutEqLevel => s.travel(0.0),
+            Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
+                s.travel(0.0)
+            }
             Binding::Amp(_)
             | Binding::PedalDrive
             | Binding::PedalTone
@@ -381,12 +388,15 @@ impl Binding {
             | Binding::CabHighPassOn
             | Binding::CabLowPassOn
             | Binding::OutEqOn
+            | Binding::EqOn
             | Binding::ReverbOn => Scale::Switch,
-            Binding::OutEqBand(_) | Binding::OutEqLevel => Scale::Linear {
-                min: amp_core::eq::GAIN_DB_RANGE.0,
-                max: amp_core::eq::GAIN_DB_RANGE.1,
-                unit: "dB",
-            },
+            Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
+                Scale::Linear {
+                    min: amp_core::eq::GAIN_DB_RANGE.0,
+                    max: amp_core::eq::GAIN_DB_RANGE.1,
+                    unit: "dB",
+                }
+            }
             Binding::GateThreshold => Scale::Linear {
                 min: gate::THRESHOLD_DB_RANGE.0,
                 max: gate::THRESHOLD_DB_RANGE.1,

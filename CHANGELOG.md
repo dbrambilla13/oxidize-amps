@@ -10,6 +10,8 @@ it for players, in English.
   default. They act before the delay, reverb and modulation, and go off with the cabinet.
 - **Out equalizer**: seven bands (100 Hz to 6.4 kHz, ±15 dB) and a Level, off and flat by default,
   before the Out filters. Faders in the Out panel.
+- **EQ block**: the same seven-band equalizer as a block of its own, up to two, anywhere in the
+  chain (before the amp to shape what hits it, or after).
 - Nothing changes in saved sounds: the Out filters keep their place and their ids, and old presets
   and projects load with the new controls off.
 

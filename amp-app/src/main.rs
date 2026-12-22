@@ -104,6 +104,7 @@ struct Selected {
     delay: usize,
     reverb: usize,
     modulation: usize,
+    eq: usize,
 }
 
 impl App {
@@ -513,6 +514,9 @@ impl Host for App {
             Binding::OutEqOn => f32::from(u8::from(amp.eq.on)),
             Binding::OutEqBand(i) => binding.scale().travel(amp.eq.bands_db[eq_band(i)]),
             Binding::OutEqLevel => binding.scale().travel(amp.eq.level_db),
+            Binding::EqOn => f32::from(u8::from(amp.eqs[sel.eq].on)),
+            Binding::EqBand(i) => binding.scale().travel(amp.eqs[sel.eq].bands_db[eq_band(i)]),
+            Binding::EqLevel => binding.scale().travel(amp.eqs[sel.eq].level_db),
             Binding::DelayOn => f32::from(u8::from(delay.on)),
             Binding::DelayKind => binding
                 .scale()
@@ -604,6 +608,11 @@ impl Host for App {
             Binding::OutEqOn => amp.eq.on = on,
             Binding::OutEqBand(i) => amp.eq.bands_db[eq_band(i)] = binding.scale().plain(value),
             Binding::OutEqLevel => amp.eq.level_db = binding.scale().plain(value),
+            Binding::EqOn => amp.eqs[sel.eq].on = on,
+            Binding::EqBand(i) => {
+                amp.eqs[sel.eq].bands_db[eq_band(i)] = binding.scale().plain(value)
+            }
+            Binding::EqLevel => amp.eqs[sel.eq].level_db = binding.scale().plain(value),
             Binding::DelayOn => amp.delay_mut(sel.delay).on = on,
             Binding::DelayKind => {
                 amp.delay_mut(sel.delay).kind =
@@ -657,6 +666,7 @@ impl Host for App {
             BlockKind::Cab => self.selected.cab = copy,
             BlockKind::Delay => self.selected.delay = copy,
             BlockKind::Modulation => self.selected.modulation = copy,
+            BlockKind::Eq => self.selected.eq = copy,
             BlockKind::Reverb => self.selected.reverb = copy,
         }
     }

@@ -40,6 +40,8 @@ pub enum BlockKind {
     Reverb,
     /// The modulation pedal (chorus and kin), after the cabinet.
     Modulation,
+    /// The graphic equalizer, before or after anything.
+    Eq,
 }
 
 /// A block's width in the chain view, in units of the square base block. Every block is one
@@ -67,13 +69,14 @@ impl Width {
 pub const END_WIDTH: Width = Width::Half;
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 6] = [
+    pub const ALL: [BlockKind; 7] = [
         BlockKind::Overdrive,
         BlockKind::Amp,
         BlockKind::Cab,
         BlockKind::Delay,
         BlockKind::Reverb,
         BlockKind::Modulation,
+        BlockKind::Eq,
     ];
 
     /// Name shown to the musician.
@@ -85,6 +88,7 @@ impl BlockKind {
             BlockKind::Delay => "Delay",
             BlockKind::Reverb => "Reverb",
             BlockKind::Modulation => "Modulation",
+            BlockKind::Eq => "EQ",
         }
     }
 
@@ -96,6 +100,7 @@ impl BlockKind {
             BlockKind::Delay => Width::One,
             BlockKind::Reverb => Width::One,
             BlockKind::Modulation => Width::One,
+            BlockKind::Eq => Width::One,
         }
     }
 
@@ -108,6 +113,7 @@ impl BlockKind {
             BlockKind::Delay => 4,
             BlockKind::Reverb => 4,
             BlockKind::Modulation => 4,
+            BlockKind::Eq => 2,
         }
     }
 
@@ -121,6 +127,7 @@ impl BlockKind {
             BlockKind::Delay => 'd',
             BlockKind::Reverb => 'r',
             BlockKind::Modulation => 'm',
+            BlockKind::Eq => 'e',
         }
     }
 
