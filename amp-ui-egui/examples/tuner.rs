@@ -50,7 +50,8 @@ fn main() -> eframe::Result {
         .unwrap_or(0);
     let mut window = TunerWindow::default();
     window.tuning = tuning;
-    window.custom[0] = 38;
+    // Keep the screenshots off the user's saved tuning.
+    window.custom = [38, 45, 50, 55, 59, 64];
     let strings = TUNINGS.get(tuning).map_or(window.custom, |t| t.strings);
     let offsets = [10.0, -15.0, 0.0, 20.0, -8.0, 5.0];
     let mut input = vec![0.0f32; amp_core::tuner::STRUM_SAMPLES];

@@ -21,7 +21,7 @@ pub struct TunerWindow {
     pub open: bool,
     /// An index into [`TUNINGS`], or `TUNINGS.len()` for the custom one.
     pub tuning: usize,
-    /// The custom tuning's strings (MIDI numbers), lowest first. Not saved between sessions.
+    /// The custom tuning's strings (MIDI numbers), lowest first; saved when changed.
     pub custom: [u8; 6],
     reference: f32,
     tuner: Tuner,
@@ -37,7 +37,7 @@ impl Default for TunerWindow {
         Self {
             open: false,
             tuning: 0,
-            custom: TUNINGS[0].strings,
+            custom: amp_ir::load_custom_tuning().unwrap_or(TUNINGS[0].strings),
             reference: DEFAULT_REFERENCE,
             tuner: Tuner::default(),
             reading: Reading::Silent,
@@ -118,6 +118,7 @@ impl TunerWindow {
                     .on_hover_text("Reference pitch: drag or double click to type");
                 });
                 ui.add_space(12.0);
+                let before = self.custom;
                 if custom {
                     // Drag a note to change it; the custom tuning starts as standard.
                     ui.horizontal(|ui| {
@@ -135,6 +136,9 @@ impl TunerWindow {
                             });
                         }
                     });
+                }
+                if self.custom != before {
+                    amp_ir::save_custom_tuning(self.custom);
                 }
                 self.strings(ui, &strings);
             });
