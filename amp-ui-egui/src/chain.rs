@@ -179,11 +179,15 @@ fn items(grid: &Grid) -> Vec<Item> {
     out
 }
 
-fn face_of(item: Item, archetype: Archetype) -> Face {
+fn face_of(item: Item, host: &dyn Host) -> Face {
     match item {
         Item::In => faces::input(),
         Item::Out => faces::output(),
-        Item::Block(id) => faces::face(id.kind, archetype),
+        Item::Block(id) if id.kind == BlockKind::Overdrive && is_booster(host) => Face {
+            drawing: &faces::BOOST_DRAWING,
+            ..faces::face(id.kind, host.archetype())
+        },
+        Item::Block(id) => faces::face(id.kind, host.archetype()),
     }
 }
 
@@ -393,7 +397,7 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
         && let Some(tile) = layout.rect(&grid, item)
     {
         pick(host, item);
-        let face = face_of(item, host.archetype());
+        let face = face_of(item, host);
         let s = (stage.width() * ZOOM_FILL.0 / face.width)
             .min(stage.height() * ZOOM_FILL.1 / face.height)
             .min(ZOOM_MAX);
@@ -696,7 +700,7 @@ fn draw_chain(
             gp.multiply_opacity(0.85);
             let item = Item::Block(block);
             pick(host, item);
-            let on = face_of(item, host.archetype())
+            let on = face_of(item, host)
                 .power
                 .is_none_or(|b| host.value(b) > 0.5);
             draw_tile(&gp, host, ghost, s, item, on, false);
@@ -1071,7 +1075,7 @@ fn tile(
     menu: Option<&Grid>,
 ) -> Option<Action> {
     pick(host, item);
-    let face = face_of(item, host.archetype());
+    let face = face_of(item, host);
     let power = face.power;
     let on = power.is_none_or(|b| host.value(b) > 0.5);
     // Blocks can be dragged to another cell; the ends only open.
@@ -1197,7 +1201,7 @@ fn draw_tile(p: &Painter, host: &dyn Host, rect: Rect, s: f32, item: Item, on: b
         );
     }
     // The power light.
-    let face = face_of(item, host.archetype());
+    let face = face_of(item, host);
     if face.power.is_some() {
         let (c, r) = (spot.power, spot.radius);
         if on {
