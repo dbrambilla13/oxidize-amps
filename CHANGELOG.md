@@ -9,6 +9,12 @@ it for players, in English.
 - **Tuner** in the app and the plugin (button at the top right): it listens to the guitar's input,
   reads one string at a time against the nearest string of the tuning, and mutes the output
   while it is open. Standard, half and whole step down, drop D, drop C or a custom tuning that is remembered, and A4 from 430 to 450 Hz. The output fades out and in, with no click.
+- **Cabinet filters**: each cabinet has its own **high-pass** and **low-pass** under its IR, off by
+  default. They act before the delay, reverb and modulation, and go off with the cabinet.
+- **Out equalizer**: seven bands (100 Hz to 6.4 kHz, ±15 dB) and a Level, off and flat by default,
+  before the Out filters. Faders in the Out panel.
+- Nothing changes in saved sounds: the Out filters keep their place and their ids, and old presets
+  and projects load with the new controls off.
 
 ## 0.4.0-beta.3
 

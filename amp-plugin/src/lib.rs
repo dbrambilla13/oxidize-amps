@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls,
+    Archetype, Controls, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
-    ReverbControls, ReverbKind, delay, filters, gate, mix, modulation,
+    ReverbControls, ReverbKind, delay, eq, filters, gate, mix, modulation,
 };
 use amp_ui::{BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -497,6 +497,101 @@ impl DelayParams {
     }
 }
 
+/// A cabinet's own high-pass and low-pass, after its IR. Off by default.
+#[derive(Params)]
+struct CabFilterParams {
+    #[id = "cab_hpf_on"]
+    high_pass_on: BoolParam,
+    #[id = "cab_hpf_hz"]
+    high_pass_hz: FloatParam,
+    #[id = "cab_lpf_on"]
+    low_pass_on: BoolParam,
+    #[id = "cab_lpf_hz"]
+    low_pass_hz: FloatParam,
+}
+
+impl CabFilterParams {
+    /// `name` is the copy's: "Cab", "Cab 2".
+    fn new(name: &str) -> Self {
+        Self {
+            high_pass_on: BoolParam::new(format!("{name} high-pass"), false),
+            high_pass_hz: frequency(
+                &format!("{name} high-pass frequency"),
+                filters::DEFAULT_HIGH_PASS_HZ,
+                filters::HIGH_PASS_HZ_RANGE,
+            ),
+            low_pass_on: BoolParam::new(format!("{name} low-pass"), false),
+            low_pass_hz: frequency(
+                &format!("{name} low-pass frequency"),
+                filters::DEFAULT_LOW_PASS_HZ,
+                filters::LOW_PASS_HZ_RANGE,
+            ),
+        }
+    }
+}
+
+/// The Out block's equalizer: seven bands and a level, flat and off by default.
+#[derive(Params)]
+struct OutEqParams {
+    #[id = "out_eq_on"]
+    on: BoolParam,
+    #[id = "out_eq_b0"]
+    b0: FloatParam,
+    #[id = "out_eq_b1"]
+    b1: FloatParam,
+    #[id = "out_eq_b2"]
+    b2: FloatParam,
+    #[id = "out_eq_b3"]
+    b3: FloatParam,
+    #[id = "out_eq_b4"]
+    b4: FloatParam,
+    #[id = "out_eq_b5"]
+    b5: FloatParam,
+    #[id = "out_eq_b6"]
+    b6: FloatParam,
+    #[id = "out_eq_level"]
+    level: FloatParam,
+}
+
+/// A band or level slider, in dB.
+fn eq_gain(name: String) -> FloatParam {
+    FloatParam::new(
+        name,
+        0.0,
+        FloatRange::Linear {
+            min: eq::GAIN_DB_RANGE.0,
+            max: eq::GAIN_DB_RANGE.1,
+        },
+    )
+    .with_unit(" dB")
+    .with_step_size(0.1)
+    .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+
+impl OutEqParams {
+    fn new() -> Self {
+        let band = |hz: f32| eq_gain(format!("EQ {hz} Hz"));
+        let [h0, h1, h2, h3, h4, h5, h6] = eq::BAND_HZ;
+        Self {
+            on: BoolParam::new("EQ", false),
+            b0: band(h0),
+            b1: band(h1),
+            b2: band(h2),
+            b3: band(h3),
+            b4: band(h4),
+            b5: band(h5),
+            b6: band(h6),
+            level: eq_gain("EQ level".into()),
+        }
+    }
+
+    fn band(&self, i: u8) -> &FloatParam {
+        [
+            &self.b0, &self.b1, &self.b2, &self.b3, &self.b4, &self.b5, &self.b6,
+        ][usize::from(i).min(eq::BANDS - 1)]
+    }
+}
+
 /// One modulation pedal. Off by default.
 #[derive(Params)]
 struct ModParams {
@@ -609,6 +704,10 @@ struct AmpParams {
     cab: BoolParam,
     #[id = "cab2"]
     cab2: BoolParam,
+    #[nested(group = "Cab filters")]
+    cab_filters: CabFilterParams,
+    #[nested(id_prefix = "cab2", group = "Cab 2 filters")]
+    cab2_filters: CabFilterParams,
     /// The In block's noise gate.
     #[id = "gate_on"]
     gate_on: BoolParam,
@@ -625,6 +724,9 @@ struct AmpParams {
     low_pass_on: BoolParam,
     #[id = "lpf_hz"]
     low_pass_hz: FloatParam,
+    /// The Out block's equalizer, before the filters.
+    #[nested(group = "Out EQ")]
+    out_eq: OutEqParams,
     #[nested]
     delay: DelayParams,
     #[nested(id_prefix = "dly2", group = "Delay 2")]
@@ -819,6 +921,8 @@ impl Default for AmpParams {
             pedal4: PedalParams::new("Overdrive 4"),
             cab: BoolParam::new("Cab", true),
             cab2: BoolParam::new("Cab 2", true),
+            cab_filters: CabFilterParams::new("Cab"),
+            cab2_filters: CabFilterParams::new("Cab 2"),
             gate_on: BoolParam::new("Gate", false),
             gate_threshold: FloatParam::new(
                 "Gate threshold",
@@ -854,6 +958,7 @@ impl Default for AmpParams {
                 filters::DEFAULT_LOW_PASS_HZ,
                 filters::LOW_PASS_HZ_RANGE,
             ),
+            out_eq: OutEqParams::new(),
             delay: DelayParams::new("Delay"),
             delay2: DelayParams::new("Delay 2"),
             delay3: DelayParams::new("Delay 3"),
@@ -899,6 +1004,13 @@ impl AmpParams {
             1 => &self.pedal2,
             2 => &self.pedal3,
             _ => &self.pedal4,
+        }
+    }
+
+    fn cab_filters(&self, copy: usize) -> &CabFilterParams {
+        match copy {
+            0 => &self.cab_filters,
+            _ => &self.cab2_filters,
         }
     }
 
@@ -1072,6 +1184,25 @@ impl AmpParams {
         }
     }
 
+    fn cab_filter_controls(&self, copy: usize) -> FilterControls {
+        let f = self.cab_filters(copy);
+        FilterControls {
+            high_pass: f.high_pass_on.value(),
+            high_pass_hz: f.high_pass_hz.value(),
+            low_pass: f.low_pass_on.value(),
+            low_pass_hz: f.low_pass_hz.value(),
+        }
+    }
+
+    fn eq(&self) -> EqControls {
+        let e = &self.out_eq;
+        EqControls {
+            on: e.on.value() && self.has(Blocks::OUTPUT),
+            gains_db: std::array::from_fn(|i| e.band(i as u8).value()),
+            level_db: e.level.value(),
+        }
+    }
+
     /// Everything the rig needs, read from the parameters. Real-time safe.
     fn rig(&self) -> RigControls {
         let path = |level: &FloatParam, pan: &FloatParam| PathControls {
@@ -1086,9 +1217,11 @@ impl AmpParams {
             cabs_on: std::array::from_fn(|i| {
                 self.cab_on(i).value() && self.has_block(BlockKind::Cab, i)
             }),
+            cab_filters: std::array::from_fn(|i| self.cab_filter_controls(i)),
             delays: std::array::from_fn(|i| self.delay_controls(i)),
             reverbs: std::array::from_fn(|i| self.reverb_controls(i)),
             modulations: std::array::from_fn(|i| self.modulation_controls(i)),
+            eq: self.eq(),
             filters: self.filters(),
             paths: [
                 path(&self.row0_level, &self.row0_pan),
@@ -1386,6 +1519,18 @@ mod tests {
             "od2_od_on",
             "od4_od_level",
             "cab2",
+            "cab_hpf_on",
+            "cab_lpf_hz",
+            "cab2_cab_hpf_on",
+            "cab2_cab_lpf_hz",
+            "hpf_on",
+            "hpf_hz",
+            "lpf_on",
+            "lpf_hz",
+            "out_eq_on",
+            "out_eq_b0",
+            "out_eq_b6",
+            "out_eq_level",
             "dly_on",
             "dly_type",
             "dly_time",

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
-use amp_core::{Cabinet, MAX_IR_SECONDS, Smoothed, prepare_ir};
+use amp_core::{Cabinet, FilterControls, MAX_IR_SECONDS, OutFilters, Smoothed, prepare_ir};
 
 pub mod levels;
 pub use levels::{CalibrationState, LevelShared, LevelStage};
@@ -235,6 +235,8 @@ pub struct CabStage {
     /// The cabinet was skipped while bypassed: clear its history before it plays again.
     stale: bool,
     dry: Vec<f32>,
+    /// The cabinet's own high-pass and low-pass, after the convolution.
+    filters: OutFilters,
 }
 
 impl CabStage {
@@ -245,7 +247,18 @@ impl CabStage {
             mix: Smoothed::new(1.0, FADE_MS, sample_rate),
             stale: false,
             dry: vec![0.0; max_block],
+            filters: OutFilters::new(sample_rate),
         }
+    }
+
+    /// The filters go with the cabinet: the caller passes them off when the cabinet is.
+    pub fn set_filters(&mut self, filters: FilterControls) {
+        self.filters.set_controls(filters);
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        self.mix.set_time(FADE_MS, sample_rate);
+        self.filters.set_sample_rate(sample_rate);
     }
 
     /// Install a cabinet directly (off the audio thread: at start-up).
@@ -257,6 +270,7 @@ impl CabStage {
         if let Some(cab) = &mut self.cab {
             cab.reset();
         }
+        self.filters.reset();
     }
 
     /// Swap in a cabinet the GUI loaded, leaving the old one in the slot for the GUI to free.
@@ -271,8 +285,14 @@ impl CabStage {
         }
     }
 
-    /// Run the cabinet on `block`, crossfading towards bypass when `on` is false.
+    /// Run the cabinet and its filters on `block`, crossfading towards bypass when `on` is
+    /// false. The filters work without an IR too.
     pub fn process(&mut self, block: &mut [f32], on: bool) {
+        self.convolve(block, on);
+        self.filters.process(block);
+    }
+
+    fn convolve(&mut self, block: &mut [f32], on: bool) {
         let Some(cab) = &mut self.cab else {
             return;
         };
