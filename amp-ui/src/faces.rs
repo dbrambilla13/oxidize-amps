@@ -417,8 +417,8 @@ static DELAY: [Control; 7] = [
     .bound(Binding::DelayOn),
 ];
 
-/// The modulation pedal: the delay's layout, the kind on top, Rate and Depth under it, Tone and
-/// Mix below.
+/// The modulation pedal: Rate and Depth on top, Color and Mix below, and the overdrive's menu of
+/// kinds under the name: seven names do not fit in a row.
 static MOD_DRAWING: [Shape; 2] = [
     Shape::Rect {
         rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
@@ -426,7 +426,7 @@ static MOD_DRAWING: [Shape; 2] = [
         ink: Ink::Primary,
     },
     Shape::Text {
-        at: pt(88.0, 236.0),
+        at: pt(88.0, 214.0),
         text: "MOD",
         size: TextSize::Title,
         ink: Ink::Primary,
@@ -437,15 +437,15 @@ static MODULATION: [Control; 7] = [
     Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
         .bound(Binding::ModOn),
     Control::widget(
-        ControlKind::Choice,
+        ControlKind::Menu,
         "Type",
-        Rect::new(14.0, 38.0, PEDAL_W - 14.0, 58.0),
+        Rect::new(26.0, 230.0, PEDAL_W - 26.0, 254.0),
     )
     .bound(Binding::ModKind),
-    Control::knob("Rate", 54.0, 108.0, 20.0, Binding::ModRate),
-    Control::knob("Depth", 122.0, 108.0, 20.0, Binding::ModDepth),
-    Control::knob("Color", 54.0, 180.0, 15.0, Binding::ModTone),
-    Control::knob("Mix", 122.0, 180.0, 15.0, Binding::ModMix),
+    Control::knob("Rate", 54.0, 84.0, 20.0, Binding::ModRate),
+    Control::knob("Depth", 122.0, 84.0, 20.0, Binding::ModDepth),
+    Control::knob("Color", 54.0, 156.0, 15.0, Binding::ModTone),
+    Control::knob("Mix", 122.0, 156.0, 15.0, Binding::ModMix),
     Control::widget(
         ControlKind::Footswitch,
         "On",
@@ -791,7 +791,7 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::face::AmpControl;
+    use crate::face::{AmpControl, Scale};
 
     fn all_faces() -> Vec<Face> {
         let mut faces: Vec<Face> = Archetype::ALL.into_iter().map(amp).collect();
@@ -826,6 +826,27 @@ mod tests {
                         || a.rect.max.y <= b.rect.min.y
                         || b.rect.max.y <= a.rect.min.y;
                     assert!(apart, "{} and {}", a.label, b.label);
+                }
+            }
+        }
+    }
+
+    /// A row of positions has room for its names; a longer list needs a [`ControlKind::Menu`].
+    #[test]
+    fn choice_names_fit_their_cells() {
+        for face in all_faces() {
+            for c in face
+                .controls
+                .iter()
+                .filter(|c| c.kind == ControlKind::Choice)
+            {
+                let Some(Scale::Steps(names)) = c.binding.map(Binding::scale) else {
+                    panic!("{} has no names", c.label);
+                };
+                let cell = c.rect.width() / names.len() as f32;
+                for name in names {
+                    // About 5.6 units a capital at the row's 8.5 lettering.
+                    assert!(name.len() as f32 * 5.6 <= cell, "{name} in {cell}");
                 }
             }
         }
