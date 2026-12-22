@@ -217,18 +217,18 @@ pub(crate) enum PedalType {
     #[id = "tape"]
     #[name = "Tape Pre"]
     Tape,
+    #[id = "dyna"]
+    #[name = "Comp 72"]
+    Dyna,
+    #[id = "ross"]
+    #[name = "Grey Comp"]
+    Ross,
+    #[id = "sustain"]
+    #[name = "Sustainer 81"]
+    Sustain,
     // Slots kept for later pedals: hosts store an enum's automation as position / (count - 1),
     // so the list must not grow once released. Never offered by the panel; if a host sets one,
     // it plays as the default pedal. A new pedal takes the first free slot and keeps its id.
-    #[id = "reserved9"]
-    #[name = "Reserved 9"]
-    Reserved9,
-    #[id = "reserved10"]
-    #[name = "Reserved 10"]
-    Reserved10,
-    #[id = "reserved11"]
-    #[name = "Reserved 11"]
-    Reserved11,
     #[id = "reserved12"]
     #[name = "Reserved 12"]
     Reserved12,
@@ -257,6 +257,9 @@ impl From<PedalType> for OverdriveKind {
             PedalType::Treble => OverdriveKind::Treble,
             PedalType::Mid => OverdriveKind::Mid,
             PedalType::Tape => OverdriveKind::Tape,
+            PedalType::Dyna => OverdriveKind::Dyna,
+            PedalType::Ross => OverdriveKind::Ross,
+            PedalType::Sustain => OverdriveKind::Sustain,
             _ => OverdriveKind::default(),
         }
     }

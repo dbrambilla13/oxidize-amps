@@ -264,6 +264,7 @@ fn detail(item: Item, host: &dyn Host) -> String {
             BlockKind::Overdrive => {
                 match current_model(host, id.kind).and_then(|i| amp_ui::PEDAL_KINDS.get(i)) {
                     Some(k) if k.is_booster() => "Boost".into(),
+                    Some(k) if k.is_compressor() => "Dynamics".into(),
                     Some(_) if pedal_name(id.kind, host) != id.kind.display_name() => {
                         "Overdrive".into()
                     }
@@ -1116,15 +1117,20 @@ fn block_menu(
         let free = same || grid.free_copy(kind).is_some();
         let current = same.then(|| current_model(host, kind)).flatten();
         let names = models(host, kind);
-        // The boosters are models of the overdrive block, but a player looks for them apart.
+        // The boosters and the compressor are models of the overdrive block, but a player looks
+        // for them apart.
         let sections: &[(&str, std::ops::Range<usize>)] = if kind == BlockKind::Overdrive {
-            let first_booster = amp_core::OverdriveKind::ALL
-                .iter()
-                .position(|k| k.is_booster())
-                .unwrap_or(names.len());
+            let first = |f: fn(&amp_core::OverdriveKind) -> bool| {
+                amp_core::OverdriveKind::ALL
+                    .iter()
+                    .position(f)
+                    .unwrap_or(names.len())
+            };
+            let (booster, comp) = (first(|k| k.is_booster()), first(|k| k.is_compressor()));
             &[
-                (kind.display_name(), 0..first_booster),
-                ("Boost", first_booster..names.len()),
+                (kind.display_name(), 0..booster),
+                ("Boost", booster..comp),
+                ("Dynamics", comp..names.len()),
             ]
         } else {
             &[(kind.display_name(), 0..names.len())]

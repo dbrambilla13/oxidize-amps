@@ -2,6 +2,7 @@
 //! oversampling and knob smoothing instead of sharing the amp's.
 
 use crate::amp::FULL_SCALE_VOLTS;
+use crate::compressor::{Compressor, CompressorValues};
 use crate::overdrive::{Overdrive, OverdriveControls, OverdriveKind};
 use crate::oversample::{Factor, Oversampler};
 use crate::smooth::Smoothed;
@@ -15,6 +16,7 @@ pub struct Pedal {
     sample_rate: f32,
     oversampler: Oversampler,
     overdrive: Overdrive,
+    compressor: Compressor,
     /// Drive, Tone, Bass and Level.
     knobs: [Smoothed; 4],
     /// 0 bypassed, 1 on: a short crossfade so the switch does not click.
@@ -37,6 +39,7 @@ impl Pedal {
             sample_rate,
             oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
             overdrive: Overdrive::new(controls.kind.values(), sample_rate as f64 * 4.0),
+            compressor: Compressor::new(CompressorValues::DYNA, sample_rate as f64 * 4.0),
             knobs: [controls.drive, controls.tone, controls.bass, controls.level]
                 .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
             mix: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
@@ -71,6 +74,7 @@ impl Pedal {
     fn configure_internal_rate(&mut self) {
         let rate = self.sample_rate * self.oversampler.factor().ratio() as f32;
         self.overdrive.set_sample_rate(rate as f64);
+        self.compressor.set_sample_rate(rate as f64);
         for knob in self
             .knobs
             .iter_mut()
@@ -111,8 +115,12 @@ impl Pedal {
         if self.active != self.wanted && self.mix.current() < 1e-3 {
             self.active = self.wanted;
             self.overdrive.set_values(self.active.values());
+            if let Some(values) = self.active.compressor() {
+                self.compressor.set_values(values);
+            }
             let [drive, tone, bass, level] = self.knobs.each_ref().map(|k| k.current() as f64);
             self.overdrive.set_knobs(drive, tone, bass, level);
+            self.compressor.set_knobs(drive, level, bass);
             self.mix.set_target(self.mix_target());
         }
     }
@@ -122,6 +130,9 @@ impl Pedal {
         if self.active != self.wanted {
             self.active = self.wanted;
             self.overdrive.set_values(self.active.values());
+            if let Some(values) = self.active.compressor() {
+                self.compressor.set_values(values);
+            }
             self.mix.set_target(self.mix_target());
         }
         self.oversampler.reset();
@@ -135,6 +146,8 @@ impl Pedal {
         let [drive, tone, bass, level] = self.knobs.each_ref().map(|k| k.target() as f64);
         self.overdrive.set_knobs(drive, tone, bass, level);
         self.overdrive.reset();
+        self.compressor.set_knobs(drive, level, bass);
+        self.compressor.reset();
         self.clock = 0;
     }
 
@@ -148,12 +161,15 @@ impl Pedal {
         let Self {
             oversampler,
             overdrive,
+            compressor,
             knobs,
             mix,
             volts,
             clock,
+            active,
             ..
         } = self;
+        let compress = active.is_compressor();
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [drive, tone, bass, level] = knobs.each_mut().map(|k| k.next_value() as f64);
@@ -161,11 +177,17 @@ impl Pedal {
                 if *clock >= KNOB_UPDATE_EVERY {
                     *clock = 0;
                     overdrive.set_knobs(drive, tone, bass, level);
+                    compressor.set_knobs(drive, level, bass);
                 }
                 let scale = volts.next_value() as f64;
                 let mix = mix.next_value() as f64;
                 let input = *sample as f64 * scale;
-                let out = input + mix * (overdrive.process(input) - input);
+                let pedal = if compress {
+                    compressor.process(input)
+                } else {
+                    overdrive.process(input)
+                };
+                let out = input + mix * (pedal - input);
                 *sample = (out / scale) as f32;
             }
         });
