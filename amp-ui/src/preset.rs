@@ -82,6 +82,8 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("depth", Binding::ModDepth),
             ("tone", Binding::ModTone),
             ("mix", Binding::ModMix),
+            ("switch", Binding::ModSwitch),
+            ("volume", Binding::ModVolume),
         ],
     }
 }

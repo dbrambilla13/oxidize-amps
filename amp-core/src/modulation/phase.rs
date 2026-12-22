@@ -15,7 +15,8 @@ use super::{Knobs, Resonance, triangle};
 /// Phaser: sweep centre, and octaves each way at Depth 10 (141 Hz to about 2 kHz).
 const PHASER_HZ: f32 = 530.0;
 const PHASER_OCTAVES: f32 = 1.9;
-/// Regeneration at Color 10. The first Phase 90 has none, later ones a fixed amount.
+/// Regeneration at Color 10. The first Phase 90 (Script) has none, later ones a fixed amount: the
+/// default Color, by ear.
 const PHASER_FEEDBACK: f32 = 0.75;
 
 /// Vibe: each stage's capacitor in farads, its gain below the break and above it.

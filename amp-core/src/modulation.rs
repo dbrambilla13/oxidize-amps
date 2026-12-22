@@ -1,7 +1,8 @@
 //! The modulation block, after the cabinet like the delay: effects that move a short delay, a phase
-//! or a level around the signal. One block with a type selector and one set of knobs (Rate, Depth,
-//! Color, Mix); each type reads them its own way. The models are in this module's files; the
-//! tremolo is short enough to live here.
+//! or a level around the signal. One block with a type selector and one set of controls; each type
+//! uses the ones its original has, under the original's names, and holds the rest where the
+//! original has them ([`ModulationControls::as_built`]). The models are in this module's
+//! files; the tremolo is short enough to live here.
 //!
 //! **Mix** goes from the dry signal to the effect alone. At 5 the two are equal, as in the pedals
 //! that sum them (chorus, flanger, phaser, detune, vibe): the notches are as deep as they get. At
@@ -30,6 +31,8 @@ use rotary::Rotary;
 /// The Rate parameter's range, in Hz.
 pub const RATE_HZ: (f32, f32) = (0.1, 10.0);
 pub const DEFAULT_RATE_HZ: f32 = 0.8;
+/// The horn's two speeds, in Hz: 48 and 400 rpm.
+const ROTARY_HZ: (f32, f32) = (0.8, 6.7);
 const SMOOTH_MS: f32 = 20.0;
 /// Fade when the type changes, in ms.
 const FADE_MS: f32 = 10.0;
@@ -74,7 +77,8 @@ impl ModulationKind {
     }
 }
 
-/// The block's controls. Knobs `0.0..=1.0` (the panel's 0–10); Rate in Hz.
+/// The block's controls. Knobs `0.0..=1.0` (the panel's 0–10); Rate in Hz. A type ignores the ones
+/// its original lacks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModulationControls {
     pub on: bool,
@@ -83,6 +87,11 @@ pub struct ModulationControls {
     pub depth: f32,
     pub tone: f32,
     pub mix: f32,
+    /// The original's switch: the flanger's Filter Matrix, the phaser's Script, the vibe's
+    /// Vibrato, the rotary's Fast.
+    pub switch: bool,
+    /// The vibe's Volume.
+    pub volume: f32,
 }
 
 impl Default for ModulationControls {
@@ -94,6 +103,8 @@ impl Default for ModulationControls {
             depth: 0.5,
             tone: 0.6,
             mix: 0.5,
+            switch: false,
+            volume: 1.0,
         }
     }
 }
@@ -117,7 +128,58 @@ impl ModulationControls {
             depth: knob(self.depth, d.depth),
             tone: knob(self.tone, d.tone),
             mix: knob(self.mix, d.mix),
+            volume: knob(self.volume, d.volume),
             ..self
+        }
+    }
+
+    /// What the original does with these settings: its switch turned into the values it stands
+    /// for, and the controls it lacks held where it has them.
+    fn as_built(self) -> Self {
+        let d = Self::default();
+        let volume = d.volume;
+        match self.kind {
+            ModulationKind::Chorus => Self {
+                tone: d.tone,
+                mix: 0.5,
+                volume,
+                ..self
+            },
+            ModulationKind::Flanger => Self {
+                mix: 0.5,
+                volume,
+                ..self
+            },
+            ModulationKind::Phaser => Self {
+                depth: 1.0,
+                tone: if self.switch { 0.0 } else { d.tone },
+                mix: 0.5,
+                volume,
+                ..self
+            },
+            ModulationKind::Detune => Self { volume, ..self },
+            ModulationKind::Tremolo => Self {
+                tone: d.tone,
+                mix: 1.0,
+                volume,
+                ..self
+            },
+            ModulationKind::Vibe => Self {
+                tone: d.tone,
+                mix: if self.switch { 1.0 } else { 0.5 },
+                ..self
+            },
+            ModulationKind::Rotary => Self {
+                rate_hz: if self.switch {
+                    ROTARY_HZ.1
+                } else {
+                    ROTARY_HZ.0
+                },
+                depth: 1.0,
+                mix: 1.0,
+                volume,
+                ..self
+            },
         }
     }
 }
@@ -189,6 +251,10 @@ pub struct Modulation {
     depth: Smoothed,
     color: Smoothed,
     mix: Smoothed,
+    /// 1 with the flanger's sweep stopped, 0 sweeping.
+    held: Smoothed,
+    /// As a gain.
+    volume: Smoothed,
     /// 1 on, 0 off.
     amount: Smoothed,
     /// The LFO's position, `0.0..1.0`.
@@ -216,6 +282,8 @@ impl Modulation {
             depth: s(c.depth),
             color: s(c.tone),
             mix: s(c.mix),
+            held: s(0.0),
+            volume: s(c.volume),
             amount: s(0.0),
             phase: 0.0,
             chorus: Chorus::default(),
@@ -253,11 +321,15 @@ impl Modulation {
     pub fn set_controls(&mut self, controls: ModulationControls) {
         let c = controls.clamped();
         self.controls = c;
+        let c = c.as_built();
         self.rate.set_target(c.rate_hz);
         self.rotary.set_rate(c.rate_hz);
         self.depth.set_target(c.depth);
         self.color.set_target(c.tone);
         self.mix.set_target(c.mix);
+        self.held.set_target(if c.switch { 1.0 } else { 0.0 });
+        // Squared: an audio-taper pot, near enough.
+        self.volume.set_target(c.volume * c.volume);
         self.amount.set_target(if c.on { 1.0 } else { 0.0 });
         self.fade
             .set_target(if c.kind == self.active { 1.0 } else { 0.0 });
@@ -276,12 +348,14 @@ impl Modulation {
         self.clear();
     }
 
-    fn knobs(&mut self) -> [&mut Smoothed; 5] {
+    fn knobs(&mut self) -> [&mut Smoothed; 7] {
         [
             &mut self.rate,
             &mut self.depth,
             &mut self.color,
             &mut self.mix,
+            &mut self.held,
+            &mut self.volume,
             &mut self.amount,
         ]
     }
@@ -310,6 +384,8 @@ impl Modulation {
                 color: self.color.next_value(),
             };
             let mix = self.mix.next_value();
+            let held = self.held.next_value();
+            let volume = self.volume.next_value();
             let amount = self.amount.next_value() * self.fade.next_value();
             if amount < 1e-4 && self.amount.target() == 0.0 {
                 // Fully off: keep the lines empty and pass the input untouched.
@@ -324,7 +400,7 @@ impl Modulation {
             let (x, phase) = (*sample, self.phase);
             let (wet, level) = match self.active {
                 ModulationKind::Chorus => (self.chorus.process(x, phase, k), 1.0),
-                ModulationKind::Flanger => self.flanger.process(x, phase, k),
+                ModulationKind::Flanger => self.flanger.process(x, phase, held, k),
                 ModulationKind::Phaser => self.phaser.process(x, phase, k),
                 ModulationKind::Detune => (self.detune.process(x, k), 1.0),
                 ModulationKind::Tremolo => (tremolo(x, phase, k), 1.0),
@@ -337,7 +413,7 @@ impl Modulation {
                 // A second voice: equal power, so turning the pedal on does not make it louder.
                 _ => (FRAC_PI_2 * mix).sin_cos(),
             };
-            let y = level * (dry_gain * x + wet_gain * wet);
+            let y = volume * level * (dry_gain * x + wet_gain * wet);
             *sample = x + amount * (y - x);
         }
     }
@@ -462,8 +538,7 @@ mod tests {
             kind: ModulationKind::Tremolo,
             rate_hz: 4.0,
             depth: 0.8,
-            tone: 0.0,
-            mix: 1.0,
+            ..Default::default()
         });
         m.reset();
         let x = vec![0.5; 48_000];
@@ -515,17 +590,24 @@ mod tests {
     }
 
     #[test]
-    fn phaser_cuts_deep_notches_at_mix_5_with_any_regeneration() {
+    fn phaser_cuts_deep_notches_with_any_regeneration() {
         for color in [0.0, 1.0] {
-            let c = ModulationControls {
-                kind: ModulationKind::Phaser,
-                depth: 0.0,
-                tone: color,
-                mix: 0.5,
-                ..Default::default()
-            };
+            let mut p = Phaser::default();
+            p.resize(SR);
             // Held still at 530 Hz, four equal stages cancel at tan(22.5 deg) times that.
-            let level = rms(&run(c, &sine(530.0 * 0.41421, 24_000))[12_000..]);
+            let k = Knobs {
+                rate: 0.0,
+                depth: 0.0,
+                color,
+            };
+            let y: Vec<f32> = sine(530.0 * 0.41421, 24_000)
+                .into_iter()
+                .map(|x| {
+                    let (wet, level) = p.process(x, 0.0, k);
+                    level * (x + wet)
+                })
+                .collect();
+            let level = rms(&y[12_000..]);
             assert!(level < 0.02, "notch at color {color}: {level}");
         }
     }
@@ -552,20 +634,20 @@ mod tests {
     }
 
     #[test]
-    fn vibe_at_mix_10_throbs_a_little_and_at_mix_5_cancels() {
-        let at = |mix| {
+    fn vibe_throbs_a_little_on_vibrato_and_cancels_on_chorus() {
+        let at = |switch| {
             let c = ModulationControls {
                 kind: ModulationKind::Vibe,
                 rate_hz: 2.0,
                 depth: 1.0,
-                mix,
+                switch,
                 ..Default::default()
             };
             level_range(&run(c, &tone(48_000)))
         };
-        let (lo, hi) = at(1.0);
+        let (lo, hi) = at(true);
         assert!(hi / lo > 1.02 && hi / lo < 1.6, "vibrato {lo}..{hi}");
-        let (lo, hi) = at(0.5);
+        let (lo, hi) = at(false);
         assert!(hi / lo > 2.0, "chorus {lo}..{hi}");
     }
 
@@ -573,16 +655,14 @@ mod tests {
     fn rotary_level_peaks_as_the_horn_faces_the_mic() {
         let c = ModulationControls {
             kind: ModulationKind::Rotary,
-            rate_hz: 5.0,
-            depth: 1.0,
             tone: 1.0,
-            mix: 1.0,
-            on: true,
+            switch: true,
+            ..Default::default()
         };
         let y = run(c, &sine(3_000.0, 48_000));
-        // Whole turns of 9600 samples: facing at the start, away in the middle.
-        let facing = rms(&y[38_160..38_640]);
-        let away = rms(&y[42_960..43_440]);
+        // A turn is 7164 samples: facing at the start, away in the middle.
+        let facing = rms(&y[35_580..36_060]);
+        let away = rms(&y[39_162..39_642]);
         assert!(facing > 1.8 * away, "facing {facing}, away {away}");
     }
 
@@ -625,6 +705,54 @@ mod tests {
             let db = 20.0 * (rms(&run(c, &x)) / rms(&x)).log10();
             assert!(db.abs() < 3.0, "{kind:?}: {db} dB");
         }
+    }
+
+    #[test]
+    fn controls_the_original_lacks_do_nothing() {
+        use ModulationKind::*;
+        // Rate, depth, color, mix, switch, volume: which ones each type has.
+        let has = |kind| match kind {
+            Chorus => [true, true, false, false, false, false],
+            Flanger => [true, true, true, false, true, false],
+            Phaser => [true, false, false, false, true, false],
+            Detune => [false, true, true, true, false, false],
+            Tremolo => [true, true, false, false, false, false],
+            Vibe => [true, true, false, false, true, true],
+            Rotary => [false, false, true, false, true, false],
+        };
+        let x = tone(24_000);
+        for kind in ModulationKind::ALL {
+            let c = ModulationControls {
+                kind,
+                ..Default::default()
+            };
+            let changed = [
+                ModulationControls { rate_hz: 3.0, ..c },
+                ModulationControls { depth: 0.9, ..c },
+                ModulationControls { tone: 0.1, ..c },
+                ModulationControls { mix: 0.9, ..c },
+                ModulationControls { switch: true, ..c },
+                ModulationControls { volume: 0.5, ..c },
+            ];
+            let y = run(c, &x);
+            for (i, (other, has)) in changed.into_iter().zip(has(kind)).enumerate() {
+                assert_eq!(run(other, &x) != y, has, "{kind:?}, control {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn filter_matrix_holds_the_sweep_still() {
+        let c = |switch| ModulationControls {
+            kind: ModulationKind::Flanger,
+            rate_hz: 2.0,
+            switch,
+            ..Default::default()
+        };
+        let (lo, hi) = level_range(&run(c(false), &tone(48_000)));
+        assert!(hi / lo > 1.5, "sweeping {lo}..{hi}");
+        let (lo, hi) = level_range(&run(c(true), &tone(48_000)));
+        assert!(hi / lo < 1.05, "held {lo}..{hi}");
     }
 
     #[test]
