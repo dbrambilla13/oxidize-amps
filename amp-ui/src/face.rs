@@ -296,6 +296,7 @@ impl Binding {
             | Binding::DelayOn
             | Binding::ModOn
             | Binding::ModKind
+            | Binding::ModSwitch
             | Binding::PedalOn
             | Binding::PedalType
             | Binding::GateOn
@@ -334,6 +335,7 @@ impl Binding {
             | Binding::ModDepth
             | Binding::ModTone
             | Binding::ModMix
+            | Binding::ModVolume
             | Binding::ReverbDecay
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
@@ -353,6 +355,7 @@ impl Binding {
             },
             Binding::DelayOn
             | Binding::ModOn
+            | Binding::ModSwitch
             | Binding::Jumped
             | Binding::SpeakerLoad
             | Binding::AmpOn

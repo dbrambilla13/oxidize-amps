@@ -493,8 +493,6 @@ impl DelayParams {
             feedback: knob_at(&format!("{name} feedback"), d.feedback),
             tone: knob_at(&format!("{name} tone"), d.tone),
             mix: knob_at(&format!("{name} mix"), d.mix),
-            switch: BoolParam::new(format!("{name} switch"), d.switch),
-            volume: knob_at(&format!("{name} volume"), d.volume),
         }
     }
 }
@@ -542,6 +540,8 @@ impl ModParams {
             depth: knob_at(&format!("{name} depth"), d.depth),
             tone: knob_at(&format!("{name} color"), d.tone),
             mix: knob_at(&format!("{name} mix"), d.mix),
+            switch: BoolParam::new(format!("{name} switch"), d.switch),
+            volume: knob_at(&format!("{name} volume"), d.volume),
         }
     }
 }
