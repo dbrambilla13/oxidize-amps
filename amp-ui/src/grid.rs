@@ -156,6 +156,35 @@ impl BlockId {
     }
 }
 
+/// What a cell holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cell {
+    Block(BlockId),
+    /// A block this version cannot play, from a newer one: silent, but kept where it is.
+    /// `code` may be a known kind's, with a copy or a model this version does not have.
+    Missing {
+        code: char,
+        copy: u8,
+    },
+}
+
+impl Cell {
+    /// What makes it unique in the grid.
+    fn key(self) -> (char, u8) {
+        match self {
+            Cell::Block(id) => (id.kind.code(), id.copy),
+            Cell::Missing { code, copy } => (code, copy),
+        }
+    }
+
+    fn block(self) -> Option<BlockId> {
+        match self {
+            Cell::Block(id) => Some(id),
+            Cell::Missing { .. } => None,
+        }
+    }
+}
+
 /// The columns a branch covers, both ends included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
@@ -168,7 +197,7 @@ pub struct Span {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Grid {
     cols: u8,
-    cells: [[Option<BlockId>; MAX_COLS]; MAX_ROWS],
+    cells: [[Option<Cell>; MAX_COLS]; MAX_ROWS],
     /// `spans[0]` is unused: the main row spans every column. A branch row without a span is
     /// not in the grid.
     spans: [Option<Span>; MAX_ROWS],
@@ -180,9 +209,13 @@ impl Default for Grid {
     /// In, pedal, amp, cabinet, two empty columns, Out: the rack's default with its ends.
     fn default() -> Self {
         let mut grid = Self::empty(5);
-        grid.cells[0][0] = Some(BlockId::new(BlockKind::Overdrive, 0));
-        grid.cells[0][1] = Some(BlockId::new(BlockKind::Amp, 0));
-        grid.cells[0][2] = Some(BlockId::new(BlockKind::Cab, 0));
+        for (cell, kind) in
+            grid.cells[0]
+                .iter_mut()
+                .zip([BlockKind::Overdrive, BlockKind::Amp, BlockKind::Cab])
+        {
+            *cell = Some(Cell::Block(BlockId::new(kind, 0)));
+        }
         grid
     }
 }
@@ -205,11 +238,12 @@ impl Grid {
         let mut grid = Self::empty(RACK_SLOTS as u8);
         for (col, cell) in grid.cells[0].iter_mut().enumerate().take(RACK_SLOTS) {
             *cell = match (bits >> (4 * col)) & 0xf {
-                1 => Some(BlockId::new(BlockKind::Overdrive, 0)),
-                2 => Some(BlockId::new(BlockKind::Amp, 0)),
-                3 => Some(BlockId::new(BlockKind::Cab, 0)),
+                1 => Some(BlockKind::Overdrive),
+                2 => Some(BlockKind::Amp),
+                3 => Some(BlockKind::Cab),
                 _ => None,
-            };
+            }
+            .map(|kind| Cell::Block(BlockId::new(kind, 0)));
         }
         if grid.valid() { grid } else { Self::default() }
     }
@@ -223,11 +257,53 @@ impl Grid {
         1 + self.spans[1..].iter().take_while(|s| s.is_some()).count()
     }
 
+    /// The block at (`row`, `col`); `None` for an empty cell and for a missing block.
     pub fn get(&self, row: usize, col: usize) -> Option<BlockId> {
+        self.cell(row, col).and_then(Cell::block)
+    }
+
+    fn cell(&self, row: usize, col: usize) -> Option<Cell> {
         if row < self.rows() && col < self.cols() {
             self.cells[row][col]
         } else {
             None
+        }
+    }
+
+    pub fn is_empty(&self, row: usize, col: usize) -> bool {
+        self.cell(row, col).is_none()
+    }
+
+    /// Whether a block this version cannot play is in the grid: `id`, or with `None` any whose
+    /// kind it does not know.
+    pub fn is_missing(&self, id: Option<BlockId>) -> bool {
+        self.cells
+            .iter()
+            .flatten()
+            .flatten()
+            .any(|cell| match cell {
+                Cell::Block(_) => false,
+                Cell::Missing { code, copy } => {
+                    BlockKind::from_code(*code).map(|kind| BlockId::new(kind, *copy)) == id
+                }
+            })
+    }
+
+    /// Whether any block of the grid is missing.
+    pub fn any_missing(&self) -> bool {
+        let mut cells = self.cells.iter().flatten().flatten();
+        cells.any(|cell| cell.block().is_none())
+    }
+
+    /// Keep `id`'s place but do not play it: it is a model this version does not have.
+    pub fn set_missing(&mut self, id: BlockId) {
+        for cell in self.cells.iter_mut().flatten() {
+            if *cell == Some(Cell::Block(id)) {
+                *cell = Some(Cell::Missing {
+                    code: id.kind.code(),
+                    copy: id.copy,
+                });
+            }
         }
     }
 
@@ -255,7 +331,7 @@ impl Grid {
     pub fn position(&self, id: BlockId) -> Option<(usize, usize)> {
         (0..self.rows())
             .flat_map(|r| (0..self.cols()).map(move |c| (r, c)))
-            .find(|&(r, c)| self.cells[r][c] == Some(id))
+            .find(|&(r, c)| self.cells[r][c] == Some(Cell::Block(id)))
     }
 
     pub fn contains(&self, id: BlockId) -> bool {
@@ -275,7 +351,7 @@ impl Grid {
                 }
             }
             for (row, cells) in self.cells.iter().enumerate().take(rows) {
-                if let Some(id) = cells[col] {
+                if let Some(id) = cells[col].and_then(Cell::block) {
                     step(Step::Block { row, id });
                 }
             }
@@ -296,17 +372,17 @@ impl Grid {
     pub fn stereo_reverb(&self) -> Option<BlockId> {
         let (col, id) = (0..self.cols())
             .rev()
-            .find_map(|c| self.cells[0][c].map(|id| (c, id)))?;
+            .find_map(|c| self.get(0, c).map(|id| (c, id)))?;
         let merged =
             (1..self.rows()).all(|r| self.spans[r].is_none_or(|s| (s.last as usize) < col));
         (id.kind == BlockKind::Reverb && merged).then_some(id)
     }
 
-    /// The first copy of `kind` not in the grid, for adding one.
+    /// The first copy of `kind` not in the grid, not even as a missing block, for adding one.
     pub fn free_copy(&self, kind: BlockKind) -> Option<BlockId> {
         (0..kind.copies())
             .map(|c| BlockId::new(kind, c))
-            .find(|id| !self.contains(*id))
+            .find(|id| !self.contains(*id) && !self.is_missing(Some(*id)))
     }
 
     fn valid(&self) -> bool {
@@ -329,13 +405,14 @@ impl Grid {
                 return false;
             }
             for (c, cell) in row.iter().enumerate() {
-                let Some(id) = cell else { continue };
+                let Some(cell) = cell else { continue };
                 let inside =
                     span.is_some_and(|s| (s.first as usize..=s.last as usize).contains(&c));
-                if !inside || id.copy >= id.kind.copies() || seen[..n].contains(&Some(*id)) {
+                let playable = cell.block().is_none_or(|id| id.copy < id.kind.copies());
+                if !inside || !playable || seen[..n].contains(&Some(cell.key())) {
                     return false;
                 }
-                seen[n] = Some(*id);
+                seen[n] = Some(cell.key());
                 n += 1;
             }
         }
@@ -356,7 +433,7 @@ impl Grid {
     pub fn place(&mut self, id: BlockId, row: usize, col: usize) -> bool {
         self.try_change(|g| {
             row < g.rows() && col < g.cols() && g.cells[row][col].is_none() && {
-                g.cells[row][col] = Some(id);
+                g.cells[row][col] = Some(Cell::Block(id));
                 true
             }
         })
@@ -508,7 +585,8 @@ impl Grid {
     /// The grid as text, for the host's project:
     /// `g1;<cols>;<io>;<row>;<row>…`, where `<io>` is `i`, `o`, both or `-`, and each row is
     /// `<first>-<last>:` (branches only) followed by one cell per column of its span: `-` for
-    /// empty, or a kind code and the copy, such as `a0`.
+    /// empty, or a kind code and the copy, such as `a0`; a `?` after them marks a missing block
+    /// whose code and copy this version would otherwise play.
     pub fn encode(&self) -> String {
         let mut out = format!("g1;{}", self.cols);
         let io = match (self.input, self.output) {
@@ -527,7 +605,12 @@ impl Grid {
             }
             let cells: Vec<String> = (span.first..=span.last)
                 .map(|c| match self.cells[r][c as usize] {
-                    Some(id) => format!("{}{}", id.kind.code(), id.copy),
+                    Some(cell) => {
+                        let (code, copy) = cell.key();
+                        let marked = cell.block().is_none()
+                            && BlockKind::from_code(code).is_some_and(|k| copy < k.copies());
+                        format!("{code}{copy}{}", if marked { "?" } else { "" })
+                    }
                     None => "-".into(),
                 })
                 .collect();
@@ -536,8 +619,9 @@ impl Grid {
         out
     }
 
-    /// The grid stored by [`Grid::encode`]. Blocks of unknown kinds (from a newer version)
-    /// become empty cells; anything else unreadable or invalid gives `None`.
+    /// The grid stored by [`Grid::encode`]. Blocks this version cannot play (from a newer
+    /// one: an unknown kind, or one copy too many) are kept as missing; anything else unreadable
+    /// or invalid gives `None`.
     pub fn decode(text: &str) -> Option<Self> {
         let mut parts = text.split(';');
         if parts.next()? != "g1" {
@@ -583,8 +667,14 @@ impl Grid {
                 grid.cells[r][col] = match chars.next()? {
                     '-' => None,
                     code => {
-                        let copy: u8 = chars.as_str().parse().ok()?;
-                        BlockKind::from_code(code).map(|kind| BlockId::new(kind, copy))
+                        let text = chars.as_str();
+                        let copy: u8 = text.strip_suffix('?').unwrap_or(text).parse().ok()?;
+                        Some(match BlockKind::from_code(code) {
+                            Some(kind) if copy < kind.copies() && !text.ends_with('?') => {
+                                Cell::Block(BlockId::new(kind, copy))
+                            }
+                            _ => Cell::Missing { code, copy },
+                        })
                     }
                 };
             }
@@ -757,15 +847,26 @@ mod tests {
     }
 
     #[test]
-    fn bad_text_is_refused_and_unknown_blocks_dropped() {
+    fn bad_text_is_refused_and_unknown_blocks_kept() {
         assert_eq!(Grid::decode(""), None);
         assert_eq!(Grid::decode("g2;5;io;-,-,-,-,-"), None);
         assert_eq!(Grid::decode("g1;5;io;-,-"), None, "wrong cell count");
         assert_eq!(Grid::decode("g1;3;io;a0,a0,-"), None, "same block twice");
-        assert_eq!(Grid::decode("g1;3;io;a5,-,-"), None, "copy out of range");
-        let g = Grid::decode("g1;3;io;o0,z0,a0").expect("unknown kind becomes empty");
-        assert_eq!(g.get(0, 1), None);
-        assert_eq!(g.get(0, 2), Some(id(Amp, 0)));
+        assert_eq!(Grid::decode("g1;3;io;z0,z0,-"), None, "same missing twice");
+        // From a newer version: an unknown kind, one copy too many, a model it does not have.
+        let text = "g1;5;io;o0?,z0,a5,a0,-";
+        let mut g = Grid::decode(text).expect("missing blocks are kept");
+        assert_eq!(g.encode(), text);
+        assert_eq!((g.get(0, 1), g.get(0, 3)), (None, Some(id(Amp, 0))));
+        assert!(g.is_missing(None) && g.is_missing(Some(id(Amp, 5))) && !g.is_empty(0, 1));
+        let mut steps = 0;
+        g.for_each_step(|_| steps += 1);
+        assert_eq!(steps, 1, "only the amp plays");
+        // Its copy is taken; it moves and goes like any block.
+        assert_eq!(g.free_copy(Overdrive), Some(id(Overdrive, 1)));
+        assert!(!g.remove_col(1) && g.move_block((0, 1), (0, 4)) && g.remove(0, 4));
+        assert_eq!(g.replace(0, 0, Overdrive), Some(id(Overdrive, 0)));
+        assert_eq!(g.encode(), "g1;5;io;o0,-,a5,a0,-");
     }
 
     #[test]

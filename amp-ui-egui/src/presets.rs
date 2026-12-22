@@ -77,6 +77,20 @@ fn stripped(s: &Snapshot) -> Snapshot {
     s
 }
 
+/// A small framed line over the bottom bar.
+fn bubble(ui: &Ui, id: &str, pivot: Align2, at: egui::Pos2, add: impl FnOnce(&mut Ui)) {
+    egui::Area::new(egui::Id::NULL.with(id))
+        .order(Order::Foreground)
+        .pivot(pivot)
+        .fixed_pos(at)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style())
+                .fill(BLACK)
+                .stroke(egui::Stroke::new(1.0, GREY))
+                .show(ui, |ui| ui.horizontal(add));
+        });
+}
+
 fn label(bank: usize, slot: usize) -> String {
     format!("{}{}", bank_name(bank), slot + 1)
 }
@@ -133,7 +147,7 @@ impl PresetBar {
             }
             self.expect = None;
         }
-        let grid = host.grid().encode();
+        let grid = host.grid();
         let work = self.work.get_or_insert_with(|| Preset::capture(host, ""));
         if self.scene > 0 && !work.has_scene(self.scene) {
             // An empty scene starts as a copy of the sound it was chosen on.
@@ -146,7 +160,7 @@ impl PresetBar {
                 _ => {}
             }
         }
-        work.track(self.scene, &live, grid);
+        work.track(self.scene, &live, &grid);
         if std::mem::take(&mut self.rebase) && settled {
             self.saved = Some(work.clone());
         }
@@ -184,6 +198,10 @@ impl PresetBar {
         let Some(p) = Bank::load(&self.dir, bank).slots[slot].clone() else {
             return;
         };
+        if p.chain().is_none() {
+            self.say(format!("{} needs a newer version", label(bank, slot)));
+            return;
+        }
         // A sound that was never saved is kept too.
         self.undo = match (self.dirty() || self.loaded.is_none(), &self.work) {
             (true, Some(work)) => Some(Undo {
@@ -194,7 +212,21 @@ impl PresetBar {
             }),
             _ => None,
         };
+        let irs: Vec<String> = p.blocks.iter().filter_map(|b| b.ir.clone()).collect();
         self.enter(Some((bank, slot)), p.clone(), p, 0, host);
+        // A file added since the last scan is not missing.
+        let absent = |host: &dyn Host| {
+            let gone = |n: &&String| !n.is_empty() && !host.irs().contains(n);
+            irs.iter().find(gone).cloned()
+        };
+        if absent(host).is_some() {
+            host.rescan_irs();
+        }
+        if let Some(ir) = absent(host) {
+            self.say(format!("IR missing: {ir}"));
+        } else if host.grid().any_missing() {
+            self.say("Some blocks need a newer version");
+        }
     }
 
     fn undo(&mut self, host: &mut dyn Host) {
@@ -411,8 +443,7 @@ impl PresetBar {
         ui.add_space(10.0);
         ui.label(RichText::new("SCENE").small().color(GREY));
         self.scene_pads(ui, host);
-        self.show_note(ui);
-
+        self.show_note(ui, name_rect);
         self.undo_note(ui, name_rect, host);
         self.browser(ui.ctx(), name_rect, host);
         if std::mem::take(&mut self.reveal) {
@@ -477,23 +508,11 @@ impl PresetBar {
             None => "Unsaved sound discarded".to_string(),
         };
         let mut undo = false;
-        egui::Area::new(egui::Id::NULL.with("undo"))
-            .order(Order::Foreground)
-            .pivot(Align2::RIGHT_BOTTOM)
-            .fixed_pos(pos2(name_rect.right(), name_rect.top() - 6.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style())
-                    .fill(BLACK)
-                    .stroke(egui::Stroke::new(1.0, GREY))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(text).small().color(WHITE));
-                            if ui.button(RichText::new("Undo").color(ACCENT)).clicked() {
-                                undo = true;
-                            }
-                        });
-                    });
-            });
+        let at = pos2(name_rect.right(), name_rect.top() - 6.0);
+        bubble(ui, "undo", Align2::RIGHT_BOTTOM, at, |ui| {
+            ui.label(RichText::new(text).small().color(WHITE));
+            undo = ui.button(RichText::new("Undo").color(ACCENT)).clicked();
+        });
         if undo {
             self.undo(host);
         }
@@ -501,14 +520,20 @@ impl PresetBar {
         ui.ctx().request_repaint_after(Duration::from_millis(250));
     }
 
-    fn show_note(&mut self, ui: &mut Ui) {
-        if let Some((text, at)) = &self.note {
-            if at.elapsed() < NOTE_TIME {
-                ui.label(RichText::new(text).small().color(ACCENT));
-            } else {
-                self.note = None;
-            }
+    /// Beside [`PresetBar::undo_note`], over the bar: the bar itself has no room left.
+    fn show_note(&mut self, ui: &mut Ui, name_rect: egui::Rect) {
+        let Some((text, since)) = &self.note else {
+            return;
+        };
+        if since.elapsed() > NOTE_TIME {
+            self.note = None;
+            return;
         }
+        let at = pos2(name_rect.right() + 8.0, name_rect.top() - 6.0);
+        bubble(ui, "note", Align2::LEFT_BOTTOM, at, |ui| {
+            ui.label(RichText::new(text).small().color(ACCENT));
+        });
+        ui.ctx().request_repaint_after(Duration::from_millis(250));
     }
 
     /// The browser above the name box.
