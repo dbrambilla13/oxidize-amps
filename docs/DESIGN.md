@@ -952,6 +952,22 @@ Rules of the audio path (`Amp::process` and everything it calls):
   processes the channel chosen with **Input channel** (Input 1 or Input 2, id `inch`) and
   copies it to every output. Layouts: 1→1, 2→2 and 1→2.
 
+## Tuner
+
+`amp-core::tuner` reads the guitar's input on the window's thread, never on the audio thread.
+One clear note (YIN) is shown against the nearest open string of the tuning. A polyphonic read
+(each open string looked for near its own note in one spectrum, ported from the author's other
+app: `PolyAnalyzer`, `StrumTracker`) is in the code but **off** (`Tuner::strum`): it did not
+hold up with a real guitar, and a better one is a follow-up of DBR-191. The audio thread only
+copies the latest 8192 input samples into a ring (`LevelShared`, `try_lock`, a block is dropped
+if the window is reading) while the tuner is on, and the host mutes its output with a 15 ms
+fade (`LevelStage::mute`; the plugin on closing its editor turns the tuner off, so it is never
+left muted). Tunings: five fixed guitar ones plus a custom one (six notes dragged in the
+window), saved when changed in `Music/Oxidize Amps/custom-tuning.txt`, shared by the app and
+the plugin (not part of presets). Notes are spelled with `#` (the window's font has no ♯/♭).
+`cargo run -p amp-ui-egui --example tuner` shows the window over one synthetic string
+(`AMP_TUNER_SCENE`, `AMP_TUNER_TUNING`); under Xvfb `import -window root` takes the screenshot.
+
 ## Interface
 
 The plugin window is a **grid of blocks** (see "Grid" below), with the signal going from
