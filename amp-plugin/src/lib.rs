@@ -458,7 +458,7 @@ impl ModParams {
             .with_unit(" Hz")
             .with_value_to_string(formatters::v2s_f32_rounded(2)),
             depth: knob_at(&format!("{name} depth"), d.depth),
-            tone: knob_at(&format!("{name} tone"), d.tone),
+            tone: knob_at(&format!("{name} color"), d.tone),
             mix: knob_at(&format!("{name} mix"), d.mix),
         }
     }
