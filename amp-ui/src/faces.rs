@@ -354,7 +354,7 @@ static TAPE: [Control; 5] = [
 
 static OVERDRIVE_DRAWING: [Shape; 3] = pedal_drawing("OVERDRIVE");
 static GOLD_DRAWING: [Shape; 3] = pedal_drawing("GOLD HORSE");
-static BLUE_DRAWING: [Shape; 3] = pedal_drawing("BLUE PRE");
+static RED_DRAWING: [Shape; 3] = pedal_drawing("RED PRE");
 static CLEAN_DRAWING: [Shape; 3] = pedal_drawing("CLEAN LIFT");
 static RANGE_DRAWING: [Shape; 3] = pedal_drawing("RANGE BOOSTER");
 static MID_DRAWING: [Shape; 3] = pedal_drawing("MID BOOSTER");
@@ -365,7 +365,7 @@ fn pedal(kind: OverdriveKind) -> Face {
     let (drawing, controls): (&'static [Shape], &'static [Control]) = match kind {
         Green | Yellow => (&OVERDRIVE_DRAWING, &OVERDRIVE),
         Gold => (&GOLD_DRAWING, &GOLD),
-        Blue => (&BLUE_DRAWING, &TWO_BAND),
+        Blue => (&RED_DRAWING, &TWO_BAND),
         Clean => (&CLEAN_DRAWING, &TWO_BAND),
         OverdriveKind::Treble => (&RANGE_DRAWING, &RANGE),
         OverdriveKind::Mid => (&MID_DRAWING, &SPECTRUM),
