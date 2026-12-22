@@ -185,6 +185,12 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
     for (i, control) in face.controls.iter().enumerate() {
         let id = id.with(("control", i));
         match control.kind {
+            ControlKind::Knob if is_idle(host, control) => {
+                let mut p = d.p.clone();
+                p.multiply_opacity(0.35);
+                let d = Draw { p, editable: false };
+                knob(ui, host, &d, xf, control, id);
+            }
             ControlKind::Knob => knob(ui, host, d, xf, control, id),
             ControlKind::Toggle => toggle(ui, host, d, xf, control, id),
             ControlKind::Footswitch => footswitch(ui, host, d, xf, control, id),
@@ -215,6 +221,14 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
             }
         }
     }
+}
+
+/// Whether `control` does nothing as the block is set: Detune's voices do not move, so it has no Rate.
+fn is_idle(host: &dyn Host, control: &Control) -> bool {
+    let kind = Binding::ModKind;
+    control.binding == Some(Binding::ModRate)
+        && face::mod_kind_at(kind.scale().plain(host.value(kind)))
+            == amp_core::ModulationKind::Detune
 }
 
 /// The interaction of a control, or none when the face is only shown.
