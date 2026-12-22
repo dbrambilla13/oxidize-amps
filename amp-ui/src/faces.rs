@@ -255,25 +255,31 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
 const PEDAL_W: f32 = 176.0;
 const PEDAL_H: f32 = 360.0;
 
-static PEDAL_DRAWING: [Shape; 3] = [
-    Shape::Rect {
-        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
-        radius: 10.0,
-        ink: Ink::Primary,
-    },
-    Shape::Text {
-        at: pt(102.0, 30.0),
-        text: "CHECK",
-        size: TextSize::Small,
-        ink: Ink::Secondary,
-    },
-    Shape::Text {
-        at: pt(88.0, 214.0),
-        text: "OVERDRIVE",
-        size: TextSize::Title,
-        ink: Ink::Primary,
-    },
-];
+static PEDAL_DRAWING: [Shape; 3] = pedal_drawing("OVERDRIVE");
+/// The same pedal while it is a booster.
+pub static BOOST_DRAWING: [Shape; 3] = pedal_drawing("BOOST");
+
+const fn pedal_drawing(name: &'static str) -> [Shape; 3] {
+    [
+        Shape::Rect {
+            rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+            radius: 10.0,
+            ink: Ink::Primary,
+        },
+        Shape::Text {
+            at: pt(102.0, 30.0),
+            text: "CHECK",
+            size: TextSize::Small,
+            ink: Ink::Secondary,
+        },
+        Shape::Text {
+            at: pt(88.0, 214.0),
+            text: name,
+            size: TextSize::Title,
+            ink: Ink::Primary,
+        },
+    ]
+}
 
 static PEDAL: [Control; 6] = [
     Control::widget(ControlKind::Led, "Check", Rect::new(65.0, 25.0, 75.0, 35.0))
