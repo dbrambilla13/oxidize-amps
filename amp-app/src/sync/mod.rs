@@ -123,9 +123,7 @@ impl Sync {
                         Plan::sent(&mut self.state.links, push);
                     }
                     self.save_state();
-                    if all {
-                        self.line = "Synced".into();
-                    } else {
+                    if !all {
                         // Another computer was faster: look again.
                         self.next = Instant::now();
                     }
