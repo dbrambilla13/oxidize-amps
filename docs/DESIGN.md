@@ -952,6 +952,18 @@ Rules of the audio path (`Amp::process` and everything it calls):
   processes the channel chosen with **Input channel** (Input 1 or Input 2, id `inch`) and
   copies it to every output. Layouts: 1→1, 2→2 and 1→2.
 
+## Tuner
+
+`amp-core::tuner` reads the guitar's input on the window's thread, never on the audio thread.
+One clear note (YIN) is a single string, shown against the nearest open string. When YIN hears no
+clear note, a polyphonic read looks for each open string of the tuning near its own note in one
+spectrum (fundamental or the loudest 2nd to 4th harmonic no other string shares), so a strum
+shows every string at once. Ported from the author's other app. The audio thread only copies the
+latest 8192 input samples into a ring (`LevelShared`, `try_lock`, a block is dropped if the
+window is reading) while the tuner is on, and the host mutes its output (the plugin on closing
+its editor turns the tuner off, so it is never left muted). Shortcut: the mute is a hard cut, add
+a short fade if it clicks. Tunings are fixed for guitar; custom per-string notes are not yet.
+
 ## Interface
 
 The plugin window is a **grid of blocks** (see "Grid" below), with the signal going from

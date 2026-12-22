@@ -4,6 +4,12 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## Unreleased
+
+- **Tuner** in the app and the plugin (button at the top right): it listens to the guitar's input,
+  reads all six strings at once from a strum or one string at a time, and mutes the output while
+  it is open. Standard, half and whole step down, drop D and drop C, and A4 from 430 to 450 Hz.
+
 ## 0.4.0-beta.3
 
 Test version: seven modulation pedals and four boosters.

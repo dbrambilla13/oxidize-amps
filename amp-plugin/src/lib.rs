@@ -1221,6 +1221,11 @@ impl Plugin for AmpPlugin {
                 self.levels.after(first, &self.level_shared);
             }
         }
+        if self.level_shared.tuner_on() {
+            for channel in buffer.as_slice() {
+                channel.fill(0.0);
+            }
+        }
         ProcessStatus::Normal
     }
 }

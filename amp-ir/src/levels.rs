@@ -3,8 +3,10 @@
 //!
 //! The hand-over is atomics only, so the audio thread never waits.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
+use amp_core::tuner::STRUM_SAMPLES;
 use amp_core::{Calibration, InputCalibrator, OutputCalibrator};
 
 const IDLE: u8 = 0;
@@ -73,11 +75,31 @@ impl Slot {
     }
 }
 
-/// Between the window and the audio thread: the Input calibration and the Output one.
+/// The latest input samples, a circular buffer the tuner reads while it is on.
+#[derive(Debug)]
+struct TunerRing {
+    samples: Vec<f32>,
+    next: usize,
+}
+
+impl Default for TunerRing {
+    fn default() -> Self {
+        Self {
+            samples: vec![0.0; STRUM_SAMPLES],
+            next: 0,
+        }
+    }
+}
+
+/// Between the window and the audio thread: the Input calibration and the Output one, and the
+/// tuner (its switch, and a copy of the input for it to read).
 #[derive(Debug, Default)]
 pub struct LevelShared {
     input: Slot,
     output: Slot,
+    tuner_on: AtomicBool,
+    tuner_rate: AtomicU32,
+    tuner_ring: Mutex<TunerRing>,
 }
 
 impl LevelShared {
@@ -97,6 +119,26 @@ impl LevelShared {
 
     pub fn output_state(&self) -> CalibrationState {
         self.output.state()
+    }
+
+    /// Turn the tuner on or off. While it is on the host mutes its output (see
+    /// [`Self::tuner_on`]) and the audio thread keeps the latest input for [`Self::tuner_input`].
+    pub fn set_tuner(&self, on: bool) {
+        self.tuner_on.store(on, Ordering::Release);
+    }
+
+    pub fn tuner_on(&self) -> bool {
+        self.tuner_on.load(Ordering::Acquire)
+    }
+
+    /// The latest [`STRUM_SAMPLES`] of the input, oldest first, and their sample rate. Window
+    /// thread only: it may wait for the audio thread's short copy.
+    pub fn tuner_input(&self, out: &mut Vec<f32>) -> f32 {
+        let ring = self.tuner_ring.lock().unwrap_or_else(|e| e.into_inner());
+        out.clear();
+        out.extend_from_slice(&ring.samples[ring.next..]);
+        out.extend_from_slice(&ring.samples[..ring.next]);
+        f32::from_bits(self.tuner_rate.load(Ordering::Relaxed))
     }
 
     /// A finished calibration's result, once; then back to idle. The Input's first.
@@ -129,6 +171,20 @@ impl LevelStage {
 
     /// Call with the raw guitar block, before the Input gain and the amp.
     pub fn before(&mut self, raw: &[f32], shared: &LevelShared) {
+        if shared.tuner_on() {
+            shared
+                .tuner_rate
+                .store(self.sample_rate.to_bits(), Ordering::Relaxed);
+            // A block the window is reading is dropped: the tuner reads a few times a second.
+            if let Ok(mut ring) = shared.tuner_ring.try_lock() {
+                let len = ring.samples.len();
+                for &x in raw {
+                    let at = ring.next;
+                    ring.samples[at] = x;
+                    ring.next = (at + 1) % len;
+                }
+            }
+        }
         if shared.input.request.swap(false, Ordering::Acquire) {
             self.input.start(self.sample_rate);
         }
@@ -153,6 +209,26 @@ impl LevelStage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tuner_keeps_the_latest_input_only_while_on() {
+        let shared = LevelShared::default();
+        let mut stage = LevelStage::new(48_000.0);
+        let mut got = Vec::new();
+        stage.before(&[1.0; 100], &shared);
+        shared.tuner_input(&mut got);
+        assert!(got.iter().all(|&x| x == 0.0));
+        shared.set_tuner(true);
+        let ramp: Vec<f32> = (0..STRUM_SAMPLES + 10).map(|i| i as f32).collect();
+        for block in ramp.chunks(100) {
+            stage.before(block, &shared);
+        }
+        let rate = shared.tuner_input(&mut got);
+        assert_eq!(rate, 48_000.0);
+        assert_eq!(got.len(), STRUM_SAMPLES);
+        assert_eq!(got.last().copied(), Some((STRUM_SAMPLES + 9) as f32));
+        assert_eq!(got.first().copied(), Some(10.0));
+    }
 
     #[test]
     fn calibration_round_trip() {

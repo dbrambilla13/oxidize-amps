@@ -436,6 +436,10 @@ impl OutputState {
             let right = &mut self.right[..n];
             self.rig.process(&self.grid, mono, Some(right));
             self.levels.after(mono, &self.shared.levels);
+            if self.shared.levels.tuner_on() {
+                mono.fill(0.0);
+                right.fill(0.0);
+            }
             let out = &mut data[done * self.channels..(done + n) * self.channels];
             for ((frame, &l), &r) in out
                 .chunks_exact_mut(self.channels)
