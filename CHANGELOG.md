@@ -6,8 +6,9 @@ it for players, in English.
 
 ## Unreleased
 
-- **Three boosters** in the overdrive pedal's Type menu: **Clean Lift**, a clean boost of up to
-  22 dB; **Range Booster**, a germanium treble booster; **Mid Booster**, a mid boost whose
+- **Four boosters** in the overdrive pedal's Type menu: **Clean Lift**, a clean boost of up to
+  22 dB; **Range Booster**, a germanium treble booster; **Tape Pre**, a warm
+  tape-echo style preamp from +3 to +20 dB; **Mid Booster**, a mid boost whose
   centre you sweep from 440 Hz to 4.8 kHz. The block menus list them under **Boost**.
 - Saved presets and projects keep their pedal. A host lane that automates the pedal's Type
   moves its steps this once: the list is now sized for future pedals (16 slots), so it will

@@ -230,6 +230,32 @@ impl OverdriveValues {
         ..Self::TS808
     };
 
+    /// Reference: Xotic EP Booster, a one-FET preamp after the Echoplex EP-3's: +3 dB at Drive 0
+    /// to +20 dB. Fitted to NAM captures of three units: a gentle roll-off from 5.2 kHz, the
+    /// "vintage" setting's treble cut (−8 dB from 2 kHz; Tone 0 here, noon is the flat one,
+    /// more is ours), and a stage that bends one way first and then hits the other end, so even
+    /// harmonics come before odd ones. The captures don't state volts: clipping near 3 V is
+    /// what a FET has on a 9 V supply.
+    pub const TAPE: Self = Self {
+        r_ground: 1e3,
+        c_ground: 10e-6,
+        r_drive: 400.0,
+        pot_drive: 8.6e3,
+        drive_audio: false,
+        diode_is: 4.7e-9,
+        diodes_up: 1e3,
+        diodes_down: 2.5,
+        rail: 3.2,
+        tone: ToneShape::Shelf {
+            hz: 2_000.0,
+            r_a: 6.6e3,
+            pot: 10e3,
+            r_b: 6.6e3,
+        },
+        top_hz: 5_200.0,
+        ..Self::CLEAN
+    };
+
     /// Reference: Boss SP-1 Spectrum, a single-band mid boost, as a function: a unity stage and
     /// a peaking EQ. Tone sweeps the centre with the original's 100k linear pot and 3.3 nF,
     /// 440 Hz to 4.8 kHz and 800 Hz at noon; Drive raises it from 0 to +15 dB (Q 1.2, ours).
@@ -299,10 +325,12 @@ pub enum OverdriveKind {
     Treble,
     /// Reference: Boss SP-1 Spectrum, a mid boost.
     Mid,
+    /// Reference: Xotic EP Booster, a FET preamp boost.
+    Tape,
 }
 
 impl OverdriveKind {
-    pub const ALL: [OverdriveKind; 7] = [
+    pub const ALL: [OverdriveKind; 8] = [
         OverdriveKind::Green,
         OverdriveKind::Yellow,
         OverdriveKind::Gold,
@@ -310,13 +338,14 @@ impl OverdriveKind {
         OverdriveKind::Clean,
         OverdriveKind::Treble,
         OverdriveKind::Mid,
+        OverdriveKind::Tape,
     ];
 
     /// The boosters come last in [`Self::ALL`]: the block menu lists them apart.
     pub fn is_booster(self) -> bool {
         matches!(
             self,
-            OverdriveKind::Clean | OverdriveKind::Treble | OverdriveKind::Mid
+            OverdriveKind::Clean | OverdriveKind::Treble | OverdriveKind::Mid | OverdriveKind::Tape
         )
     }
 
@@ -329,6 +358,7 @@ impl OverdriveKind {
             OverdriveKind::Clean => "Clean Lift",
             OverdriveKind::Treble => "Range Booster",
             OverdriveKind::Mid => "Mid Booster",
+            OverdriveKind::Tape => "Tape Pre",
         }
     }
 
@@ -341,6 +371,7 @@ impl OverdriveKind {
             OverdriveKind::Clean => OverdriveValues::CLEAN,
             OverdriveKind::Treble => OverdriveValues::TREBLE,
             OverdriveKind::Mid => OverdriveValues::MID,
+            OverdriveKind::Tape => OverdriveValues::TAPE,
         }
     }
 }
@@ -807,6 +838,34 @@ mod tests {
             assert!((5.0..6.0).contains(&g), "{hz} Hz: {g:.2}");
         }
         assert!(at(1.0, 0.5, 80.0) < 1.5 && at(1.0, 0.5, 8_000.0) < 1.5);
+    }
+
+    /// Against captures of the EP Booster (its flat and "vintage" settings).
+    #[test]
+    fn the_tape_preamp_follows_its_captures() {
+        let db = |x: f64| 20.0 * x.log10();
+        let at = |drive, tone, hz| db(gain(OverdriveKind::Tape, drive, tone, hz) / 2.0);
+        assert!((at(0.0, 0.5, 200.0) - 3.0).abs() < 0.3);
+        assert!((at(1.0, 0.5, 200.0) - 20.0).abs() < 0.3);
+        for (hz, flat, vintage) in [
+            (1_600.0, -0.4, -2.0),
+            (3_200.0, -1.4, -5.3),
+            (6_400.0, -4.0, -10.3),
+        ] {
+            for (tone, want) in [(0.5, flat), (0.0, vintage)] {
+                let g = at(0.5, tone, hz) - at(0.5, tone, 200.0);
+                assert!((g - want).abs() < 0.7, "{hz} Hz, Tone {tone}: {g:.1} dB");
+            }
+        }
+        // Near 1.4 V out the captures have 3 % of second harmonic and hardly any third.
+        let out = run_kind(OverdriveKind::Tape, 0.5, 0.5, 1_000.0, 0.24);
+        let h = |n| harmonic(&out, 1_000.0, n) / harmonic(&out, 1_000.0, 1.0);
+        assert!(
+            (0.02..0.05).contains(&h(2.0)) && h(2.0) > h(3.0),
+            "{} {}",
+            h(2.0),
+            h(3.0)
+        );
     }
 
     #[test]
