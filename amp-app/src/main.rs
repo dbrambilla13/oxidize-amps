@@ -799,6 +799,9 @@ impl eframe::App for App {
                     }
                     // Right to left: added from the window's edge inwards.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.sync.as_mut().is_some_and(|sync| sync.avatar(ui)) {
+                            self.dialog.open = !self.dialog.open;
+                        }
                         let label = RichText::new("Settings").color(if self.dialog.open {
                             ACCENT
                         } else {

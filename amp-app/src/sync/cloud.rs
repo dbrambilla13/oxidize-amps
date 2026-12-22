@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
+use eframe::egui::ColorImage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -48,6 +49,9 @@ pub struct Session {
     /// Seconds since 1970.
     #[serde(skip)]
     expires: u64,
+    /// Where the account's picture is, until it is fetched.
+    #[serde(skip)]
+    picture: Option<String>,
 }
 
 fn now() -> u64 {
@@ -149,10 +153,22 @@ impl Cloud {
                 refresh_token: text(&v["refresh_token"])?,
                 access_token: text(&v["access_token"])?,
                 expires: now() + v["expires_in"].as_u64()?,
+                picture: text(&v["user"]["user_metadata"]["avatar_url"]),
             })
         })();
         self.keep(session.ok_or_else(|| Error::Other("unexpected answer".into()))?);
         Ok(())
+    }
+
+    /// The account's picture, once per token. Without it the app shows the initial.
+    pub fn picture(&mut self) -> Option<ColorImage> {
+        let url = self.session.as_mut()?.picture.take()?;
+        if !from_google(&url) {
+            return None;
+        }
+        let mut answer = self.agent.get(url).call().ok()?;
+        let bytes = answer.body_mut().with_config().limit(1 << 20);
+        picture_from(&bytes.read_to_vec().ok()?)
     }
 
     /// A token good for the next request.
@@ -233,6 +249,19 @@ impl Cloud {
             .as_array()
             .is_some_and(|rows| !rows.is_empty()))
     }
+}
+
+/// The address comes from the account's data: fetch it only from Google.
+fn from_google(url: &str) -> bool {
+    url.strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next())
+        .is_some_and(|host| host.ends_with(".googleusercontent.com"))
+}
+
+fn picture_from(bytes: &[u8]) -> Option<ColorImage> {
+    let image = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let size = [image.width() as usize, image.height() as usize];
+    Some(ColorImage::from_rgba_unmultiplied(size, image.as_raw()))
 }
 
 fn read(answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, Error> {
@@ -367,6 +396,27 @@ mod tests {
     fn token(refresh: &str) -> Value {
         json!({"access_token": "acc", "refresh_token": refresh, "expires_in": 3600,
                "user": {"id": "u1", "email": "player@example.com"}})
+    }
+
+    #[test]
+    fn the_picture_comes_from_google_as_jpeg_or_png() {
+        assert!(from_google("https://lh3.googleusercontent.com/a/x=s96-c"));
+        for url in [
+            "http://lh3.googleusercontent.com/a",
+            "https://example.com/.googleusercontent.com",
+            "https://x.googleusercontent.com@example.com/a",
+            "https://x.googleusercontent.com:1@example.com",
+        ] {
+            assert!(!from_google(url), "{url}");
+        }
+        for format in [image::ImageFormat::Jpeg, image::ImageFormat::Png] {
+            let mut file = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(4, 3)
+                .write_to(&mut file, format)
+                .unwrap();
+            assert_eq!(picture_from(file.get_ref()).unwrap().size, [4, 3]);
+        }
+        assert!(picture_from(b"<html>").is_none());
     }
 
     #[test]

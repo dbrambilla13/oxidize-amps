@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use amp_ui::preset::{BANKS, Bank, Preset, SLOTS, bank_file};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
-use eframe::egui::{RichText, Ui};
+use eframe::egui::{Button, ColorImage, Image, RichText, Sense, TextureHandle, Ui, vec2};
 use serde::{Deserialize, Serialize};
 
 use cloud::{Cloud, Error};
@@ -28,6 +28,8 @@ const EVERY: Duration = Duration::from_secs(180);
 const LOOK: Duration = Duration::from_secs(3);
 /// What the last sync left, next to the banks.
 const STATE_FILE: &str = "sync.json";
+/// Across the account's picture in the top bar.
+const AVATAR: f32 = 26.0;
 
 #[derive(Default, Serialize, Deserialize)]
 struct State {
@@ -51,12 +53,17 @@ enum News {
     /// The changes that went through, and whether all of them did.
     Sent(Vec<Push>, bool),
     Failed(Error),
+    /// The account's picture, on its own after an answer.
+    Picture(ColorImage),
 }
 
 pub struct Sync {
     dir: PathBuf,
     state: State,
     account: Option<(String, String)>,
+    /// The account's picture as it came, and then on the graphics card.
+    image: Option<ColorImage>,
+    picture: Option<TextureHandle>,
     orders: Sender<Order>,
     news: Receiver<News>,
     cancel: Arc<AtomicBool>,
@@ -88,6 +95,8 @@ impl Sync {
             dir,
             state,
             account,
+            image: None,
+            picture: None,
             orders,
             news,
             cancel,
@@ -103,11 +112,13 @@ impl Sync {
     pub fn tick(&mut self) -> Vec<Place> {
         let mut changed = Vec::new();
         while let Ok(news) = self.news.try_recv() {
-            self.busy = false;
+            self.busy &= matches!(news, News::Picture(_));
             match news {
+                News::Picture(image) => self.image = Some(image),
                 News::In(user, email) => {
                     self.signing_in = false;
                     self.account = Some((user, email));
+                    self.picture = None;
                     self.next = Instant::now();
                 }
                 News::Out => {
@@ -218,6 +229,34 @@ impl Sync {
         }
     }
 
+    /// Who is signed in, for the top bar: the picture, or the initial until there is one. Nothing
+    /// when signed out. Returns whether it was clicked.
+    pub fn avatar(&mut self, ui: &mut Ui) -> bool {
+        let Some((_, email)) = &self.account else {
+            return false;
+        };
+        if let Some(image) = self.image.take() {
+            let texture = ui.ctx().load_texture("account", image, Default::default());
+            self.picture = Some(texture);
+        }
+        let size = vec2(AVATAR, AVATAR);
+        let round = AVATAR as u8 / 2;
+        let response = match &self.picture {
+            Some(texture) => ui.add(
+                Image::new(texture)
+                    .fit_to_exact_size(size)
+                    .corner_radius(round)
+                    .alt_text(email)
+                    .sense(Sense::click()),
+            ),
+            None => {
+                let initial: String = email.chars().take(1).flat_map(char::to_uppercase).collect();
+                ui.add(Button::new(initial).min_size(size).corner_radius(round))
+            }
+        };
+        response.on_hover_text(email).clicked()
+    }
+
     /// The settings dialog's section.
     pub fn show(&mut self, ui: &mut Ui) {
         ui.label(RichText::new("Sync presets").color(ACCENT));
@@ -277,6 +316,9 @@ fn work(mut cloud: Cloud, orders: &Receiver<Order>, news: &Sender<News>, cancel:
         };
         if news.send(answer.unwrap_or_else(News::Failed)).is_err() {
             return;
+        }
+        if let Some(image) = cloud.picture() {
+            let _ = news.send(News::Picture(image));
         }
     }
 }

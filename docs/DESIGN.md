@@ -1089,6 +1089,8 @@ talks to Supabase on a thread of its own, `mod` ties both to the files and the s
 - Sign-in: the system browser, Google through Supabase Auth with PKCE, back to
   `http://127.0.0.1:<port>/callback`. The session file sits next to the app's settings, readable by the
   player only.
+- The account's picture sits at the right end of the app's top bar and opens Settings; until it comes
+  (or offline) it is the email's initial. It is fetched from Google only and not stored.
 - Table (`supabase/migrations`): one row per preset with an id of its own, which it keeps when it
   changes slot, so that an online page and sharing can come later. The database checks the revision
   a save starts from, keeps what it replaced for 30 days, and lets each player reach only their rows.
