@@ -210,7 +210,7 @@ impl Host for PluginHost<'_> {
             Target::DelayType(p) => binding
                 .scale()
                 .travel(face::delay_kind_index(p.value().into()) as f32),
-            // Reserved types, not shown yet, read as the last one the panel has.
+            // Stay on the panel's steps if a host sends a position beyond them.
             Target::ModType(p) => binding
                 .scale()
                 .travel(p.value().to_index().min(face::MOD_KINDS.len() - 1) as f32),

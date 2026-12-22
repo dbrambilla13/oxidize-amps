@@ -100,8 +100,8 @@ enum ModType {
     #[id = "chorus"]
     #[name = "Chorus"]
     Chorus,
-    // Reserved now, implemented in later versions: hosts store an enum's automation as
-    // position / (count - 1), so the list must not grow. Until then they play as the chorus.
+    // Hosts store an enum's automation as position / (count - 1), so this list must never
+    // grow or change order. The order is the panel's (`face::MOD_KINDS`).
     #[id = "flanger"]
     #[name = "Flanger"]
     Flanger,
@@ -131,7 +131,7 @@ impl From<ModType> for ModulationKind {
             ModType::Detune => ModulationKind::Detune,
             ModType::Tremolo => ModulationKind::Tremolo,
             ModType::Vibe => ModulationKind::Vibe,
-            ModType::Rotary => ModulationKind::Chorus,
+            ModType::Rotary => ModulationKind::Rotary,
         }
     }
 }
@@ -145,6 +145,7 @@ impl From<ModulationKind> for ModType {
             ModulationKind::Detune => ModType::Detune,
             ModulationKind::Tremolo => ModType::Tremolo,
             ModulationKind::Vibe => ModType::Vibe,
+            ModulationKind::Rotary => ModType::Rotary,
         }
     }
 }
