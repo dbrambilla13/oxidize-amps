@@ -195,6 +195,58 @@ impl OverdriveValues {
         level_max: 0.35,
         ..Self::TS808
     };
+
+    /// Reference: Xotic RC Booster. A clean non-inverting stage with no clipping diodes: gain
+    /// 1 + Rf / 1k, from ×1.1 to ×10 (+20 dB) as Drive turns a linear pot, flat down to the
+    /// deep bass (10 µF to ground). It only runs out of room on the ±4.5 V rails. Tone is a
+    /// gentle ±6 dB treble trim from 1 kHz, flat at noon. Level at noon is unity, so Drive 0
+    /// leaves the guitar as it was. Values are typical.
+    pub const CLEAN: Self = Self {
+        r_ground: 1e3,
+        c_ground: 10e-6,
+        r_drive: 100.0,
+        pot_drive: 9e3,
+        c_feedback: 51e-12,
+        drive_audio: false,
+        diode_is: 0.0,
+        tone: ToneShape::Shelf {
+            hz: 1_000.0,
+            r_a: 4.7e3,
+            pot: 4.7e3,
+            r_b: 4.7e3,
+        },
+        top_hz: 20_000.0,
+        input_hp: 5.0,
+        level_max: 2.0,
+        ..Self::TS808
+    };
+
+    /// Reference: a germanium treble booster (the Rangemaster). A high-pass at the input (the
+    /// small coupling capacitor, 700 Hz) keeps the bass out of a stage that gains ×2 to ×32,
+    /// then soft germanium clipping, a diode one way and two the other, so it is asymmetric.
+    /// The pedal's one knob is Drive here; Tone is a top-end trim. Values are typical; the level
+    /// is set for the Green pedal's loudness at noon on a clean amp.
+    pub const TREBLE: Self = Self {
+        r_ground: 1e3,
+        c_ground: 1e-6,
+        r_drive: 1e3,
+        pot_drive: 30e3,
+        c_feedback: 51e-12,
+        drive_audio: true,
+        diode_is: 2e-7,
+        diode_n: 1.3,
+        diodes_up: 1.0,
+        diodes_down: 2.0,
+        tone: ToneShape::LowPass {
+            low: 3_000.0,
+            high: 12_000.0,
+            taper: 1.0,
+        },
+        top_hz: 14_000.0,
+        input_hp: 700.0,
+        level_max: 1.8,
+        ..Self::TS808
+    };
 }
 
 /// Which pedal the overdrive block is. Names recall the originals without their trademarks.
@@ -209,14 +261,20 @@ pub enum OverdriveKind {
     Gold,
     /// Reference: Xotic BB Preamp.
     Blue,
+    /// Reference: Xotic RC Booster, a clean boost.
+    Clean,
+    /// Reference: a germanium treble booster.
+    Treble,
 }
 
 impl OverdriveKind {
-    pub const ALL: [OverdriveKind; 4] = [
+    pub const ALL: [OverdriveKind; 6] = [
         OverdriveKind::Green,
         OverdriveKind::Yellow,
         OverdriveKind::Gold,
         OverdriveKind::Blue,
+        OverdriveKind::Clean,
+        OverdriveKind::Treble,
     ];
 
     pub fn display_name(self) -> &'static str {
@@ -225,6 +283,8 @@ impl OverdriveKind {
             OverdriveKind::Yellow => "Super Drive",
             OverdriveKind::Gold => "Gold Horse",
             OverdriveKind::Blue => "Blue Pre",
+            OverdriveKind::Clean => "Clean Lift",
+            OverdriveKind::Treble => "Range Booster",
         }
     }
 
@@ -234,6 +294,8 @@ impl OverdriveKind {
             OverdriveKind::Yellow => OverdriveValues::SD1,
             OverdriveKind::Gold => OverdriveValues::KLON,
             OverdriveKind::Blue => OverdriveValues::BB,
+            OverdriveKind::Clean => OverdriveValues::CLEAN,
+            OverdriveKind::Treble => OverdriveValues::TREBLE,
         }
     }
 }
@@ -580,6 +642,37 @@ mod tests {
             let ratio = harmonic(&bright, 6_000.0, 1.0) / harmonic(&dark, 6_000.0, 1.0);
             assert!(ratio > 8.0, "{kind:?} treble range at 6 kHz: {ratio:.1}");
         }
+    }
+
+    #[test]
+    fn the_clean_boost_is_unity_at_zero_and_ten_times_at_full() {
+        let at = |drive| {
+            let out = run_kind(OverdriveKind::Clean, drive, 0.5, 1_000.0, 0.01);
+            harmonic(&out, 1_000.0, 1.0) / 0.01
+        };
+        // Level at noon is 1.0 in the code's units (level 1.0 here, so 2.0); tone is flat.
+        let (low, high) = (at(0.0) / 2.0, at(1.0) / 2.0);
+        assert!((0.9..1.3).contains(&low), "drive 0 gain {low:.2}");
+        assert!((8.0..11.0).contains(&high), "drive 10 gain {high:.2}");
+        // Linear while it has room: almost no third harmonic.
+        let out = run_kind(OverdriveKind::Clean, 1.0, 0.5, 1_000.0, 0.1);
+        assert!(harmonic(&out, 1_000.0, 3.0) / harmonic(&out, 1_000.0, 1.0) < 0.01);
+    }
+
+    #[test]
+    fn the_treble_booster_cuts_the_bass_and_clips_asymmetrically() {
+        let at = |hz| {
+            let out = run_kind(OverdriveKind::Treble, 0.5, 0.5, hz, 0.01);
+            harmonic(&out, hz, 1.0)
+        };
+        assert!(
+            at(3_000.0) > 4.0 * at(100.0),
+            "{} vs {}",
+            at(3_000.0),
+            at(100.0)
+        );
+        let out = run_kind(OverdriveKind::Treble, 0.8, 0.5, 2_000.0, 0.3);
+        assert!(harmonic(&out, 2_000.0, 2.0) / harmonic(&out, 2_000.0, 1.0) > 0.02);
     }
 
     #[test]

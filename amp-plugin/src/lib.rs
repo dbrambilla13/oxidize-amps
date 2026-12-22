@@ -120,6 +120,12 @@ pub(crate) enum PedalType {
     #[id = "blue"]
     #[name = "Blue Pre"]
     Blue,
+    #[id = "clean"]
+    #[name = "Clean Lift"]
+    Clean,
+    #[id = "treble"]
+    #[name = "Range Booster"]
+    Treble,
 }
 
 impl From<PedalType> for OverdriveKind {
@@ -129,6 +135,8 @@ impl From<PedalType> for OverdriveKind {
             PedalType::Yellow => OverdriveKind::Yellow,
             PedalType::Gold => OverdriveKind::Gold,
             PedalType::Blue => OverdriveKind::Blue,
+            PedalType::Clean => OverdriveKind::Clean,
+            PedalType::Treble => OverdriveKind::Treble,
         }
     }
 }

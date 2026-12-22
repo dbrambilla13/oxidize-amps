@@ -167,8 +167,15 @@ pub enum Binding {
 }
 
 /// The overdrive's kinds, in the order of [`Binding::PedalType`]'s steps.
-pub const PEDAL_KINDS: [amp_core::OverdriveKind; 4] = amp_core::OverdriveKind::ALL;
-const PEDAL_NAMES: [&str; 4] = ["Scream 808", "Super Drive", "Gold Horse", "Blue Pre"];
+pub const PEDAL_KINDS: [amp_core::OverdriveKind; 6] = amp_core::OverdriveKind::ALL;
+const PEDAL_NAMES: [&str; 6] = [
+    "Scream 808",
+    "Super Drive",
+    "Gold Horse",
+    "Blue Pre",
+    "Clean Lift",
+    "Range Booster",
+];
 
 /// The reverb's kinds, in the order of [`Binding::ReverbType`]'s steps.
 pub const REVERB_KINDS: [amp_core::ReverbKind; 4] = amp_core::ReverbKind::ALL;

@@ -566,9 +566,9 @@ the amp.
 
 ## Overdrive pedal
 
-In front of the amp there is an overdrive, off by default, with four types picked from a
-drop-down menu under its name: **Scream 808**, **Super Drive**, **Gold Horse** and **Blue
-Pre**, names that recall the originals without their trademarks (below, "Other types"). The
+In front of the amp there is an overdrive, off by default, with six types picked from a
+drop-down menu under its name: **Scream 808**, **Super Drive**, **Gold Horse**, **Blue Pre**
+and the boosters **Clean Lift** and **Range Booster**, names that recall the originals without their trademarks (below, "Other types"). The
 Scream 808, the default type, is inspired by the TS808 (`amp-core/src/overdrive.rs`). It is
 a block of its own (`amp-core/src/pedal.rs`), with its own oversampling (the same factor as
 the amp) and the amp's input trim, so it hears the guitar in volts as the amp would: so it
@@ -600,7 +600,7 @@ outside the repo), with a test signal at several levels and frequencies. The mea
 
 ### Other types
 
-The other three types use the same circuit (`OverdriveValues` in `amp-core/src/overdrive.rs`)
+The other types use the same circuit (`OverdriveValues` in `amp-core/src/overdrive.rs`)
 with other values and the parts around them: a clean stage before the op-amp, a pot in the
 ground leg, a different number of feedback diodes in each direction, diodes to ground after
 the op-amp, the clean signal summed after clipping, and a Tone that can be a moving low-pass
@@ -612,11 +612,14 @@ amps' shared controls.
 | Super Drive | Boss SD-1 | 1M Drive with a fixed 33k, 100 pF in parallel, 47 nF to ground (720 Hz); three diodes, two one way and one the other: asymmetric clipping, with even harmonics. A more open Tone (1–3.5 kHz) |
 | Gold Horse | Klon Centaur | Gain 1 + 422k / (17k + 100k pot), from 4.6 to 26 in the mids, with 82 nF to ground and 390 pF in the feedback (a hump towards 1 kHz); no feedback diodes: it saturates on the ±4.5 V rails, then germanium diodes to ground through 1k. The clean signal is added after, less and less as Gain rises (second pot gang), plus a fixed path that keeps the bass below 106 Hz. Treble: active shelf from 408 Hz, −8 to +18 dB. Drive here is linear |
 | Blue Pre | Xotic BB Preamp | A transistor stage (about ×3) before the op-amp, 100 nF to ground (fuller bass), two diodes in series each way (more headroom, symmetric), Tone as an active Treble of ±15 dB around 2 kHz; the pedal's Bass stays flat |
+| Clean Lift | Xotic RC Booster | A booster, not an overdrive: no clipping diodes, a clean non-inverting stage with gain 1 + Rf / 1k, Rf from 100 Ω to 9.1 kΩ on a linear Drive pot (×1.1 to ×10, +20 dB), 10 µF to ground so it is flat to the deep bass; limited only by the ±4.5 V rails. Tone: shelf of ±6 dB from 1 kHz, flat at noon. Level at noon is unity |
+| Range Booster | germanium treble booster (Rangemaster) | 700 Hz high-pass at the input (small coupling capacitor) before a stage of ×2 to ×32 (Rf 1k + 30k audio pot), germanium diodes in the feedback (1 up, 2 down: asymmetric, soft knee near 0.2 V); Tone is a low-pass from 3 to 12 kHz as a top trim. Level set to the Scream 808's loudness at noon on a clean amp |
 
 The values come from public schematics and analyses and are typical, not measured: they are
-not yet fitted to NAM captures like the Scream 808. Each type's Level is set so that with
+not yet fitted to NAM captures like the Scream 808. Each overdrive type's Level is set so that with
 every knob at noon the pedal alone has the same RMS loudness as the Scream 808 on the test DI
-(within 0.1 dB). Changing type with the pedal on fades it out (about 140 ms), swaps the
+(within 0.1 dB); the boosters are the exception (a boost is meant to be louder: Clean Lift is
+unity at Drive 0). Changing type with the pedal on fades it out (about 140 ms), swaps the
 circuit and fades it back in. In the plugin the type is the `od_type` parameter (ids `green`,
 `yellow`, `gold`, `blue`, in menu order; the copies have `od2_od_type` and so on), `green`
 by default: projects saved before sound as before.

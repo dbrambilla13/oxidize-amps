@@ -4,6 +4,12 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## Unreleased
+
+- **Two boosters** in the overdrive pedal's Type menu: **Clean Lift**, a clean boost of up to
+  +20 dB with a gentle treble trim, and **Range Booster**, a germanium treble booster that cuts
+  the lows and softly clips the highs.
+
 ## 0.4.0-beta.2
 
 Test version: block menus, preset slot menu and a cleaner blur.

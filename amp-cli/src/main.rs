@@ -281,6 +281,8 @@ enum OdType {
     Yellow,
     Gold,
     Blue,
+    Clean,
+    Treble,
 }
 
 impl From<OdType> for OverdriveKind {
@@ -290,6 +292,8 @@ impl From<OdType> for OverdriveKind {
             OdType::Yellow => OverdriveKind::Yellow,
             OdType::Gold => OverdriveKind::Gold,
             OdType::Blue => OverdriveKind::Blue,
+            OdType::Clean => OverdriveKind::Clean,
+            OdType::Treble => OverdriveKind::Treble,
         }
     }
 }
