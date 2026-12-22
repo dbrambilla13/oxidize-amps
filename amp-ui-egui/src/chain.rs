@@ -1089,6 +1089,30 @@ fn block_menu(
 ) -> Option<(BlockKind, usize)> {
     let mut picked = None;
     for kind in BlockKind::ALL {
+        // The two EQ pedals share one category, drawn with the graphic one.
+        if kind == BlockKind::Tone {
+            continue;
+        }
+        if kind == BlockKind::Eq {
+            let open = |k: BlockKind| here == Some(k) || grid.free_copy(k).is_some();
+            ui.menu_button("EQ", |ui| {
+                for k in [BlockKind::Eq, BlockKind::Tone] {
+                    let label = if open(k) {
+                        k.display_name().to_string()
+                    } else {
+                        format!("{}  ·  all {} copies used", k.display_name(), k.copies())
+                    };
+                    if ui
+                        .add_enabled(open(k), egui::Button::selectable(here == Some(k), label))
+                        .clicked()
+                    {
+                        picked = Some((k, 0));
+                        ui.close();
+                    }
+                }
+            });
+            continue;
+        }
         let same = here == Some(kind);
         let free = same || grid.free_copy(kind).is_some();
         let current = same.then(|| current_model(host, kind)).flatten();
