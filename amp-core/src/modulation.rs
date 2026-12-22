@@ -502,7 +502,7 @@ mod tests {
     /// Lowest and highest level over 10 ms windows, once settled.
     fn level_range(y: &[f32]) -> (f32, f32) {
         y[9_600..]
-            .chunks_exact(480)
+            .chunks(480)
             .map(rms)
             .fold((f32::MAX, 0.0), |(lo, hi), v| (lo.min(v), hi.max(v)))
     }
@@ -545,7 +545,7 @@ mod tests {
                 .into_iter()
                 .map(|x| d.process_voices(x, k)[0])
                 .collect();
-            let windows: Vec<f32> = y[9_600..].chunks_exact(2_400).map(rms).collect();
+            let windows: Vec<f32> = y[9_600..].chunks(2_400).map(rms).collect();
             let lo = windows.iter().copied().fold(f32::MAX, f32::min);
             assert!(lo > 0.8 * 0.3 / 2.0_f32.sqrt(), "{hz} Hz drops to {lo}");
         }
