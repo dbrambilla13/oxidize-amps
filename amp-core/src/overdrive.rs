@@ -347,7 +347,7 @@ impl OverdriveKind {
             OverdriveKind::Green => "Scream 808",
             OverdriveKind::Yellow => "Super Drive",
             OverdriveKind::Gold => "Gold Horse",
-            OverdriveKind::Blue => "Blue Pre",
+            OverdriveKind::Blue => "Red Pre",
             OverdriveKind::Clean => "Clean Lift",
             OverdriveKind::Treble => "Range Booster",
             OverdriveKind::Mid => "Mid Booster",

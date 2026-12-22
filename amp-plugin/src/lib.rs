@@ -203,7 +203,7 @@ pub(crate) enum PedalType {
     #[name = "Gold Horse"]
     Gold,
     #[id = "blue"]
-    #[name = "Blue Pre"]
+    #[name = "Red Pre"]
     Blue,
     #[id = "clean"]
     #[name = "Clean Lift"]

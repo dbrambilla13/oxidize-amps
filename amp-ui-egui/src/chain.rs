@@ -1210,11 +1210,18 @@ fn draw_tile(p: &Painter, host: &dyn Host, rect: Rect, s: f32, item: Item, on: b
             rect.min,
             pos2(spot.power.x - spot.radius - 4.0, rect.bottom()),
         );
+        // A long pedal name is set smaller, not cut.
+        let name = title(item, host);
+        let room = title_clip.right() - rect.left() - pad;
+        let width = p
+            .layout_no_wrap(name.clone(), FontId::proportional(font), ink)
+            .size()
+            .x;
         p.with_clip_rect(title_clip.intersect(p.clip_rect())).text(
             pos2(rect.left() + pad, rect.top() + pad + font / 2.0),
             Align2::LEFT_CENTER,
-            title(item, host),
-            FontId::proportional(font),
+            name,
+            FontId::proportional(font * (room / width).min(1.0)),
             ink,
         );
         let detail_clip = Rect::from_min_max(

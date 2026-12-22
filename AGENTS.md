@@ -27,6 +27,9 @@ Interface (`amp-ui`, `amp-ui-egui`) → Interface; packaging and CI → Releases
 - User-facing amp names evoke the original's nickname or model number without the brand (Plexi 59,
   Top Boost 30…; table in `docs/DESIGN.md`). Vox, Fender, Marshall and the other makers are
   trademarks: reference circuits only, in comments and docs.
+- Types share a pedal (one face with a menu) only if they are in the same category and have exactly
+  the same controls as their originals; otherwise each is a pedal of its own (`DESIGN.md`,
+  "Overdrive pedal").
 - Plugin parameter ids (`#[id = …]`) are saved in hosts' projects: never rename them.
 - Cabinet IRs never enter git (`irs/` is ignored); note source and licence in `irs/README.md`.
 - Everything in the repository is in English: code, comments, identifiers, tests, docs, the

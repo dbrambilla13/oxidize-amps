@@ -185,7 +185,7 @@ const PEDAL_NAMES: [&str; 8] = [
     "Scream 808",
     "Super Drive",
     "Gold Horse",
-    "Blue Pre",
+    "Red Pre",
     "Clean Lift",
     "Range Booster",
     "Mid Booster",

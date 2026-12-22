@@ -566,11 +566,26 @@ the amp.
 
 ## Overdrive pedal
 
-In front of the amp there is an overdrive, off by default, with eight types picked from a
-drop-down menu under its name: **Scream 808**, **Super Drive**, **Gold Horse**, **Blue Pre**
-and the boosters **Clean Lift**, **Range Booster**, **Mid Booster** and **Tape Pre**, names that recall the
-originals without their trademarks (below, "Other types"). With a booster the block reads
-BOOST, and the block menu lists them apart. The Scream 808, the default type, is inspired by
+In front of the amp there is a drive or boost pedal, off by default: **Overdrive** (with a
+menu for **Scream 808** and **Super Drive**), **Gold Horse**, **Red Pre** and the boosters
+**Clean Lift**, **Range Booster**, **Mid Booster** and **Tape Pre**, names that recall the
+originals without their trademarks (below, "Other types").
+
+**One pedal, one set of controls.** Each pedal shows its original's controls, with their names,
+and nothing else. Types share a pedal, with a menu to pick one, only if they are in the same
+category (overdrive, boost, a modulation) *and* have exactly the same controls; any other type
+is a pedal of its own, listed under its category in the block menus. This holds for every block
+with types.
+
+Inside, the eight are still types of one block (`BlockKind::Overdrive`, `od_type`, four copies):
+a chain holds four drive and boost pedals in all, saved sounds need no migration, and a pedal
+does not cost a set of host parameters times four. `faces::pedal_name` says which types are one
+pedal and `faces::face` gives each its face. A knob the original lacks is hidden and stays
+where its circuit has it fixed (`OverdriveControls::as_built`), whatever the host's parameter
+says. Swapping to another pedal starts it from its defaults. A scene recalls values, not
+pedals: on a block that is now another pedal it only sets on and off.
+
+The Scream 808, the default type, is inspired by
 the TS808 (`amp-core/src/overdrive.rs`). It is a block of its own (`amp-core/src/pedal.rs`),
 with its own oversampling (the same factor as the amp) and the amp's input trim, so it hears
 the guitar in volts as the amp would: so it can sit anywhere in the row, even after the amp
@@ -598,32 +613,48 @@ outside the repo), with a test signal at several levels and frequencies. The mea
 (response, gain, harmonics) fell from 13.6 with the schematic values to 5.3. The old Tone
 (a blended share of treble) could not darken enough: the real pedal cuts a lot above
 1–2 kHz even with Tone at half. Listening tests use
-`amp-cli render --od --od-drive --od-tone --od-level --od-type`.
+`amp-cli render --od --od-drive --od-tone --od-bass --od-level --od-type`.
 
 ### Other types
 
 The other types use the same circuit (`OverdriveValues` in `amp-core/src/overdrive.rs`)
 with other values and the parts around them: a clean stage before the op-amp, a pot in the
 ground leg, a different number of feedback diodes in each direction, diodes to ground after
-the op-amp, the clean signal summed after clipping, and a Tone that can be a moving low-pass
-or an active treble shelf. The knobs stay the same three (Drive, Tone, Level), like the
-amps' shared controls.
+the op-amp, the clean signal summed after clipping, and a tone stage that can be a moving
+low-pass, an active treble shelf, a peak EQ or an active Bass and Treble. Behind the originals'
+names the knobs are the same four: Drive, Tone (the Treble, where there is one), Bass, Level.
+
+| Pedal | Controls on the face | Fixed |
+| --- | --- | --- |
+| Overdrive (Scream 808, Super Drive) | Drive, Level, Tone | |
+| Gold Horse | Gain, Output, Treble | |
+| Red Pre, Clean Lift | Volume, Gain, Treble, Bass | |
+| Range Booster | Boost (Level) | Drive 10, Tone 5 |
+| Mid Booster | Spectrum (Tone), Balance (Drive) | Level 5, unity |
+| Tape Pre | Boost (Drive); switches +3 dB (Level) and Bright (Tone) | |
 
 | Type | Reference | What changes from the Scream 808 |
 | --- | --- | --- |
 | Super Drive | Boss SD-1 | 1M Drive with a fixed 33k, 100 pF in parallel, 47 nF to ground (720 Hz); three diodes, two one way and one the other: asymmetric clipping, with even harmonics. A more open Tone (1–3.5 kHz) |
 | Gold Horse | Klon Centaur | Gain 1 + 422k / (17k + 100k pot), from 4.6 to 26 in the mids, with 82 nF to ground and 390 pF in the feedback (a hump towards 1 kHz); no feedback diodes: it saturates on the ±4.5 V rails, then germanium diodes to ground through 1k. The clean signal is added after, less and less as Gain rises (second pot gang), plus a fixed path that keeps the bass below 106 Hz. Treble: active shelf from 408 Hz, −8 to +18 dB. Drive here is linear |
-| Blue Pre | Xotic BB Preamp | A transistor stage (about ×3) before the op-amp, 100 nF to ground (fuller bass), two diodes in series each way (more headroom, symmetric), Tone as an active Treble of ±15 dB around 2 kHz; the pedal's Bass stays flat |
-| Clean Lift | Xotic RC Booster | Gain 1 + Rf / 22k with a 250k Drive pot: unity to ×12 (+22 dB), 1 µF to ground so it is flat to the deep bass. Three silicon diodes in series each way in the feedback: clean on normal playing, then a soft knee instead of the rails. Tone: shelf of ±6 dB from 1 kHz, flat at noon. Level at noon is unity. Values from builders' traces; pot taper and Tone are ours |
-| Range Booster | germanium treble booster (Rangemaster) | 2.6 kHz high-pass (5 nF into the transistor's 12k), then up to ×70. The feedback diodes stand in for the transistor's 2 V of room one way and 6 V the other: early, asymmetric, even harmonics. Fitted to a SPICE run (`spice/treble_booster.cir`), which agrees within about 1 dB with an independent calibrated NAM capture. The original always runs at full gain (Drive 10), its volume is Level (full at noon). Tone, ours, is a low-pass from 1.5 to 12 kHz: what the pickup loses into the pedal's low input |
-| Mid Booster | Boss SP-1 Spectrum | The function, not the circuit: a unity stage and a peaking EQ. Tone sweeps the centre as the original's 100k linear pot and 3.3 nF do, 440 Hz to 4.8 kHz and 800 Hz at noon; Drive sets the height, 0 to +15 dB (Q 1.2; height and Q are ours). Unity at Drive 0 and Level at noon |
-| Tape Pre | Xotic EP Booster | One FET stage, +3 dB (Drive 0) to +20 dB, fitted to NAM captures of three units: roll-off from 5.2 kHz; Tone 0 is the pedal's "vintage" setting (−8 dB shelf from 2 kHz), noon its flat one, above is ours; a limiting diode one way and a 3.2 V rail give even harmonics first, then odd. The captures don't state their level, so the 3 V clipping point is an estimate. Level at noon is unity |
+| Red Pre | Xotic BB Preamp | A transistor stage (about ×3) before the op-amp, 100 nF to ground (fuller bass), two diodes in series each way (more headroom, symmetric), then the active Bass and Treble below |
+| Clean Lift | Xotic RC Booster | Gain 1 + Rf / 22k with a 250k Drive pot: unity to ×12 (+22 dB), 1 µF to ground so it is flat to the deep bass. Three silicon diodes in series each way in the feedback: clean on normal playing, then a soft knee instead of the rails. Then the active Bass and Treble below. Level at noon is unity. Values from builders' traces; pot taper is ours |
+| Range Booster | germanium treble booster (Rangemaster) | 2.6 kHz high-pass (5 nF into the transistor's 12k), then up to ×70. The feedback diodes stand in for the transistor's 2 V of room one way and 6 V the other: early, asymmetric, even harmonics. Fitted to a SPICE run (`spice/treble_booster.cir`), which agrees within about 1 dB with an independent calibrated NAM capture. The original always runs at full gain; its one knob is the volume. A fixed low-pass near 4 kHz stands for what the pickup loses into the pedal's low input |
+| Mid Booster | Boss SP-1 Spectrum | The function, not the circuit: a unity stage and a peaking EQ. Spectrum sweeps the centre as the original's 100k linear pot and 3.3 nF do, 440 Hz to 4.8 kHz and 800 Hz at noon; Balance, a blend with the dry signal there, sets the height here, 0 to +15 dB (Q 1.2; height and Q are ours). Unity at Balance 0 |
+| Tape Pre | Xotic EP Booster | One FET stage, +3 dB (Drive 0) to +20 dB, fitted to NAM captures of three units: roll-off from 5.2 kHz; with Bright off, a −8 dB shelf from 2 kHz; with +3 dB off, 3 dB less at the output (3.3 to 4.3 dB in one pair of captures); a limiting diode one way and a 3.2 V rail give even harmonics first, then odd. The captures don't state their level, so the 3 V clipping point is an estimate. Level at noon is unity |
+
+The Bass and Treble of Red Pre and Clean Lift are one active Baxandall stage (`Baxandall` in
+`overdrive.rs`), its four capacitors solved with the trapezoidal rule: 10k, a 50k linear pot
+with 33 nF to each side and 33k from the wiper for the bass; 4.7k and 4.7 nF at each end of a
+50k pot for the treble. The part values are those of builders' lists for both pedals; the
+wiring is the standard one, which with those values gives the ±15 dB of the manuals. Flat at
+noon.
 
 The values come from public schematics and analyses and are typical, not measured: only the
 Scream 808 and Tape Pre are fitted to NAM captures. Each overdrive type's Level is set so that with
 every knob at noon the pedal alone has the same RMS loudness as the Scream 808 on the test DI
-(within 0.1 dB). The boosters are the exception: Clean Lift and Mid Booster are unity at
-Drive 0 and add level from there; Range Booster at noon is as loud as no pedal on a clean amp.
+(within 0.1 dB). The boosters are the exception: Clean Lift and Mid Booster are unity with
+Gain or Balance at 0 and add level from there.
 Changing type with the pedal on fades it out (about 140 ms), swaps the circuit and fades it
 back in.
 
