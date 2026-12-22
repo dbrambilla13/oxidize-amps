@@ -61,7 +61,11 @@ impl Controls {
     /// calibration tools still move them.
     pub fn without_absent_knobs(self) -> Self {
         match self.archetype {
-            Archetype::BritishChime => Self { mid: 0.5, ..self },
+            Archetype::BritishChime => Self {
+                mid: 0.5,
+                master: 0.5,
+                ..self
+            },
             Archetype::AmericanClean => Self {
                 presence: 0.5,
                 master: 0.5,
@@ -124,7 +128,7 @@ mod tests {
         let clean = moved(Archetype::AmericanClean).without_absent_knobs();
         assert_eq!((clean.presence, clean.master, clean.mid), (0.5, 0.5, 0.9));
         let chime = moved(Archetype::BritishChime).without_absent_knobs();
-        assert_eq!((chime.mid, chime.master), (0.5, 0.9));
+        assert_eq!((chime.mid, chime.master, chime.presence), (0.5, 0.5, 0.9));
         let lead = moved(Archetype::BritishLead);
         assert_eq!(lead.without_absent_knobs(), lead);
     }

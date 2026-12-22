@@ -100,15 +100,14 @@ static HEAD_DRAWING: [Shape; 9] = [
     },
 ];
 
-/// Reference: AC30 Top Boost (Volume, Treble, Bass, Cut, Master); the Cut is Presence turned
-/// round. The original has no Mid: the 10k is fixed, and the model holds its knob at noon.
-static CHIME: [Control; 7] = [
+/// Reference: AC30 Top Boost (Volume, Treble, Bass, Cut); the Cut is Presence turned round. The
+/// original has no Mid (the 10k is fixed) and no master: the model holds both at noon.
+static CHIME: [Control; 6] = [
     MODEL,
-    head_knob("Volume", 0, 5, Gain),
-    head_knob("Treble", 1, 5, Treble),
-    head_knob("Bass", 2, 5, Bass),
-    head_knob("Cut", 3, 5, Presence).inverted(),
-    head_knob("Master", 4, 5, Master),
+    head_knob("Volume", 0, 4, Gain),
+    head_knob("Treble", 1, 4, Treble),
+    head_knob("Bass", 2, 4, Bass),
+    head_knob("Cut", 3, 4, Presence).inverted(),
     POWER,
 ];
 
@@ -160,15 +159,15 @@ static LEAD: [Control; 8] = [
     POWER,
 ];
 
-/// Reference: Trainwreck Express (Volume, Treble, Middle, Bass, Presence, Master).
-static BOUTIQUE: [Control; 8] = [
+/// Reference: Trainwreck Express (Volume, Treble, Middle, Bass, Presence). The original has no
+/// master: the model holds it at noon.
+static BOUTIQUE: [Control; 7] = [
     MODEL,
-    head_knob("Volume", 0, 6, Gain),
-    head_knob("Treble", 1, 6, Treble),
-    head_knob("Middle", 2, 6, Mid),
-    head_knob("Bass", 3, 6, Bass),
-    head_knob("Presence", 4, 6, Presence),
-    head_knob("Master", 5, 6, Master),
+    head_knob("Volume", 0, 5, Gain),
+    head_knob("Treble", 1, 5, Treble),
+    head_knob("Middle", 2, 5, Mid),
+    head_knob("Bass", 3, 5, Bass),
+    head_knob("Presence", 4, 5, Presence),
     POWER,
 ];
 
@@ -1124,7 +1123,7 @@ mod tests {
         };
         assert_eq!(
             labels(Archetype::BritishChime),
-            ["Volume", "Treble", "Bass", "Cut", "Master"]
+            ["Volume", "Treble", "Bass", "Cut"]
         );
         assert_eq!(
             labels(Archetype::AmericanClean),
@@ -1228,6 +1227,8 @@ mod tests {
                 .any(|k| k.binding == Some(Binding::Amp(c)))
         };
         assert!(!bound(Archetype::BritishChime, Mid));
+        assert!(!bound(Archetype::BritishChime, Master));
+        assert!(!bound(Archetype::BoutiqueCrunch, Master));
         assert!(!bound(Archetype::AmericanClean, Presence));
         assert!(!bound(Archetype::AmericanClean, Master));
         assert!(!bound(Archetype::BritishCrunch, Master));

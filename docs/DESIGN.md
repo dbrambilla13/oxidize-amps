@@ -1013,11 +1013,11 @@ so the calibration tools still move them.
 
 | Amp | Original panel | Model only (held at noon) |
 | --- | --- | --- |
-| British Chime | Volume, Treble, Bass, Cut, Master (Cut is Presence in reverse) | Mid |
+| British Chime | Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
 | American Clean | Volume, Treble, Middle, Bass | Presence and Master |
 | British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
 | British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
-| Boutique Crunch | Volume, Treble, Middle, Bass, Presence, Master | |
+| Boutique Crunch | Volume, Treble, Middle, Bass, Presence | Master |
 | Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
 | American Lead | Preamp, Bass, Middle, Treble, Master, Presence | |
 | Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain | |
