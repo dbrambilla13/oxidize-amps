@@ -31,7 +31,7 @@ cargo run --release -p amp-core --example realtime   # real-time cost per block
 
 `spice/` holds the ngspice netlists used to validate the stages.
 
-**Download** plugin and app for Mac and Windows from the website, https://oxidize-amps.vercel.app/,
+**Download** plugin and app for Mac and Windows from the website, https://oxidizeamps.app/,
 or from the [releases](https://github.com/dbrambilla13/oxidize-amps/releases). What's new:
 [`CHANGELOG.md`](CHANGELOG.md). How a version is published: "Releases and website" in
 [`docs/DESIGN.md`](docs/DESIGN.md).

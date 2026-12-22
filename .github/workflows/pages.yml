@@ -1,6 +1,6 @@
 name: Pages
 
-# The website now lives on Vercel (https://oxidize-amps.vercel.app/, deployed by Vercel's GitHub
+# The website now lives on Vercel (https://oxidizeamps.app/, deployed by Vercel's GitHub
 # app from site/ on every push to main). The old GitHub Pages address,
 # https://dbrambilla13.github.io/amp-sim/ (after the repository rename: .../oxidize-amps/), redirects: this publishes, for each
 # page in site/, a stub that sends the visitor to the same page on the new address.
@@ -35,7 +35,7 @@ jobs:
         run: |
           mkdir out
           for f in site/*.html; do
-            url="https://oxidize-amps.vercel.app/$(basename "$f" | sed 's/^index\.html$//')"
+            url="https://oxidizeamps.app/$(basename "$f" | sed 's/^index\.html$//')"
             printf '<!DOCTYPE html><meta charset="utf-8"><title>Oxidize Amps</title><link rel="canonical" href="%s"><meta http-equiv="refresh" content="0; url=%s"><a href="%s">%s</a>\n' \
               "$url" "$url" "$url" "$url" > "out/$(basename "$f")"
           done

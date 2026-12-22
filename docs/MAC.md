@@ -6,7 +6,7 @@ the Mac accept it. There is also a standalone app: see the end.
 ## Installing a published version
 
 The simplest way: download **Oxidize-Amps-macOS.zip** from the website
-(https://oxidize-amps.vercel.app/) or from the GitHub releases, open it and double-click
+(https://oxidizeamps.app/) or from the GitHub releases, open it and double-click
 **Install Oxidize Amps.command**. It installs the already built plugin and app, removes the
 quarantine and downloads the four IRs: no Rust, no account. If the Mac does not open it, in
 the Terminal type `bash ` (with the space), drag the file in and press Return.
@@ -118,7 +118,7 @@ signed by Apple.
 2. Create a track, choose the guitar input on the audio interface and arm monitoring (the
    speaker icon on the track).
 3. **FX** on the track: add **VST3: Oxidize Amps (Oxidize Amps)**. Its window opens: the
-   chain of blocks between In and Out (see the [user guide](https://oxidize-amps.vercel.app/guide.html)).
+   chain of blocks between In and Out (see the [user guide](https://oxidizeamps.app/guide.html)).
    Reaper's **UI** button switches to the generic view.
 4. The cabinet is in the plugin: pick the IR in the cabinet block (see below). If you use a
    real cabinet after the plugin, switch the cabinet block off.
