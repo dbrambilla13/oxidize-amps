@@ -1,0 +1,48 @@
+* Germanium treble booster (Rangemaster values): the targets of OverdriveValues::TREBLE.
+* A generic OC44 (gain 90) in a common-emitter stage, driven straight (as by a reamp box) and
+* by a pickup with its pots; vdi is the same guitar into 1 Meg, what an interface records.
+* Run: ngspice -b treble_booster.cir
+.model oc44 pnp(is=2u bf=90 br=10 nf=1.0 vaf=60 rb=100 cje=30p cjc=10p tf=10n)
+.param a=0.1
+vcc n 0 -9
+vs s 0 sin(0 {a} 1000) ac 1
+
+.subckt booster in o n
+c1 in b 5n
+rb1 n b 470k
+rb2 b 0 68k
+q1 c b e oc44
+re e 0 3.9k
+ce e 0 47u
+rc n c 10k
+c2 c o 10n
+rl o 0 1meg
+.ends
+
+* the guitar into an interface
+l1 s d1 2.5
+r1 d1 di 7k
+c1 di 0 600p
+r1l di 0 200k
+* the guitar into the pedal
+l2 s p1 2.5
+r2 p1 p 7k
+c2 p 0 600p
+r2l p 0 250k
+x1 p loaded n booster
+* the pedal alone
+x2 s alone n booster
+
+.control
+ac dec 6 50 20000
+print db(v(loaded)/v(di)) db(v(alone))
+foreach amp 0.01 0.03 0.1 0.3
+  alterparam a=$amp
+  reset
+  tran 5u 0.72 0.7 5u
+  meas tran hi max v(alone)
+  meas tran lo min v(alone)
+  fourier 1000 v(alone)
+end
+.endc
+.end
