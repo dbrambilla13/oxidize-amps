@@ -298,12 +298,7 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
         busy = response.dragged() || response.hovered();
     }
 
-    // A knob the original panel lacks is drawn a step fainter.
-    let (main, minor) = if control.added {
-        (GREY, DIM)
-    } else {
-        (WHITE, GREY)
-    };
+    let (main, minor) = (WHITE, GREY);
     let p = &d.p;
     let c = rect.center();
     let r = rect.width() / 2.0;
@@ -327,12 +322,7 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
     let value = busy.then(|| binding.scale().format(control.stored(shown)));
     caption(d, xf, rect, control.label, value, main);
     if let Some(response) = response {
-        let hint = "Drag up or down (Shift: finer). Double-click: back to default.";
-        if control.added {
-            response.on_hover_text(format!("Not on the original panel. {hint}"));
-        } else {
-            response.on_hover_text(hint);
-        }
+        response.on_hover_text("Drag up or down (Shift: finer). Double-click: back to default.");
     }
 }
 

@@ -56,6 +56,25 @@ impl Default for Controls {
 }
 
 impl Controls {
+    /// The same controls with the knobs the original panel lacks held at noon, so the panel can
+    /// leave them out. Applied by the plugin and the app, not by [`crate::Amp`]: the
+    /// calibration tools still move them.
+    pub fn without_absent_knobs(self) -> Self {
+        match self.archetype {
+            Archetype::BritishChime => Self { mid: 0.5, ..self },
+            Archetype::AmericanClean => Self {
+                presence: 0.5,
+                master: 0.5,
+                ..self
+            },
+            Archetype::BritishCrunch => Self {
+                master: 0.5,
+                ..self
+            },
+            _ => self,
+        }
+    }
+
     /// The same controls with every knob clamped to its range.
     pub fn clamped(self) -> Self {
         let knob = |v: f32| if v.is_nan() { 0.5 } else { v.clamp(0.0, 1.0) };
@@ -86,5 +105,27 @@ impl Controls {
             gate: self.gate.clamped(),
             ..self
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absent_knobs_stay_at_noon() {
+        let moved = |archetype| Controls {
+            archetype,
+            mid: 0.9,
+            presence: 0.9,
+            master: 0.9,
+            ..Controls::default()
+        };
+        let clean = moved(Archetype::AmericanClean).without_absent_knobs();
+        assert_eq!((clean.presence, clean.master, clean.mid), (0.5, 0.5, 0.9));
+        let chime = moved(Archetype::BritishChime).without_absent_knobs();
+        assert_eq!((chime.mid, chime.master), (0.5, 0.9));
+        let lead = moved(Archetype::BritishLead);
+        assert_eq!(lead.without_absent_knobs(), lead);
     }
 }

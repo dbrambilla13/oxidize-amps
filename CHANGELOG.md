@@ -6,6 +6,9 @@ it for players, in English.
 
 ## Unreleased
 
+- **Amp panels show only the original's controls.** The grey extras are gone: the Top Boost's
+  Mid, the Twin's Presence and Master and the Plexi's Master. They are held at noon, so a project
+  that had moved one of them sounds different.
 - **Tuner** in the app and the plugin (button at the top right): it listens to the guitar's input,
   reads one string at a time against the nearest string of the tuning, and mutes the output
   while it is open. Standard, half and whole step down, drop D, drop C or a custom tuning that is remembered, and A4 from 430 to 450 Hz. The output fades out and in, with no click.
