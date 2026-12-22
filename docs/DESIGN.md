@@ -681,9 +681,10 @@ flanger, phaser, tremolo, uni-vibe, rotary. The pitch shifter is not a modulatio
 | Flanger | tape and BBD flangers (Electric Mistress family) | the same line swept around 2.5 ms (up to ±2 ms); Color is the regeneration (0 to 85%), through a soft clip and a 60 Hz high-pass in the loop |
 | Phaser | four-stage phase pedals (Phase 90 family) | four first-order all-passes, break frequency swept exponentially around 600 Hz (up to ±2.5 octaves); Color feeds the last stage back (0 to 80%, soft-clipped) |
 | Detune | Eventide harmonizer micro-pitch patches, ADT doubling | the main voice plus two shifted voices, up and down by Depth (0 to 50 cents); each voice is two taps sliding along a 40 ms line under Hann windows (delay-line pitch shifter); Color delays the voices 0 to 30 ms; Rate unused |
+| Tremolo | bias tremolo of 1960s American amps | gain from 1 down to 1 − Depth under the LFO; Color bends the wave from sine to a squarer chop (`tanh` of the sine); Mix blends with the dry sound |
 
 - **Color** is the one knob that each type reads its own way (a name and a position the panel
-  keeps for all types): brightness of the swirl for the chorus, regeneration for the flanger and the phaser, the delay of the two shifted voices for the detune.
+  keeps for all types): brightness of the swirl for the chorus, regeneration for the flanger and the phaser, the delay of the two shifted voices for the detune, the wave shape (sine to chop) for the tremolo.
   The host id stays `mod_tone`.
 - **Type change**: the block fades in 10 ms and restarts with an empty line.
 - **Reserved types**: `mod_type` already lists all seven planned types (chorus, flanger, phaser, detune, tremolo, vibe, rotary, in that order: the panel's steps follow it), because hosts store an

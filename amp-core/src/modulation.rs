@@ -19,6 +19,10 @@
 //!   pair of taps sliding along a 40 ms line under complementary windows, the way a delay-line
 //!   pitch shifter works. Color delays the two voices (0 to 30 ms): none for the string-machine
 //!   shimmer, a few tens of ms for the doubled sound. Rate does nothing here.
+//! - **Tremolo** (reference: the bias tremolo of 1960s American amps): the level swings under
+//!   the LFO, from full down to `1 - Depth` and back. Color bends the wave from a round sine
+//!   towards a squarer chop (a `tanh` of the sine, steeper as Color rises), the way harder
+//!   driven bias and opto circuits sound choppier. Mix blends the effect with the dry sound.
 //!
 //! **Off** fades the wet signal out in 20 ms; with the block never turned on the output equals
 //! the input, sample for sample.
@@ -63,14 +67,16 @@ pub enum ModulationKind {
     Flanger,
     Phaser,
     Detune,
+    Tremolo,
 }
 
 impl ModulationKind {
-    pub const ALL: [ModulationKind; 4] = [
+    pub const ALL: [ModulationKind; 5] = [
         ModulationKind::Chorus,
         ModulationKind::Flanger,
         ModulationKind::Phaser,
         ModulationKind::Detune,
+        ModulationKind::Tremolo,
     ];
 
     /// Name shown to the musician.
@@ -80,6 +86,7 @@ impl ModulationKind {
             ModulationKind::Flanger => "Flanger",
             ModulationKind::Phaser => "Phaser",
             ModulationKind::Detune => "Detune",
+            ModulationKind::Tremolo => "Tremolo",
         }
     }
 }
@@ -337,6 +344,12 @@ impl Modulation {
                     // Half each: at Mix 10 the three voices add up to about +4 dB, not +6.
                     0.5 * voices
                 }
+                ModulationKind::Tremolo => {
+                    // Steeper `tanh` squares the sine; divided by its own peak to stay at +-1.
+                    let k = 1.0 + 7.0 * tone;
+                    let shaped = (k * lfo).tanh() / k.tanh();
+                    x * -depth * 0.5 * (1.0 + shaped)
+                }
             };
             *sample = x + wet * echo;
         }
@@ -452,6 +465,31 @@ mod tests {
         let off = power(1015.0);
         assert!(power(up) > 20.0 * off, "no voice at {up} Hz");
         assert!(power(down) > 20.0 * off, "no voice at {down} Hz");
+    }
+
+    #[test]
+    fn tremolo_only_attenuates_down_to_one_minus_depth() {
+        let mut m = Modulation::new(SR);
+        m.set_controls(ModulationControls {
+            on: true,
+            kind: ModulationKind::Tremolo,
+            rate_hz: 4.0,
+            depth: 0.8,
+            tone: 0.0,
+            mix: 1.0,
+        });
+        m.reset();
+        let x = vec![0.5; 48_000];
+        let mut y = x.clone();
+        m.process(&mut y);
+        let (lo, hi) = y
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+        assert!(hi <= 0.5 + 1e-4, "never louder than the input");
+        assert!(
+            (lo - 0.5 * 0.2).abs() < 0.01,
+            "bottom at 1 - depth, got {lo}"
+        );
     }
 
     #[test]
