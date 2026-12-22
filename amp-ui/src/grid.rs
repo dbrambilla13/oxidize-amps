@@ -360,6 +360,20 @@ impl Grid {
         self.try_change(|g| row < g.rows() && col < g.cols() && g.cells[row][col].take().is_some())
     }
 
+    /// Put a free copy of `kind` in place of the block at (`row`, `col`). Returns the new
+    /// block, or `None` (grid unchanged) when the cell is empty or no copy is free.
+    pub fn replace(&mut self, row: usize, col: usize, kind: BlockKind) -> Option<BlockId> {
+        let mut next = *self;
+        if !next.remove(row, col) {
+            return None;
+        }
+        let id = next.free_copy(kind)?;
+        next.place(id, row, col).then(|| {
+            *self = next;
+            id
+        })
+    }
+
     /// Move the block at `from` to `to`, swapping with whatever is there (a block or nothing).
     pub fn move_block(&mut self, from: (usize, usize), to: (usize, usize)) -> bool {
         self.try_change(|g| {
@@ -745,6 +759,21 @@ mod tests {
         let g = Grid::decode("g1;3;io;o0,z0,a0").expect("unknown kind becomes empty");
         assert_eq!(g.get(0, 1), None);
         assert_eq!(g.get(0, 2), Some(id(Amp, 0)));
+    }
+
+    #[test]
+    fn replace_swaps_the_kind_in_place_and_keeps_the_grid_on_failure() {
+        let mut g = Grid::default();
+        let (r, c) = g.position(id(Overdrive, 0)).expect("default has a pedal");
+        assert_eq!(g.replace(r, c, Delay), Some(id(Delay, 0)));
+        assert_eq!(g.get(r, c), Some(id(Delay, 0)));
+        assert!(!g.contains(id(Overdrive, 0)));
+        assert_eq!(g.replace(r, c, Amp), Some(id(Amp, 1)));
+        let before = g;
+        assert_eq!(g.replace(r, c + 99, Delay), None, "no block there");
+        let (r, c) = g.position(id(Cab, 0)).expect("default has a cabinet");
+        assert_eq!(g.replace(r, c, Amp), None, "both amps are in the chain");
+        assert_eq!(g, before);
     }
 
     #[test]

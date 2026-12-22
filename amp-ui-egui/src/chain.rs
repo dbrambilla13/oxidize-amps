@@ -17,7 +17,7 @@ use egui::{
 };
 
 use crate::theme::{ACCENT, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
-use crate::{Draw, Xf, draw_face, gesture, label_button};
+use crate::{Draw, NO_IR, Xf, draw_face, gesture, label_button};
 
 /// The bar above the stage (screen pixels).
 const NAV_H: f32 = 40.0;
@@ -529,13 +529,13 @@ fn draw_chain(
     ] {
         let screen = camera.r(rect);
         if present {
-            if let Some(action) = tile(ui, host, p, screen, s, item, live, id.with(item)) {
+            if let Some(action) = tile(ui, host, p, screen, s, item, live, id.with(item), None) {
                 match action {
                     Action::Open => {
                         view.focus = Some(item);
                         view.last = Some(item);
                     }
-                    Action::Lift => {}
+                    Action::Lift | Action::Swap(..) => {}
                     Action::Remove => {
                         let mut g = *grid;
                         if item == Item::In {
@@ -603,7 +603,17 @@ fn draw_chain(
                     if lifted {
                         tp.multiply_opacity(0.3);
                     }
-                    match tile(ui, host, &tp, rect, s, item, live, cell_id) {
+                    match tile(
+                        ui,
+                        host,
+                        &tp,
+                        rect,
+                        s,
+                        item,
+                        live,
+                        cell_id,
+                        Some((grid, (r, c))),
+                    ) {
                         Some(Action::Lift) => {
                             ui.data_mut(|d| d.insert_temp(drag_id, (r, c)));
                         }
@@ -615,6 +625,27 @@ fn draw_chain(
                             let mut g = *grid;
                             if g.remove(r, c) {
                                 changed = Some(g);
+                            }
+                        }
+                        Some(Action::Swap(kind, i)) => {
+                            let mut g = *grid;
+                            let target = if kind == block.kind {
+                                Some(block)
+                            } else {
+                                g.replace(r, c, kind)
+                            };
+                            if let Some(id) = target {
+                                host.select(id);
+                                set_model(host, kind, i);
+                                // A block put in by the menu starts on, not bypassed.
+                                if kind != block.kind
+                                    && let Some(power) = faces::face(kind, host.archetype()).power
+                                {
+                                    gesture(host, power, 1.0);
+                                }
+                                if g != *grid {
+                                    changed = Some(g);
+                                }
                             }
                         }
                         None => {}
@@ -892,6 +923,101 @@ enum Action {
     /// A drag started on the tile.
     Lift,
     Remove,
+    /// Another model chosen from the right-click menu: its kind and its place in that kind's list.
+    Swap(BlockKind, usize),
+}
+
+/// The models a block of `kind` can be, by name.
+fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
+    let steps = |b: Binding| match b.scale() {
+        amp_ui::Scale::Steps(names) => names.iter().map(|n| n.to_string()).collect(),
+        _ => Vec::new(),
+    };
+    match kind {
+        BlockKind::Overdrive => steps(Binding::PedalType),
+        BlockKind::Amp => Archetype::ALL.map(|a| a.display_name().to_string()).into(),
+        BlockKind::Cab => std::iter::once(NO_IR.to_string())
+            .chain(host.irs().iter().cloned())
+            .collect(),
+        BlockKind::Delay => steps(Binding::DelayKind),
+        BlockKind::Reverb => steps(Binding::ReverbType),
+    }
+}
+
+/// Which of [`models`] the selected copy of `kind` is set to.
+fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
+    let step = |b: Binding| Some(b.scale().plain(host.value(b)) as usize);
+    match kind {
+        BlockKind::Overdrive => step(Binding::PedalType),
+        BlockKind::Amp => Archetype::ALL.iter().position(|a| *a == host.archetype()),
+        BlockKind::Cab if host.ir().is_empty() => Some(0),
+        BlockKind::Cab => host
+            .irs()
+            .iter()
+            .position(|n| *n == host.ir())
+            .map(|i| i + 1),
+        BlockKind::Delay => step(Binding::DelayKind),
+        BlockKind::Reverb => step(Binding::ReverbType),
+    }
+}
+
+/// Set the selected copy of `kind` to model `i`.
+fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
+    let step = |host: &mut dyn Host, b: Binding| gesture(host, b, b.scale().travel(i as f32));
+    match kind {
+        BlockKind::Overdrive => step(host, Binding::PedalType),
+        BlockKind::Amp => host.set_archetype(Archetype::ALL[i]),
+        BlockKind::Cab => {
+            let name = i
+                .checked_sub(1)
+                .map_or(String::new(), |i| host.irs()[i].clone());
+            host.select_ir(&name);
+        }
+        BlockKind::Delay => step(host, Binding::DelayKind),
+        BlockKind::Reverb => step(host, Binding::ReverbType),
+    }
+}
+
+/// Right-click menu on a block: a category per kind, its models inside. Picking one of another
+/// kind puts a free copy of that kind in this cell.
+fn swap_menu(
+    ui: &mut Ui,
+    host: &dyn Host,
+    grid: &Grid,
+    cell: (usize, usize),
+    block: BlockId,
+) -> Option<Action> {
+    let mut picked = None;
+    for kind in BlockKind::ALL {
+        let same = kind == block.kind;
+        let fits = same || grid.to_owned().replace(cell.0, cell.1, kind).is_some();
+        let label = if fits {
+            kind.display_name().to_string()
+        } else {
+            format!(
+                "{}  ·  all {} in the chain",
+                kind.display_name(),
+                kind.copies()
+            )
+        };
+        let current = same.then(|| current_model(host, kind)).flatten();
+        ui.add_enabled_ui(fits, |ui| {
+            ui.menu_button(label, |ui| {
+                // The IR list can be longer than the window.
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .show(ui, |ui| {
+                        for (i, name) in models(host, kind).iter().enumerate() {
+                            if ui.selectable_label(current == Some(i), name).clicked() {
+                                picked = Some(Action::Swap(kind, i));
+                                ui.close();
+                            }
+                        }
+                    });
+            });
+        });
+    }
+    picked
 }
 
 /// A tile with its power switch and ×. Returns what was clicked.
@@ -905,6 +1031,7 @@ fn tile(
     item: Item,
     live: bool,
     id: Id,
+    menu: Option<(&Grid, (usize, usize))>,
 ) -> Option<Action> {
     pick(host, item);
     let face = face_of(item, host.archetype());
@@ -924,6 +1051,9 @@ fn tile(
     draw_tile(p, host, rect, s, item, on, hovered);
 
     let mut action = None;
+    if let (Some(b), Some((grid, cell)), Item::Block(block)) = (&body, menu, item) {
+        b.context_menu(|ui| action = action.take().or(swap_menu(ui, host, grid, cell, block)));
+    }
     if !live {
         return None;
     }
@@ -1277,7 +1407,7 @@ fn nav_bar(
         p.text(
             pos2(nav.left(), y),
             Align2::LEFT_CENTER,
-            "CHAIN  ·  click a block to edit it, drag it to move it",
+            "CHAIN  ·  click a block to edit it, drag it to move it, right-click to swap it",
             FontId::proportional(11.0),
             GREY,
         );
