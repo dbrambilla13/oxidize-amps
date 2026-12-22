@@ -161,6 +161,12 @@ pub enum Binding {
     EqOn,
     EqBand(u8),
     EqLevel,
+    /// The three-band tone EQ pedal: on and its four knobs.
+    ToneOn,
+    ToneBass,
+    ToneMid,
+    ToneTreble,
+    ToneLevel,
     /// The delay block.
     DelayOn,
     DelayKind,
@@ -320,6 +326,7 @@ impl Binding {
             | Binding::CabLowPassOn
             | Binding::OutEqOn
             | Binding::EqOn
+            | Binding::ToneOn
             | Binding::ReverbOn
             | Binding::ReverbType => 0.0,
             Binding::ReverbDecay => amp_core::ReverbControls::default().decay,
@@ -336,7 +343,11 @@ impl Binding {
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
-            | Binding::PedalLevel => 0.5,
+            | Binding::PedalLevel
+            | Binding::ToneBass
+            | Binding::ToneMid
+            | Binding::ToneTreble
+            | Binding::ToneLevel => 0.5,
             Binding::PathLevel(_) => s.travel(0.0),
             Binding::PathPan(_) => 0.5,
         }
@@ -357,6 +368,10 @@ impl Binding {
             | Binding::ModTone
             | Binding::ModMix
             | Binding::ModVolume
+            | Binding::ToneBass
+            | Binding::ToneMid
+            | Binding::ToneTreble
+            | Binding::ToneLevel
             | Binding::ReverbDecay
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
@@ -389,6 +404,7 @@ impl Binding {
             | Binding::CabLowPassOn
             | Binding::OutEqOn
             | Binding::EqOn
+            | Binding::ToneOn
             | Binding::ReverbOn => Scale::Switch,
             Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
                 Scale::Linear {

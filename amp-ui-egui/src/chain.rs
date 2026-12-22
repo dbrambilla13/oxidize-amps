@@ -211,7 +211,8 @@ fn title(item: Item, host: &dyn Host) -> String {
                 BlockKind::Cab => "CAB".into(),
                 BlockKind::Delay => "DELAY".into(),
                 BlockKind::Reverb => "REVERB".into(),
-                BlockKind::Eq => "EQ".into(),
+                BlockKind::Eq => "GRAPHIC EQ".into(),
+                BlockKind::Tone => "3-BAND EQ".into(),
             };
             // Copies after the first carry their number, but not a pedal with a name of its own.
             let own_name = pedal_name(id.kind, host) != id.kind.display_name();
@@ -287,6 +288,13 @@ fn detail(item: Item, host: &dyn Host) -> String {
             }
             BlockKind::Reverb => fmt(B::ReverbType),
             BlockKind::Modulation => id.kind.display_name().into(),
+            BlockKind::Tone => {
+                if on(B::ToneOn) {
+                    "Bass · Mid · Treble".into()
+                } else {
+                    "Off".into()
+                }
+            }
             BlockKind::Eq => {
                 if on(B::EqOn) {
                     "7 bands".into()
@@ -1011,6 +1019,7 @@ fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
         BlockKind::Reverb => steps(Binding::ReverbType),
         BlockKind::Modulation => steps(Binding::ModKind),
         BlockKind::Eq => vec!["7 bands".into()],
+        BlockKind::Tone => vec!["Bass, Mid, Treble".into()],
     }
 }
 
@@ -1029,7 +1038,7 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
         BlockKind::Delay => step(Binding::DelayKind),
         BlockKind::Reverb => step(Binding::ReverbType),
         BlockKind::Modulation => step(Binding::ModKind),
-        BlockKind::Eq => Some(0),
+        BlockKind::Eq | BlockKind::Tone => Some(0),
     }
 }
 
@@ -1056,7 +1065,7 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
         BlockKind::Delay => step(host, Binding::DelayKind),
         BlockKind::Reverb => step(host, Binding::ReverbType),
         BlockKind::Modulation => step(host, Binding::ModKind),
-        BlockKind::Eq => {}
+        BlockKind::Eq | BlockKind::Tone => {}
     }
 }
 
@@ -1419,6 +1428,20 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                         ink.gamma_multiply(fade),
                     );
                 }
+            }
+            BlockKind::Tone => {
+                // A pedal with three knobs in a row.
+                let body = Rect::from_center_size(c, vec2(26.0, 38.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((3.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                for dx in [-7.0, 0.0, 7.0] {
+                    p.circle_stroke(body.center() + vec2(dx, -8.0) * u, 2.6 * u, thin);
+                }
+                p.circle_stroke(body.center() + vec2(0.0, 8.0) * u, 5.0 * u, line);
             }
             BlockKind::Eq => {
                 // A row of faders at different heights.

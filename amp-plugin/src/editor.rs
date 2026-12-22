@@ -56,6 +56,7 @@ struct Selected {
     reverb: usize,
     modulation: usize,
     eq: usize,
+    tone: usize,
 }
 
 /// The window's own state: the IR folder and the files found in it.
@@ -145,6 +146,7 @@ impl PluginHost<'_> {
         let reverb = p.reverb(sel.reverb);
         let modulation = p.modulation(sel.modulation);
         let eq = p.eq_params(sel.eq);
+        let tone = p.tone_params(sel.tone);
         match binding {
             Binding::Amp(control) => Target::Float(match control {
                 AmpControl::Gain => &k.gain,
@@ -174,6 +176,11 @@ impl PluginHost<'_> {
             Binding::EqOn => Target::Switch(&eq.on),
             Binding::EqBand(i) => Target::Float(eq.band(i)),
             Binding::EqLevel => Target::Float(&eq.level),
+            Binding::ToneOn => Target::Switch(&tone.on),
+            Binding::ToneBass => Target::Float(&tone.bass),
+            Binding::ToneMid => Target::Float(&tone.mid),
+            Binding::ToneTreble => Target::Float(&tone.treble),
+            Binding::ToneLevel => Target::Float(&tone.level),
             Binding::AmpOn => Target::Switch(&amp.amp_on),
             Binding::GateOn => Target::Switch(&p.gate_on),
             Binding::GateThreshold => Target::Float(&p.gate_threshold),
@@ -311,6 +318,7 @@ impl Host for PluginHost<'_> {
             BlockKind::Reverb => sel.reverb = copy,
             BlockKind::Modulation => sel.modulation = copy,
             BlockKind::Eq => sel.eq = copy,
+            BlockKind::Tone => sel.tone = copy,
         }
     }
 

@@ -584,7 +584,7 @@ static EQ_DRAWING: [Shape; 4] = [
     },
     Shape::Text {
         at: pt(EQ_W / 2.0, 36.0),
-        text: "EQ",
+        text: "GRAPHIC EQ",
         size: TextSize::Title,
         ink: Ink::Primary,
     },
@@ -623,6 +623,36 @@ static EQ: [Control; 9] = [
         Rect::new(EQ_W / 2.0 - 22.0, 256.0, EQ_W / 2.0 + 22.0, 300.0),
     )
     .bound(Binding::EqOn),
+];
+
+/// The three-band tone EQ: a pedal with Bass, Mid and Treble in a row, Level under them.
+static TONE_DRAWING: [Shape; 2] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(88.0, 236.0),
+        text: "3-BAND EQ",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+];
+
+static TONE: [Control; 6] = [
+    Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
+        .bound(Binding::ToneOn),
+    Control::knob("Bass", 40.0, 90.0, 17.0, Binding::ToneBass),
+    Control::knob("Mid", 88.0, 90.0, 17.0, Binding::ToneMid),
+    Control::knob("Treble", 136.0, 90.0, 17.0, Binding::ToneTreble),
+    Control::knob("Level", 88.0, 165.0, 20.0, Binding::ToneLevel),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(66.0, 278.0, 110.0, 322.0),
+    )
+    .bound(Binding::ToneOn),
 ];
 
 /// A square 4x12 with a square grille: the speakers as far from each other as from the grille's
@@ -981,6 +1011,13 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             power: Some(Binding::ReverbOn),
         },
         BlockKind::Modulation => modulation(crate::face::mod_kind_at(model as f32)),
+        BlockKind::Tone => Face {
+            width: PEDAL_W,
+            height: PEDAL_H,
+            drawing: &TONE_DRAWING,
+            controls: &TONE,
+            power: Some(Binding::ToneOn),
+        },
         BlockKind::Eq => Face {
             width: EQ_W,
             height: EQ_H,

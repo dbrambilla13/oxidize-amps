@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use amp_core::{
     Archetype, Controls, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
-    ReverbControls, ReverbKind,
+    ReverbControls, ReverbKind, ToneEqControls,
 };
-use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls};
+use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, TONES};
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
@@ -263,6 +263,8 @@ pub struct Amp {
     pub eq: EqSettings,
     /// Each EQ block.
     pub eqs: [EqSettings; EQS],
+    /// Each three-band tone EQ pedal.
+    pub tones: [ToneSettings; TONES],
     /// The Out block's filters.
     pub filters: Filters,
     /// Each cabinet's own filters.
@@ -574,6 +576,29 @@ pub struct Filters {
     pub low_pass_hz: f32,
 }
 
+/// A three-band tone EQ pedal's knobs, 0 to 10, 5 flat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToneSettings {
+    pub on: bool,
+    pub bass: f32,
+    pub mid: f32,
+    pub treble: f32,
+    pub level: f32,
+}
+
+impl Default for ToneSettings {
+    fn default() -> Self {
+        Self {
+            on: false,
+            bass: 5.0,
+            mid: 5.0,
+            treble: 5.0,
+            level: 5.0,
+        }
+    }
+}
+
 /// An equalizer's settings: the Out block's, or an EQ block's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -641,6 +666,7 @@ impl Default for Amp {
             more_reverbs: Default::default(),
             eq: EqSettings::default(),
             eqs: Default::default(),
+            tones: Default::default(),
             filters: Filters::default(),
             cab_filters: Default::default(),
             paths: [PathMix::default(); MAX_ROWS],
@@ -838,6 +864,15 @@ impl Amp {
                 }
             }),
             cab_filters: std::array::from_fn(|i| FilterControls::from(&self.cab_filters[i])),
+            tones: std::array::from_fn(|i| {
+                let t = &self.tones[i];
+                let db = |knob: f32| (knob - 5.0) * 3.0;
+                ToneEqControls {
+                    on: t.on && has(BlockKind::Tone, i),
+                    gains_db: [db(t.bass), db(t.mid), db(t.treble)],
+                    level_db: db(t.level),
+                }
+            }),
             eqs: std::array::from_fn(|i| {
                 let e = &self.eqs[i];
                 EqControls {

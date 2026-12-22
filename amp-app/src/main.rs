@@ -106,6 +106,7 @@ struct Selected {
     reverb: usize,
     modulation: usize,
     eq: usize,
+    tone: usize,
 }
 
 impl App {
@@ -519,6 +520,11 @@ impl Host for App {
             Binding::EqOn => f32::from(u8::from(amp.eqs[sel.eq].on)),
             Binding::EqBand(i) => binding.scale().travel(amp.eqs[sel.eq].bands_db[eq_band(i)]),
             Binding::EqLevel => binding.scale().travel(amp.eqs[sel.eq].level_db),
+            Binding::ToneOn => f32::from(u8::from(amp.tones[sel.tone].on)),
+            Binding::ToneBass => amp.tones[sel.tone].bass / 10.0,
+            Binding::ToneMid => amp.tones[sel.tone].mid / 10.0,
+            Binding::ToneTreble => amp.tones[sel.tone].treble / 10.0,
+            Binding::ToneLevel => amp.tones[sel.tone].level / 10.0,
             Binding::DelayOn => f32::from(u8::from(delay.on)),
             Binding::DelayKind => binding
                 .scale()
@@ -615,6 +621,11 @@ impl Host for App {
                 amp.eqs[sel.eq].bands_db[eq_band(i)] = binding.scale().plain(value)
             }
             Binding::EqLevel => amp.eqs[sel.eq].level_db = binding.scale().plain(value),
+            Binding::ToneOn => amp.tones[sel.tone].on = on,
+            Binding::ToneBass => amp.tones[sel.tone].bass = knob,
+            Binding::ToneMid => amp.tones[sel.tone].mid = knob,
+            Binding::ToneTreble => amp.tones[sel.tone].treble = knob,
+            Binding::ToneLevel => amp.tones[sel.tone].level = knob,
             Binding::DelayOn => amp.delay_mut(sel.delay).on = on,
             Binding::DelayKind => {
                 amp.delay_mut(sel.delay).kind =
@@ -669,6 +680,7 @@ impl Host for App {
             BlockKind::Delay => self.selected.delay = copy,
             BlockKind::Modulation => self.selected.modulation = copy,
             BlockKind::Eq => self.selected.eq = copy,
+            BlockKind::Tone => self.selected.tone = copy,
             BlockKind::Reverb => self.selected.reverb = copy,
         }
     }

@@ -15,6 +15,8 @@ it for players, in English.
   before the Out filters. Faders in the Out panel.
 - **EQ block**: the same seven-band equalizer as a block of its own, up to two, anywhere in the
   chain (before the amp to shape what hits it, or after).
+- **3-Band EQ pedal**: Bass (shelf, 100 Hz), Mid (bell, 800 Hz), Treble (shelf, 4 kHz) and Level,
+  ±15 dB around noon; up to two, anywhere in the chain. The seven-band block is now "Graphic EQ".
 - Nothing changes in saved sounds: the Out filters keep their place and their ids, and old presets
   and projects load with the new controls off.
 
