@@ -177,6 +177,45 @@ pub(crate) enum PedalType {
     #[id = "blue"]
     #[name = "Blue Pre"]
     Blue,
+    #[id = "clean"]
+    #[name = "Clean Lift"]
+    Clean,
+    #[id = "treble"]
+    #[name = "Range Booster"]
+    Treble,
+    #[id = "mid"]
+    #[name = "Mid Booster"]
+    Mid,
+    #[id = "tape"]
+    #[name = "Tape Pre"]
+    Tape,
+    // Slots kept for later pedals: hosts store an enum's automation as position / (count - 1),
+    // so the list must not grow once released. Never offered by the panel; if a host sets one,
+    // it plays as the default pedal. A new pedal takes the first free slot and keeps its id.
+    #[id = "reserved9"]
+    #[name = "Reserved 9"]
+    Reserved9,
+    #[id = "reserved10"]
+    #[name = "Reserved 10"]
+    Reserved10,
+    #[id = "reserved11"]
+    #[name = "Reserved 11"]
+    Reserved11,
+    #[id = "reserved12"]
+    #[name = "Reserved 12"]
+    Reserved12,
+    #[id = "reserved13"]
+    #[name = "Reserved 13"]
+    Reserved13,
+    #[id = "reserved14"]
+    #[name = "Reserved 14"]
+    Reserved14,
+    #[id = "reserved15"]
+    #[name = "Reserved 15"]
+    Reserved15,
+    #[id = "reserved16"]
+    #[name = "Reserved 16"]
+    Reserved16,
 }
 
 impl From<PedalType> for OverdriveKind {
@@ -186,6 +225,11 @@ impl From<PedalType> for OverdriveKind {
             PedalType::Yellow => OverdriveKind::Yellow,
             PedalType::Gold => OverdriveKind::Gold,
             PedalType::Blue => OverdriveKind::Blue,
+            PedalType::Clean => OverdriveKind::Clean,
+            PedalType::Treble => OverdriveKind::Treble,
+            PedalType::Mid => OverdriveKind::Mid,
+            PedalType::Tape => OverdriveKind::Tape,
+            _ => OverdriveKind::default(),
         }
     }
 }
@@ -1209,6 +1253,17 @@ nice_export_vst3!(AmpPlugin);
 mod tests {
     use super::*;
     use amp_ir::{AMPS, DELAYS, PEDALS, REVERBS};
+
+    #[test]
+    fn the_pedal_type_list_has_its_final_length_and_reserved_slots_play_safely() {
+        // Hosts store the automation as position / (count - 1): this length must never change.
+        assert_eq!(PedalType::variants().len(), 16);
+        let reserved = PedalType::from_index(15);
+        assert_eq!(OverdriveKind::from(reserved), OverdriveKind::default());
+        for (i, kind) in OverdriveKind::ALL.into_iter().enumerate() {
+            assert_eq!(OverdriveKind::from(PedalType::from_index(i)), kind);
+        }
+    }
 
     #[test]
     fn defaults_are_noon() {
