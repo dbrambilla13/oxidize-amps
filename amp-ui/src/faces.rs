@@ -250,14 +250,11 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
     }
 }
 
-/// The overdrive block: one pedal box for every type, with the check light, a menu of the types
-/// and the switch. The knobs are each original's, with its names.
+/// The overdrive block: a pedal box with the check light and the switch, and each original's
+/// knobs under its names. Types with exactly the same controls, in the same category, share a
+/// pedal with a menu to pick one; any other type is a pedal of its own.
 const PEDAL_W: f32 = 176.0;
 const PEDAL_H: f32 = 360.0;
-
-static PEDAL_DRAWING: [Shape; 3] = pedal_drawing("OVERDRIVE");
-/// The same pedal while it is a booster.
-static BOOST_DRAWING: [Shape; 3] = pedal_drawing("BOOST");
 
 const fn pedal_drawing(name: &'static str) -> [Shape; 3] {
     [
@@ -284,12 +281,6 @@ const fn pedal_drawing(name: &'static str) -> [Shape; 3] {
 const CHECK: Control =
     Control::widget(ControlKind::Led, "Check", Rect::new(65.0, 25.0, 75.0, 35.0))
         .bound(Binding::PedalOn);
-const PEDAL_TYPE: Control = Control::widget(
-    ControlKind::Menu,
-    "Type",
-    Rect::new(26.0, 230.0, PEDAL_W - 26.0, 254.0),
-)
-.bound(Binding::PedalType);
 const PEDAL_SWITCH: Control = Control::widget(
     ControlKind::Footswitch,
     "On",
@@ -297,51 +288,53 @@ const PEDAL_SWITCH: Control = Control::widget(
 )
 .bound(Binding::PedalOn);
 
-/// Two knobs above and the tone in the middle below.
-const fn three_knobs(drive: &'static str, tone: &'static str, level: &'static str) -> [Control; 6] {
-    [
-        CHECK,
-        Control::knob(drive, 54.0, 84.0, 20.0, Binding::PedalDrive),
-        Control::knob(level, 122.0, 84.0, 20.0, Binding::PedalLevel),
-        Control::knob(tone, 88.0, 156.0, 15.0, Binding::PedalTone),
-        PEDAL_TYPE,
-        PEDAL_SWITCH,
-    ]
-}
-
-/// Reference: TS808.
-static SCREAM: [Control; 6] = three_knobs("Overdrive", "Tone", "Level");
-/// Reference: Boss SD-1.
-static SUPER_DRIVE: [Control; 6] = three_knobs("Drive", "Tone", "Level");
+/// Reference: TS808 and Boss SD-1.
+static OVERDRIVE: [Control; 6] = [
+    CHECK,
+    Control::knob("Drive", 54.0, 84.0, 20.0, Binding::PedalDrive),
+    Control::knob("Level", 122.0, 84.0, 20.0, Binding::PedalLevel),
+    Control::knob("Tone", 88.0, 156.0, 15.0, Binding::PedalTone),
+    Control::widget(
+        ControlKind::Menu,
+        "Type",
+        Rect::new(26.0, 230.0, PEDAL_W - 26.0, 254.0),
+    )
+    .bound(Binding::PedalType)
+    .offering(&[0, 1]),
+    PEDAL_SWITCH,
+];
 /// Reference: Klon Centaur.
-static GOLD: [Control; 6] = three_knobs("Gain", "Treble", "Output");
+static GOLD: [Control; 5] = [
+    CHECK,
+    Control::knob("Gain", 54.0, 84.0, 20.0, Binding::PedalDrive),
+    Control::knob("Output", 122.0, 84.0, 20.0, Binding::PedalLevel),
+    Control::knob("Treble", 88.0, 156.0, 15.0, Binding::PedalTone),
+    PEDAL_SWITCH,
+];
 /// Reference: Xotic BB Preamp and RC Booster.
-static TWO_BAND: [Control; 7] = [
+static TWO_BAND: [Control; 6] = [
     CHECK,
     Control::knob("Volume", 54.0, 80.0, 18.0, Binding::PedalLevel),
     Control::knob("Gain", 122.0, 80.0, 18.0, Binding::PedalDrive),
     Control::knob("Treble", 54.0, 152.0, 18.0, Binding::PedalTone),
     Control::knob("Bass", 122.0, 152.0, 18.0, Binding::PedalBass),
-    PEDAL_TYPE,
     PEDAL_SWITCH,
 ];
 /// Reference: Dallas Rangemaster, a single volume after a stage at full gain.
-static RANGE: [Control; 4] = [
+static RANGE: [Control; 3] = [
     CHECK,
     Control::knob("Boost", 88.0, 112.0, 30.0, Binding::PedalLevel),
-    PEDAL_TYPE,
     PEDAL_SWITCH,
 ];
 /// Reference: Boss SP-1 Spectrum.
-static SPECTRUM: [Control; 5] = [
+static SPECTRUM: [Control; 4] = [
     CHECK,
     Control::knob("Spectrum", 54.0, 112.0, 22.0, Binding::PedalTone),
     Control::knob("Balance", 122.0, 112.0, 22.0, Binding::PedalDrive),
-    PEDAL_TYPE,
     PEDAL_SWITCH,
 ];
 /// Reference: Xotic EP Booster, with its two internal switches on the panel.
-static TAPE: [Control; 6] = [
+static TAPE: [Control; 5] = [
     CHECK,
     Control::knob("Boost", 88.0, 82.0, 24.0, Binding::PedalDrive),
     Control::widget(
@@ -356,32 +349,33 @@ static TAPE: [Control; 6] = [
         Rect::new(108.0, 142.0, 136.0, 178.0),
     )
     .bound(Binding::PedalTone),
-    PEDAL_TYPE,
     PEDAL_SWITCH,
 ];
 
-fn pedal_controls(kind: OverdriveKind) -> &'static [Control] {
-    match kind {
-        OverdriveKind::Green => &SCREAM,
-        OverdriveKind::Yellow => &SUPER_DRIVE,
-        OverdriveKind::Gold => &GOLD,
-        OverdriveKind::Blue | OverdriveKind::Clean => &TWO_BAND,
-        OverdriveKind::Treble => &RANGE,
-        OverdriveKind::Mid => &SPECTRUM,
-        OverdriveKind::Tape => &TAPE,
-    }
-}
+static OVERDRIVE_DRAWING: [Shape; 3] = pedal_drawing("OVERDRIVE");
+static GOLD_DRAWING: [Shape; 3] = pedal_drawing("GOLD HORSE");
+static BLUE_DRAWING: [Shape; 3] = pedal_drawing("BLUE PRE");
+static CLEAN_DRAWING: [Shape; 3] = pedal_drawing("CLEAN LIFT");
+static RANGE_DRAWING: [Shape; 3] = pedal_drawing("RANGE BOOSTER");
+static MID_DRAWING: [Shape; 3] = pedal_drawing("MID BOOSTER");
+static TAPE_DRAWING: [Shape; 3] = pedal_drawing("TAPE PRE");
 
 fn pedal(kind: OverdriveKind) -> Face {
+    use OverdriveKind::*;
+    let (drawing, controls): (&'static [Shape], &'static [Control]) = match kind {
+        Green | Yellow => (&OVERDRIVE_DRAWING, &OVERDRIVE),
+        Gold => (&GOLD_DRAWING, &GOLD),
+        Blue => (&BLUE_DRAWING, &TWO_BAND),
+        Clean => (&CLEAN_DRAWING, &TWO_BAND),
+        OverdriveKind::Treble => (&RANGE_DRAWING, &RANGE),
+        OverdriveKind::Mid => (&MID_DRAWING, &SPECTRUM),
+        Tape => (&TAPE_DRAWING, &TAPE),
+    };
     Face {
         width: PEDAL_W,
         height: PEDAL_H,
-        drawing: if kind.is_booster() {
-            &BOOST_DRAWING
-        } else {
-            &PEDAL_DRAWING
-        },
-        controls: pedal_controls(kind),
+        drawing,
+        controls,
         power: Some(Binding::PedalOn),
     }
 }
@@ -743,6 +737,20 @@ pub fn output() -> Face {
     }
 }
 
+/// The pedal a player sees at position `model` of a block's type list, by name: types that share
+/// a pedal share its name. Two names are two pedals, and turning one into the other is a swap,
+/// not a setting.
+pub fn pedal_name(kind: BlockKind, model: usize) -> &'static str {
+    match (kind, PEDAL_KINDS.get(model)) {
+        (BlockKind::Overdrive, Some(k))
+            if !matches!(k, OverdriveKind::Green | OverdriveKind::Yellow) =>
+        {
+            k.display_name()
+        }
+        _ => kind.display_name(),
+    }
+}
+
 /// The face of a block: the chosen archetype's for the amp, the type's at position `model` of
 /// its list for a block whose types have different controls.
 pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
@@ -886,14 +894,37 @@ mod tests {
         };
         use OverdriveKind::*;
         for (kind, want) in [
-            (Green, &["Overdrive", "Level", "Tone"][..]),
+            (Green, &["Drive", "Level", "Tone"][..]),
             (Gold, &["Gain", "Output", "Treble"]),
             (Clean, &["Volume", "Gain", "Treble", "Bass"]),
-            (Treble, &["Boost"]),
-            (Mid, &["Spectrum", "Balance"]),
+            (OverdriveKind::Treble, &["Boost"]),
+            (OverdriveKind::Mid, &["Spectrum", "Balance"]),
             (Tape, &["Boost", "+3 dB", "Bright"]),
         ] {
             assert_eq!(labels(kind), want);
+        }
+    }
+
+    /// The menu of a shared pedal offers the types with its name, and a pedal alone has none.
+    #[test]
+    fn only_types_with_one_name_share_a_menu() {
+        for (i, kind) in PEDAL_KINDS.into_iter().enumerate() {
+            let name = |m| pedal_name(BlockKind::Overdrive, m);
+            let mates: Vec<usize> = (0..PEDAL_KINDS.len())
+                .filter(|m| name(*m) == name(i))
+                .collect();
+            let face = pedal(kind);
+            let menu = face.controls.iter().find(|c| c.kind == ControlKind::Menu);
+            match menu {
+                Some(menu) => assert_eq!(menu.offers, mates),
+                None => assert_eq!(mates, [i]),
+            }
+            let title = name(i).to_uppercase();
+            assert!(
+                face.drawing
+                    .iter()
+                    .any(|s| matches!(s, Shape::Text { text, .. } if *text == title))
+            );
         }
     }
 

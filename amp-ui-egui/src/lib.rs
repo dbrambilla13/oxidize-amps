@@ -534,6 +534,9 @@ fn menu(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
         },
         |ui| {
             for (i, name) in names.iter().enumerate() {
+                if !control.offers.is_empty() && !control.offers.contains(&i) {
+                    continue;
+                }
                 if ui.selectable_label(i == current, *name).clicked() {
                     chosen = Some(i);
                 }

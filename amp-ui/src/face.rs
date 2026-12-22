@@ -467,6 +467,8 @@ pub struct Control {
     pub inverted: bool,
     /// Only the model has it, not the original panel: a renderer draws it fainter.
     pub added: bool,
+    /// The positions of its list a [`ControlKind::Menu`] offers; empty for all.
+    pub offers: &'static [usize],
 }
 
 impl Control {
@@ -478,6 +480,7 @@ impl Control {
             binding: Some(binding),
             inverted: false,
             added: false,
+            offers: &[],
         }
     }
 
@@ -503,6 +506,7 @@ impl Control {
             binding: None,
             inverted: false,
             added: false,
+            offers: &[],
         }
     }
 
@@ -511,6 +515,10 @@ impl Control {
             binding: Some(binding),
             ..self
         }
+    }
+
+    pub const fn offering(self, offers: &'static [usize]) -> Self {
+        Self { offers, ..self }
     }
 
     /// The value shown on the face, from the binding's value.

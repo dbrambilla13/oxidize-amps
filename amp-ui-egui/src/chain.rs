@@ -193,10 +193,9 @@ fn block_face(kind: BlockKind, host: &dyn Host) -> Face {
     faces::face(kind, host.archetype(), model)
 }
 
-fn is_booster(host: &dyn Host) -> bool {
-    current_model(host, BlockKind::Overdrive)
-        .and_then(|i| amp_core::OverdriveKind::ALL.get(i))
-        .is_some_and(|k| k.is_booster())
+/// The pedal the selected copy of `kind` is.
+fn pedal_name(kind: BlockKind, host: &dyn Host) -> &'static str {
+    faces::pedal_name(kind, current_model(host, kind).unwrap_or_default())
 }
 
 fn title(item: Item, host: &dyn Host) -> String {
@@ -206,15 +205,15 @@ fn title(item: Item, host: &dyn Host) -> String {
         Item::Block(id) => {
             let name = match id.kind {
                 BlockKind::Amp => host.archetype().display_name().to_uppercase(),
-                BlockKind::Overdrive if is_booster(host) => "BOOST".into(),
-                BlockKind::Overdrive => "OVERDRIVE".into(),
+                BlockKind::Overdrive => pedal_name(id.kind, host).to_uppercase(),
                 BlockKind::Cab => "CAB".into(),
                 BlockKind::Delay => "DELAY".into(),
                 BlockKind::Reverb => "REVERB".into(),
                 BlockKind::Modulation => "MOD".into(),
             };
-            // Copies after the first carry their number.
-            if id.copy > 0 {
+            // Copies after the first carry their number, but not a pedal with a name of its own.
+            let own_name = pedal_name(id.kind, host) != id.kind.display_name();
+            if id.copy > 0 && !own_name {
                 format!("{name} {}", id.copy + 1)
             } else {
                 name
@@ -258,7 +257,16 @@ fn detail(item: Item, host: &dyn Host) -> String {
         }
         Item::Block(id) => match id.kind {
             BlockKind::Amp => faces::amp_subtitle(host.archetype()).into(),
-            BlockKind::Overdrive => fmt(B::PedalType),
+            // A pedal of its own already has its name as the title.
+            BlockKind::Overdrive => {
+                match current_model(host, id.kind).and_then(|i| amp_ui::PEDAL_KINDS.get(i)) {
+                    Some(k) if k.is_booster() => "Boost".into(),
+                    Some(_) if pedal_name(id.kind, host) != id.kind.display_name() => {
+                        "Overdrive".into()
+                    }
+                    _ => fmt(B::PedalType),
+                }
+            }
             // Short enough for a one-unit tile: "Analog 380", "Digital 2000".
             BlockKind::Delay => format!(
                 "{} {:.0}",
@@ -988,8 +996,16 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
     }
 }
 
-/// Set the selected copy of `kind` to model `i`.
+/// Set the selected copy of `kind` to model `i`. Another pedal starts from its own defaults.
 fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
+    if pedal_name(kind, host) != faces::pedal_name(kind, i) {
+        let face = faces::face(kind, host.archetype(), i);
+        for b in face.controls.iter().filter_map(|c| c.binding) {
+            if face.power != Some(b) {
+                gesture(host, b, b.default_travel());
+            }
+        }
+    }
     let step = |host: &mut dyn Host, b: Binding| gesture(host, b, b.scale().travel(i as f32));
     match kind {
         BlockKind::Overdrive => step(host, Binding::PedalType),
@@ -1046,7 +1062,11 @@ fn block_menu(
             let label = if free {
                 title.to_string()
             } else {
-                format!("{title}  ·  all {} in the chain", kind.copies())
+                let slots = match kind {
+                    BlockKind::Overdrive => "drive and boost pedals",
+                    _ => "copies",
+                };
+                format!("{title}  ·  all {} {slots} used", kind.copies())
             };
             ui.add_enabled_ui(free, |ui| {
                 ui.menu_button(label, |ui| {
