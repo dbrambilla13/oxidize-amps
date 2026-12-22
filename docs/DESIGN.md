@@ -1263,7 +1263,8 @@ in the Windows workflow, because nice-plug's allocation check refuses that targe
 
 **Website.** `site/index.html` is a static page in English, published on Vercel (project
 `oxidize-amps`, linked to the repo, folder `site/`, no build) on every push to `main`:
-https://oxidize-amps.vercel.app/. The old GitHub Pages address stays as a redirect:
+https://oxidizeamps.app/. The first address, `oxidize-amps.vercel.app`, redirects there
+(`site/vercel.json`). The old GitHub Pages address stays as a redirect:
 `.github/workflows/pages.yml` publishes there only pages that lead to the new one. It reads
 the latest release's version, date and notes from the GitHub API, so a release does not
 require touching it. The screenshot `site/rack.png` comes from the
@@ -1275,8 +1276,8 @@ change you can see or hear. The two pages share `style.css`.
 For search engines: titles and texts target "free guitar amp sim" and its long-tail variants;
 `site/sitemap.xml` lists the indexable pages (add new ones); `site/og.png` is the link preview.
 `stats.html` stays out with its `noindex` tag, not in `robots.txt`, which would hide the tag.
-The site's address is written in the pages' heads, the sitemap and `robots.txt`: a new domain
-changes them all.
+The site's address is written in the pages' heads, the sitemap, `robots.txt` and
+`vercel.json`: a new domain changes them all.
 
 ## Plan
 
