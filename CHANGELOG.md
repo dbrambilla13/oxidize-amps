@@ -12,7 +12,8 @@ it for players, in English.
   from 300 Hz to 3 kHz, and **Tape Pre**, a preamp boost from +3 to +20 dB with a bright/vintage
   Tone. The block menus list them under a **Boost** category.
   Saved presets and projects are unaffected, but a host lane that automates the pedal's Type
-  moves its steps (the menu now has eight entries), so re-check any such automation.
+  moves its steps this once: the list is now sized for future pedals (16 slots, the unused
+  ones hidden), so it will not move again. Re-check any such automation.
 
 ## 0.4.0-beta.2
 
