@@ -4,6 +4,15 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## Unreleased
+
+- **Three boosters** in the overdrive pedal's Type menu: **Clean Lift**, a clean boost of up to
+  22 dB; **Range Booster**, a germanium treble booster; **Mid Booster**, a mid boost whose
+  centre you sweep from 440 Hz to 4.8 kHz. The block menus list them under **Boost**.
+- Saved presets and projects keep their pedal. A host lane that automates the pedal's Type
+  moves its steps this once: the list is now sized for future pedals (16 slots), so it will
+  not move again. Re-check any such automation.
+
 ## 0.4.0-beta.2
 
 Test version: block menus, preset slot menu and a cleaner blur.
