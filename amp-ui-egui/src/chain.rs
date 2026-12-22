@@ -205,11 +205,12 @@ fn title(item: Item, host: &dyn Host) -> String {
         Item::Block(id) => {
             let name = match id.kind {
                 BlockKind::Amp => host.archetype().display_name().to_uppercase(),
-                BlockKind::Overdrive => pedal_name(id.kind, host).to_uppercase(),
+                BlockKind::Overdrive | BlockKind::Modulation => {
+                    pedal_name(id.kind, host).to_uppercase()
+                }
                 BlockKind::Cab => "CAB".into(),
                 BlockKind::Delay => "DELAY".into(),
                 BlockKind::Reverb => "REVERB".into(),
-                BlockKind::Modulation => "MOD".into(),
             };
             // Copies after the first carry their number, but not a pedal with a name of its own.
             let own_name = pedal_name(id.kind, host) != id.kind.display_name();
@@ -278,7 +279,7 @@ fn detail(item: Item, host: &dyn Host) -> String {
                 if ir.is_empty() { "No IR".into() } else { ir }
             }
             BlockKind::Reverb => fmt(B::ReverbType),
-            BlockKind::Modulation => fmt(B::ModKind),
+            BlockKind::Modulation => id.kind.display_name().into(),
         },
     }
 }
@@ -1064,6 +1065,7 @@ fn block_menu(
             } else {
                 let slots = match kind {
                     BlockKind::Overdrive => "drive and boost pedals",
+                    BlockKind::Modulation => "pedals",
                     _ => "copies",
                 };
                 format!("{title}  ·  all {} {slots} used", kind.copies())

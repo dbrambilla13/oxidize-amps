@@ -822,6 +822,7 @@ pub fn output() -> Face {
 /// not a setting.
 pub fn pedal_name(kind: BlockKind, model: usize) -> &'static str {
     match (kind, PEDAL_KINDS.get(model)) {
+        (BlockKind::Modulation, _) => crate::face::mod_kind_at(model as f32).display_name(),
         (BlockKind::Overdrive, Some(k))
             if !matches!(k, OverdriveKind::Green | OverdriveKind::Yellow) =>
         {
@@ -1016,6 +1017,39 @@ mod tests {
                 None => assert_eq!(mates, [i]),
             }
             let title = name(i).to_uppercase();
+            assert!(
+                face.drawing
+                    .iter()
+                    .any(|s| matches!(s, Shape::Text { text, .. } if *text == title))
+            );
+        }
+    }
+
+    #[test]
+    fn each_modulation_is_a_pedal_with_its_originals_controls() {
+        for (i, (kind, want)) in ModulationKind::ALL
+            .into_iter()
+            .zip([
+                &["Rate", "Depth"][..],
+                &["Rate", "Range", "Color", "Filter Matrix"],
+                &["Speed", "Script"],
+                &["Pitch", "Delay", "Mix"],
+                &["Speed", "Intensity"],
+                &["Speed", "Intensity", "Volume", "Vibrato"],
+                &["Fast", "Balance"],
+            ])
+            .enumerate()
+        {
+            let face = face(BlockKind::Modulation, Archetype::default(), i);
+            let labels: Vec<&str> = face
+                .controls
+                .iter()
+                .filter(|c| c.binding != face.power)
+                .map(|c| c.label)
+                .collect();
+            assert_eq!(labels, want);
+            let title = pedal_name(BlockKind::Modulation, i).to_uppercase();
+            assert_eq!(title, kind.display_name().to_uppercase());
             assert!(
                 face.drawing
                     .iter()
