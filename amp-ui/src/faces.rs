@@ -338,6 +338,43 @@ static DELAY: [Control; 7] = [
     .bound(Binding::DelayOn),
 ];
 
+/// The modulation pedal: the delay's layout, the kind on top, Rate and Depth under it, Tone and
+/// Mix below.
+static MOD_DRAWING: [Shape; 2] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(88.0, 236.0),
+        text: "MOD",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+];
+
+static MODULATION: [Control; 7] = [
+    Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
+        .bound(Binding::ModOn),
+    Control::widget(
+        ControlKind::Choice,
+        "Type",
+        Rect::new(14.0, 38.0, PEDAL_W - 14.0, 58.0),
+    )
+    .bound(Binding::ModKind),
+    Control::knob("Rate", 54.0, 108.0, 20.0, Binding::ModRate),
+    Control::knob("Depth", 122.0, 108.0, 20.0, Binding::ModDepth),
+    Control::knob("Color", 54.0, 180.0, 15.0, Binding::ModTone),
+    Control::knob("Mix", 122.0, 180.0, 15.0, Binding::ModMix),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(66.0, 278.0, 110.0, 322.0),
+    )
+    .bound(Binding::ModOn),
+];
+
 /// The reverb: the delay's layout, the kind on top, Decay and Mix under it, Tone below.
 static REVERB_DRAWING: [Shape; 2] = [
     Shape::Rect {
@@ -652,6 +689,13 @@ pub fn face(kind: BlockKind, archetype: Archetype) -> Face {
             drawing: &REVERB_DRAWING,
             controls: &REVERB,
             power: Some(Binding::ReverbOn),
+        },
+        BlockKind::Modulation => Face {
+            width: PEDAL_W,
+            height: PEDAL_H,
+            drawing: &MOD_DRAWING,
+            controls: &MODULATION,
+            power: Some(Binding::ModOn),
         },
     }
 }

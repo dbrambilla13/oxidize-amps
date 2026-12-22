@@ -209,6 +209,7 @@ fn title(item: Item, host: &dyn Host) -> String {
                 BlockKind::Cab => "CAB".into(),
                 BlockKind::Delay => "DELAY".into(),
                 BlockKind::Reverb => "REVERB".into(),
+                BlockKind::Modulation => "MOD".into(),
             };
             // Copies after the first carry their number.
             if id.copy > 0 {
@@ -267,6 +268,7 @@ fn detail(item: Item, host: &dyn Host) -> String {
                 if ir.is_empty() { "No IR".into() } else { ir }
             }
             BlockKind::Reverb => fmt(B::ReverbType),
+            BlockKind::Modulation => fmt(B::ModKind),
         },
     }
 }
@@ -962,6 +964,7 @@ fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
             .collect(),
         BlockKind::Delay => steps(Binding::DelayKind),
         BlockKind::Reverb => steps(Binding::ReverbType),
+        BlockKind::Modulation => steps(Binding::ModKind),
     }
 }
 
@@ -979,6 +982,7 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
             .map(|i| i + 1),
         BlockKind::Delay => step(Binding::DelayKind),
         BlockKind::Reverb => step(Binding::ReverbType),
+        BlockKind::Modulation => step(Binding::ModKind),
     }
 }
 
@@ -996,6 +1000,7 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
         }
         BlockKind::Delay => step(host, Binding::DelayKind),
         BlockKind::Reverb => step(host, Binding::ReverbType),
+        BlockKind::Modulation => step(host, Binding::ModKind),
     }
 }
 
@@ -1291,6 +1296,27 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                         ink.gamma_multiply(fade),
                     );
                 }
+            }
+            BlockKind::Modulation => {
+                // A pedal with a wave leaving it.
+                let body = Rect::from_center_size(c + vec2(-6.0, 0.0) * u, vec2(26.0, 38.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((3.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                p.circle_stroke(body.center() + vec2(0.0, 8.0) * u, 5.0 * u, line);
+                let wave: Vec<Pos2> = (0..=12)
+                    .map(|i| {
+                        let t = i as f32 / 12.0;
+                        pos2(
+                            body.right() + (4.0 + 14.0 * t) * u,
+                            body.top() + 9.0 * u + 5.0 * u * (t * std::f32::consts::TAU).sin(),
+                        )
+                    })
+                    .collect();
+                p.add(Shape::line(wave, line));
             }
             BlockKind::Cab => {
                 let body = Rect::from_center_size(c, vec2(40.0, 40.0) * u);
