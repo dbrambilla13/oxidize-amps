@@ -382,7 +382,7 @@ impl Binding {
 pub const DELAY_KINDS: [&str; 3] = ["Analog", "Tape", "Digital"];
 
 /// The modulation kinds' names, in [`amp_core::ModulationKind::ALL`]'s order.
-pub const MOD_KINDS: [&str; 1] = ["Chorus"];
+pub const MOD_KINDS: [&str; 2] = ["Chorus", "Flanger"];
 
 /// The position of `kind` on [`Binding::ModKind`].
 pub fn mod_kind_index(kind: amp_core::ModulationKind) -> usize {

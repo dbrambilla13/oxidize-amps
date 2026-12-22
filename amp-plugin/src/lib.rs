@@ -122,12 +122,11 @@ enum ModType {
 impl From<ModType> for ModulationKind {
     fn from(t: ModType) -> Self {
         match t {
-            ModType::Chorus
-            | ModType::Flanger
-            | ModType::Phaser
-            | ModType::Tremolo
-            | ModType::Vibe
-            | ModType::Rotary => ModulationKind::Chorus,
+            ModType::Chorus => ModulationKind::Chorus,
+            ModType::Flanger => ModulationKind::Flanger,
+            ModType::Phaser | ModType::Tremolo | ModType::Vibe | ModType::Rotary => {
+                ModulationKind::Chorus
+            }
         }
     }
 }
@@ -136,6 +135,7 @@ impl From<ModulationKind> for ModType {
     fn from(k: ModulationKind) -> Self {
         match k {
             ModulationKind::Chorus => ModType::Chorus,
+            ModulationKind::Flanger => ModType::Flanger,
         }
     }
 }

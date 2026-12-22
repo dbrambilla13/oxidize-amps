@@ -668,7 +668,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
 
 The modulation block (`amp-core/src/modulation.rs`) sits after the cabinet like the delay, at
 the host rate, wherever it is placed in the grid. In the grid it is a pedal 1 wide, up to 4
-copies. One block with a type selector and one set of controls (Rate, Depth, Tone, Mix), as
+copies. One block with a type selector and one set of controls (Rate, Depth, Color, Mix), as
 with delay and reverb, so a player can run several at once and the host ids stay fixed. Off by
 default; the dry signal always passes whole and the effect is added on top (Mix).
 
@@ -677,8 +677,16 @@ flanger, phaser, tremolo, uni-vibe, rotary. The pitch shifter is not a modulatio
 
 | Type | Reference | Model |
 | --- | --- | --- |
-| Chorus | BBD pedals (CE-2 family) | one delay line swept by a sine LFO around 7 ms (up to ±3.5 ms), 9 kHz pre-filter, Tone-controlled post-filter (2.5–12 kHz) |
+| Chorus | BBD pedals (CE-2 family) | one delay line swept by a sine LFO around 7 ms (up to ±3.5 ms), 9 kHz pre-filter, Color moves the post-filter (2.5–12 kHz) |
+| Flanger | tape and BBD flangers (Electric Mistress family) | the same line swept around 2.5 ms (up to ±2 ms); Color is the regeneration (0 to 85%), through a soft clip and a 60 Hz high-pass in the loop |
 
+- **Color** is the one knob that each type reads its own way (a name and a position the panel
+  keeps for all types): brightness of the swirl for the chorus, regeneration for the flanger.
+  The host id stays `mod_tone`.
+- **Type change**: the block fades in 10 ms and restarts with an empty line.
+- **Reserved types**: `mod_type` already lists all six planned types, because hosts store an
+  enum's automation as position / (count − 1); the ones not built yet play as the chorus and
+  do not show in the panel.
 - **Off**: the wet signal fades out in 20 ms; with the block never turned on the output equals
   the input, sample for sample.
 - **Host parameters**: `mod_on`, `mod_type`, `mod_rate` (Hz), `mod_depth`, `mod_tone`,

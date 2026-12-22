@@ -4,8 +4,12 @@
 //!
 //! - **Chorus** (reference: bucket-brigade pedals such as the CE-2): one short delay line swept
 //!   by a sine LFO around 7 ms, between a pre-filter and a post-filter that darken it like the
-//!   chip does (Tone moves the post-filter). The wet signal sits on top of the dry one at unity,
+//!   chip does (Color moves the post-filter). The wet signal sits on top of the dry one at unity,
 //!   so Mix at 10 is the 50/50 blend of the pedals.
+//!
+//! - **Flanger** (reference: tape and BBD flangers such as the Electric Mistress): the same line
+//!   swept around 2.5 ms (up to ±2 ms) with part of its output fed back in (Color is the
+//!   regeneration, up to 85%), which sharpens the comb's notches into the jet sweep.
 //!
 //! **Off** fades the wet signal out in 20 ms; with the block never turned on the output equals
 //! the input, sample for sample.
@@ -23,22 +27,31 @@ const CHORUS_MS: (f32, f32) = (7.0, 3.5);
 /// The chip's pre-filter, and the post-filter at Tone 0 and 10.
 const PRE_HZ: f32 = 9_000.0;
 const POST_HZ: (f32, f32) = (2_500.0, 12_000.0);
+/// Flanger delay centre and the sweep at Depth 10, in ms, and the feedback at Color 10.
+const FLANGER_MS: (f32, f32) = (2.5, 2.0);
+const FLANGER_FEEDBACK: f32 = 0.85;
+/// High-pass in the flanger's loop: no DC or rumble builds up.
+const LOOP_HIGH_PASS_HZ: f32 = 60.0;
 const SMOOTH_MS: f32 = 20.0;
+/// Fade when the type changes, in ms.
+const FADE_MS: f32 = 10.0;
 
 /// How the signal is moved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ModulationKind {
     #[default]
     Chorus,
+    Flanger,
 }
 
 impl ModulationKind {
-    pub const ALL: [ModulationKind; 1] = [ModulationKind::Chorus];
+    pub const ALL: [ModulationKind; 2] = [ModulationKind::Chorus, ModulationKind::Flanger];
 
     /// Name shown to the musician.
     pub fn display_name(self) -> &'static str {
         match self {
             ModulationKind::Chorus => "Chorus",
+            ModulationKind::Flanger => "Flanger",
         }
     }
 }
@@ -95,6 +108,15 @@ impl ModulationControls {
 pub struct Modulation {
     sample_rate: f32,
     controls: ModulationControls,
+    /// The type sounding now; it follows `controls.kind` after a short fade.
+    active: ModulationKind,
+    fade: Smoothed,
+    fade_now: f32,
+    /// The line's last output, fed back by the flanger.
+    repeat: f32,
+    loop_hp: OnePole,
+    /// Off and already cleared: nothing to do until it is turned on.
+    idle: bool,
     rate: Smoothed,
     depth: Smoothed,
     tone: Smoothed,
@@ -115,6 +137,12 @@ impl Modulation {
         let mut m = Self {
             sample_rate,
             controls: c,
+            active: c.kind,
+            fade: Smoothed::new(1.0, FADE_MS, sample_rate),
+            fade_now: 1.0,
+            repeat: 0.0,
+            loop_hp: OnePole::default(),
+            idle: false,
             rate: s(c.rate_hz),
             depth: s(c.depth),
             tone: s(c.tone),
@@ -143,6 +171,8 @@ impl Modulation {
         ] {
             s.set_time(SMOOTH_MS, sample_rate);
         }
+        self.fade.set_time(FADE_MS, sample_rate);
+        self.loop_hp.set(LOOP_HIGH_PASS_HZ, sample_rate);
         self.pre.set(PRE_HZ, sample_rate);
         self.reset();
     }
@@ -160,6 +190,8 @@ impl Modulation {
         self.tone.set_target(c.tone);
         self.mix.set_target(c.mix);
         self.amount.set_target(if c.on { 1.0 } else { 0.0 });
+        self.fade
+            .set_target(if c.kind == self.active { 1.0 } else { 0.0 });
     }
 
     /// Empties the line and jumps to the controls. Real-time safe.
@@ -174,34 +206,69 @@ impl Modulation {
         ] {
             s.snap();
         }
+        self.active = self.controls.kind;
+        self.fade.set_target(1.0);
+        self.fade.snap();
+        self.fade_now = 1.0;
+        self.clear();
+        self.phase = 0.0;
+    }
+
+    fn clear(&mut self) {
         self.line.clear();
         self.pre.reset();
         self.post.reset();
-        self.phase = 0.0;
+        self.loop_hp.reset();
+        self.repeat = 0.0;
     }
 
     /// Process a block in place. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
         let to_samples = self.sample_rate * 1e-3;
         for sample in block.iter_mut() {
+            // A new type starts once the old one has faded out, with an empty line.
+            if self.active != self.controls.kind && self.fade_now < 1e-4 {
+                self.active = self.controls.kind;
+                self.clear();
+                self.fade.set_target(1.0);
+            }
+            self.fade_now = self.fade.next_value();
             let x = *sample;
             let rate = self.rate.next_value();
             let depth = self.depth.next_value();
             let tone = self.tone.next_value();
-            let wet = self.mix.next_value() * self.amount.next_value();
+            let wet = self.mix.next_value() * self.amount.next_value() * self.fade_now;
             if wet < 1e-4 && self.amount.target() == 0.0 {
                 // Fully off: keep the line empty and pass the input untouched.
-                self.line.clear();
+                if !self.idle {
+                    self.clear();
+                    self.idle = true;
+                }
                 continue;
             }
+            self.idle = false;
             self.phase = (self.phase + rate / self.sample_rate).fract();
-            let delay = (CHORUS_MS.0 + CHORUS_MS.1 * depth * (TAU * self.phase).sin()) * to_samples;
-            self.post.set(
-                POST_HZ.0 * (POST_HZ.1 / POST_HZ.0).powf(tone),
-                self.sample_rate,
-            );
-            let echo = self.line.process(self.pre.low(x), delay);
-            *sample = x + wet * self.post.low(echo);
+            let lfo = (TAU * self.phase).sin();
+            let echo = match self.active {
+                ModulationKind::Chorus => {
+                    let delay = (CHORUS_MS.0 + CHORUS_MS.1 * depth * lfo) * to_samples;
+                    self.post.set(
+                        POST_HZ.0 * (POST_HZ.1 / POST_HZ.0).powf(tone),
+                        self.sample_rate,
+                    );
+                    let echo = self.line.process(self.pre.low(x), delay);
+                    self.post.low(echo)
+                }
+                ModulationKind::Flanger => {
+                    let delay = (FLANGER_MS.0 + FLANGER_MS.1 * depth * lfo) * to_samples;
+                    let into = x + FLANGER_FEEDBACK * tone * self.repeat;
+                    let echo = self.line.process(into.tanh(), delay);
+                    let echo = self.loop_hp.high(echo);
+                    self.repeat = if echo.abs() < 1e-20 { 0.0 } else { echo };
+                    echo
+                }
+            };
+            *sample = x + wet * echo;
         }
     }
 }
@@ -242,6 +309,46 @@ mod tests {
         m.process(&mut y);
         assert!(y.iter().all(|v| v.is_finite() && v.abs() < 1.0));
         assert!(y.iter().zip(&x).any(|(a, b)| (a - b).abs() > 0.05));
+    }
+
+    #[test]
+    fn flanger_sweeps_and_stays_bounded_with_full_regeneration() {
+        let mut m = Modulation::new(SR);
+        m.set_controls(ModulationControls {
+            on: true,
+            kind: ModulationKind::Flanger,
+            mix: 1.0,
+            depth: 1.0,
+            tone: 1.0,
+            ..Default::default()
+        });
+        m.reset();
+        let x = tone(48_000);
+        let mut y = x.clone();
+        m.process(&mut y);
+        assert!(y.iter().all(|v| v.is_finite() && v.abs() < 3.0));
+        assert!(y.iter().zip(&x).any(|(a, b)| (a - b).abs() > 0.05));
+    }
+
+    #[test]
+    fn changing_type_keeps_the_output_finite() {
+        let mut m = Modulation::new(SR);
+        m.set_controls(ModulationControls {
+            on: true,
+            ..Default::default()
+        });
+        m.reset();
+        let mut y = tone(2400);
+        m.process(&mut y);
+        m.set_controls(ModulationControls {
+            on: true,
+            kind: ModulationKind::Flanger,
+            ..Default::default()
+        });
+        let mut y = tone(9600);
+        m.process(&mut y);
+        assert_eq!(m.active, ModulationKind::Flanger);
+        assert!(y.iter().all(|v| v.is_finite()));
     }
 
     #[test]

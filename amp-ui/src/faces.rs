@@ -359,7 +359,7 @@ static MODULATION: [Control; 7] = [
     .bound(Binding::ModKind),
     Control::knob("Rate", 54.0, 108.0, 20.0, Binding::ModRate),
     Control::knob("Depth", 122.0, 108.0, 20.0, Binding::ModDepth),
-    Control::knob("Tone", 54.0, 180.0, 15.0, Binding::ModTone),
+    Control::knob("Color", 54.0, 180.0, 15.0, Binding::ModTone),
     Control::knob("Mix", 122.0, 180.0, 15.0, Binding::ModMix),
     Control::widget(
         ControlKind::Footswitch,

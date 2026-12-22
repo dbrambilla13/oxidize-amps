@@ -328,12 +328,14 @@ pub struct Delay {
 pub enum ModType {
     #[default]
     Chorus,
+    Flanger,
 }
 
 impl From<ModType> for ModulationKind {
     fn from(t: ModType) -> Self {
         match t {
             ModType::Chorus => ModulationKind::Chorus,
+            ModType::Flanger => ModulationKind::Flanger,
         }
     }
 }
@@ -342,6 +344,7 @@ impl From<ModulationKind> for ModType {
     fn from(k: ModulationKind) -> Self {
         match k {
             ModulationKind::Chorus => ModType::Chorus,
+            ModulationKind::Flanger => ModType::Flanger,
         }
     }
 }
