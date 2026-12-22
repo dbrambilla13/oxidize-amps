@@ -1009,31 +1009,43 @@ fn block_menu(
     for kind in BlockKind::ALL {
         let same = here == Some(kind);
         let free = same || grid.free_copy(kind).is_some();
-        let label = if free {
-            kind.display_name().to_string()
-        } else {
-            format!(
-                "{}  ·  all {} in the chain",
-                kind.display_name(),
-                kind.copies()
-            )
-        };
         let current = same.then(|| current_model(host, kind)).flatten();
-        ui.add_enabled_ui(free, |ui| {
-            ui.menu_button(label, |ui| {
-                // The IR list can be longer than the window.
-                egui::ScrollArea::vertical()
-                    .max_height(300.0)
-                    .show(ui, |ui| {
-                        for (i, name) in models(host, kind).iter().enumerate() {
-                            if ui.selectable_label(current == Some(i), name).clicked() {
-                                picked = Some((kind, i));
-                                ui.close();
+        let names = models(host, kind);
+        // The boosters are models of the overdrive block, but a player looks for them apart.
+        let sections: &[(&str, std::ops::Range<usize>)] = if kind == BlockKind::Overdrive {
+            let first_booster = amp_core::OverdriveKind::ALL
+                .iter()
+                .position(|k| k.is_booster())
+                .unwrap_or(names.len());
+            &[
+                (kind.display_name(), 0..first_booster),
+                ("Boost", first_booster..names.len()),
+            ]
+        } else {
+            &[(kind.display_name(), 0..names.len())]
+        };
+        for (title, range) in sections {
+            let label = if free {
+                title.to_string()
+            } else {
+                format!("{title}  ·  all {} in the chain", kind.copies())
+            };
+            ui.add_enabled_ui(free, |ui| {
+                ui.menu_button(label, |ui| {
+                    // The IR list can be longer than the window.
+                    egui::ScrollArea::vertical()
+                        .max_height(300.0)
+                        .show(ui, |ui| {
+                            for i in range.clone() {
+                                if ui.selectable_label(current == Some(i), &names[i]).clicked() {
+                                    picked = Some((kind, i));
+                                    ui.close();
+                                }
                             }
-                        }
-                    });
+                        });
+                });
             });
-        });
+        }
     }
     picked
 }

@@ -277,6 +277,11 @@ impl OverdriveKind {
         OverdriveKind::Treble,
     ];
 
+    /// Clean or treble boosters, which the block menu lists apart from the overdrives.
+    pub fn is_booster(self) -> bool {
+        matches!(self, OverdriveKind::Clean | OverdriveKind::Treble)
+    }
+
     pub fn display_name(self) -> &'static str {
         match self {
             OverdriveKind::Green => "Scream 808",
