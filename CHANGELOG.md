@@ -4,6 +4,17 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## 0.4.0-beta.2
+
+Test version: block menus, preset slot menu and a cleaner blur.
+
+- **Right-click a block** to swap it for another model; the **+** of an empty cell offers the
+  same category and model choice.
+- **Preset slots**: rename, copy, paste and clear are now in a right-click menu instead of the
+  "..." button.
+- **Cleaner blur**: the chain behind an open block is blurred without repeated outlines.
+- Still to test in Reaper on Mac: presets and scenes in the plugin.
+
 ## 0.4.0-beta.1
 
 Test version: presets and scenes.
