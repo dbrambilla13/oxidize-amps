@@ -398,16 +398,25 @@ impl Line {
         self.write = (self.write + 1) & (self.buf.len() - 1);
     }
 
+    /// The sample `back` samples ago, up to the line's length: cheaper than [`Line::tap`].
+    #[inline]
+    pub(crate) fn at(&self, back: usize) -> f32 {
+        let len = self.buf.len();
+        self.buf[self.write.wrapping_sub(back) & (len - 1)]
+    }
+
     /// Reads `delay` samples back from the last pushed sample (between samples, Hermite).
     #[inline]
     pub(crate) fn tap(&self, delay: f32) -> f32 {
-        let len = self.buf.len();
-        let mask = len - 1;
-        let delay = delay.clamp(2.0, (len - 4) as f32);
+        let delay = delay.clamp(2.0, (self.buf.len() - 4) as f32);
         let whole = delay as usize;
         let t = delay - whole as f32;
-        let at = |back: usize| self.buf[(self.write + len - back) & mask];
-        let (y0, y1, y2, y3) = (at(whole - 1), at(whole), at(whole + 1), at(whole + 2));
+        let (y0, y1, y2, y3) = (
+            self.at(whole - 1),
+            self.at(whole),
+            self.at(whole + 1),
+            self.at(whole + 2),
+        );
         let c1 = 0.5 * (y2 - y0);
         let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
         let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);

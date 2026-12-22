@@ -242,10 +242,10 @@ struct Args {
     /// Modulation depth, 0 to 10.
     #[arg(long, default_value_t = 5.0)]
     mod_depth: f32,
-    /// Modulation color (chorus tone, flanger and phaser regeneration, detune delay, tremolo wave shape, vibe chorus to vibrato, rotary horn/drum balance), 0 to 10.
+    /// Modulation color (chorus tone, flanger and phaser regeneration, detune delay, tremolo wave shape, vibe throb, rotary horn/drum balance), 0 to 10.
     #[arg(long, default_value_t = 6.0)]
     mod_tone: f32,
-    /// Modulation mix, 0 to 10.
+    /// Modulation mix, 0 to 10: 5 is dry and effect in equal parts, 10 the effect alone.
     #[arg(long, default_value_t = 5.0)]
     mod_mix: f32,
     /// Oversampling of the nonlinear stages: 1, 2, 4 or 8.
@@ -356,9 +356,9 @@ enum ModType {
     Phaser,
     /// Main voice plus two shifted by +/- N cents (Depth).
     Detune,
-    /// Bias-style tremolo.
+    /// Amp tremolo.
     Tremolo,
-    /// Uni-Vibe style: four staggered all-pass stages, lopsided sweep.
+    /// Uni-Vibe style: four all-pass stages far apart, lopsided sweep.
     Vibe,
     /// Leslie style rotating horn and drum, in mono.
     Rotary,

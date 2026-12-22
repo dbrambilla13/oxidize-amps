@@ -678,33 +678,36 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
 
 ## Modulation
 
-The modulation block (`amp-core/src/modulation.rs`) sits after the cabinet like the delay, at
-the host rate, wherever it is placed in the grid. In the grid it is a pedal 1 wide, up to 4
-copies. One block with a type selector and one set of controls (Rate, Depth, Color, Mix), as
-with delay and reverb, so a player can run several at once and the host ids stay fixed. Off by
-default; the dry signal always passes whole and the effect is added on top (Mix).
+The modulation block (`amp-core/src/modulation.rs`, one file per model in `modulation/`) sits
+after the cabinet like the delay, at the host rate, wherever it is placed in the grid. In the grid
+it is a pedal 1 wide, up to 4 copies. One block with a type selector and one set of controls (Rate,
+Depth, Color, Mix), as with delay and reverb, so a player can run several at once and the host ids
+stay fixed. Off by default.
 
-Decided with Daniele (2026-12-22): types arrive one at a time, each with its own PR: chorus,
-flanger, phaser, tremolo, uni-vibe, rotary. The pitch shifter is not a modulation and waits.
+| Type | Reference | Model | Color |
+| --- | --- | --- | --- |
+| Chorus | BBD pedals (CE-2) | one delay line around 7 ms, up to ±3.5 ms, swept by a triangle like the pedal's; 9 kHz pre-filter. Above 2 Hz the sweep shrinks so the pitch never bends more than about 50 cents | post-filter, 2.5–12 kHz |
+| Flanger | BBD flangers (Electric Mistress) | 0.8 to 6 ms, the range measured on the pedal; the triangle sweeps the chip's clock, so the delay is its inverse. Summed in phase (the pedal inverts), which keeps the lows | regeneration, 0–85% |
+| Phaser | Phase 90 | four equal all-pass stages, 141 Hz (47 nF and 24k, the FET closed) to 2 kHz, swept in octaves by a triangle | regeneration, 0–75% |
+| Detune | Eventide micro-pitch patches | main voice plus one up and one down by Depth (0–50 cents), each reading a delay line that drifts between 2 and 28 ms; at the ends it jumps by the length that best matches the wave (autocorrelation, 6–24 ms) with an 8 ms crossfade. Rate unused | delay of the two voices, 0–30 ms |
+| Tremolo | 1960s American amps | gain from 1 down to 1 − Depth | wave, sine to chop (`tanh` of the sine) |
+| Vibe | Uni-Vibe | four all-pass stages with the pedal's capacitors (15 nF, 220 nF, 470 pF, 4.7 nF) on photocells from 250k to 10k, each stage with the gains measured on a unit (DAFx 2019, paper 31) | how long the lamp lingers dark before it flashes |
+| Rotary | Leslie 122/147 | split at 800 Hz (6 dB per octave) into horn and drum; path, level and the horn's brightness peak together as the rotor faces the mic. The drum runs at 85% of the horn; they settle in about 1.2 s and 5.5 s. Mono, no cabinet reflections | horn against drum |
 
-| Type | Reference | Model |
-| --- | --- | --- |
-| Chorus | BBD pedals (CE-2 family) | one delay line swept by a sine LFO around 7 ms (up to ±3.5 ms), 9 kHz pre-filter, Color moves the post-filter (2.5–12 kHz) |
-| Flanger | tape and BBD flangers (Electric Mistress family) | the same line swept around 2.5 ms (up to ±2 ms); Color is the regeneration (0 to 85%), through a soft clip and a 60 Hz high-pass in the loop |
-| Phaser | four-stage phase pedals (Phase 90 family) | four first-order all-passes, break frequency swept exponentially around 600 Hz (up to ±2.5 octaves); Color feeds the last stage back (0 to 80%, soft-clipped) |
-| Detune | Eventide harmonizer micro-pitch patches, ADT doubling | the main voice plus two shifted voices, up and down by Depth (0 to 50 cents); each voice is two taps sliding along a 40 ms line under Hann windows (delay-line pitch shifter); Color delays the voices 0 to 30 ms; Rate unused |
-| Tremolo | bias tremolo of 1960s American amps | gain from 1 down to 1 − Depth under the LFO; Color bends the wave from sine to a squarer chop (`tanh` of the sine); Mix blends with the dry sound |
-| Vibe | Uni-Vibe | four all-pass stages with staggered break frequencies (1, 0.62, 0.39, 1.9 × a base swept 110 Hz up to 4 octaves) and a lopsided sweep (the LFO's 0..1 raised to 1.6: the lamp lingers dark and snaps bright); no feedback; Color goes from chorus (dry plus shifted) to vibrato (shifted only) |
-| Rotary | Leslie 122/147 | split at 800 Hz into horn and drum; each rotor swings its level (up to 45% horn, 25% drum) and its Doppler delay (0.35 ms horn, 0.8 ms drum); Rate is the horn's speed in Hz, the drum runs at 85%; inertia 1 s (horn) and 2.5 s (drum); Color balances horn against drum; mono, no stereo spread |
-
-- **Color** is the one knob that each type reads its own way (a name and a position the panel
-  keeps for all types): brightness of the swirl for the chorus, regeneration for the flanger and the phaser, the delay of the two shifted voices for the detune, the wave shape (sine to chop) for the tremolo, chorus to vibrato for the vibe, horn against drum for the rotary.
-  The host id stays `mod_tone`.
-- **Type change**: the block fades in 10 ms and restarts with an empty line.
-- **Reserved types**: `mod_type` already lists all seven planned types (chorus, flanger, phaser, detune, tremolo, vibe, rotary, in that order: the panel's steps follow it), because hosts store an
-  enum's automation as position / (count − 1); all seven are built now.
-- **Off**: the wet signal fades out in 20 ms; with the block never turned on the output equals
-  the input, sample for sample.
+- **Mix** goes from the dry signal to the effect alone; at 5 they are equal, as in the pedals. For
+  the types that sum a second voice the crossfade has equal power, so switching the block on does
+  not change the loudness; at 10 the chorus and the vibe are a vibrato. The tremolo and the rotary
+  are the signal itself, moved: a straight crossfade, complete at 10.
+- **Regeneration** (flanger, phaser): only the fed-back signal is soft-clipped, so the input stays
+  clean; a 100 Hz high-pass in the loop keeps the lows from piling up; the level follows
+  `sqrt(1 − feedback²)`. The dry side of the sum takes the fed-back signal too, so the notches
+  stay full at any setting.
+- **Color** is the panel's name; the host id is `mod_tone`.
+- **Type change**: the block fades to the dry signal and restarts with empty lines.
+- **Room for later types**: hosts store an enum's automation as position / (count − 1), so
+  `mod_type` has 16 fixed slots like the pedal's Type: seven built, the rest reserved.
+- **Off**: the effect fades out in 20 ms; with the block never turned on the output equals the
+  input, sample for sample.
 - **Host parameters**: `mod_on`, `mod_type`, `mod_rate` (Hz), `mod_depth`, `mod_tone`,
   `mod_mix`; copies 2 to 4 are `mod2_mod_on` and so on. Grid code `m`.
 - **Listening**: `amp-cli render in.wav out.wav --cab --modulation chorus --mod-rate 1.2`.

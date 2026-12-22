@@ -215,10 +215,9 @@ impl Host for PluginHost<'_> {
             Target::DelayType(p) => binding
                 .scale()
                 .travel(face::delay_kind_index(p.value().into()) as f32),
-            // Stay on the panel's steps if a host sends a position beyond them.
             Target::ModType(p) => binding
                 .scale()
-                .travel(p.value().to_index().min(face::MOD_KINDS.len() - 1) as f32),
+                .travel(face::mod_kind_index(p.value().into()) as f32),
             Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
             Target::PedalType(p) => binding.scale().travel(pedal_step(p.value())),
         }
@@ -233,7 +232,7 @@ impl Host for PluginHost<'_> {
                 .travel(face::delay_kind_index(p.default_plain_value().into()) as f32),
             Target::ModType(p) => binding
                 .scale()
-                .travel(p.default_plain_value().to_index() as f32),
+                .travel(face::mod_kind_index(p.default_plain_value().into()) as f32),
             Target::ReverbType(p) => binding
                 .scale()
                 .travel(p.default_plain_value().to_index() as f32),

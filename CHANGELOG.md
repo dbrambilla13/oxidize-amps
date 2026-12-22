@@ -6,6 +6,10 @@ it for players, in English.
 
 ## Unreleased
 
+- **Modulation pedal**, a new block with seven types: **Chorus**, **Flanger**, **Phaser**,
+  **Detune** (your note plus one voice a few cents above and one below), **Tremolo**, **Vibe**
+  and **Rotary** (a rotating speaker, in mono). Up to four per chain. Mix at 5 blends dry and
+  effect equally; turn it to 10 for the full Tremolo and Rotary.
 - **Four boosters** in the overdrive pedal's Type menu: **Clean Lift**, a clean boost of up to
   22 dB; **Range Booster**, a germanium treble booster; **Tape Pre**, a warm
   tape-echo style preamp from +3 to +20 dB; **Mid Booster**, a mid boost whose
