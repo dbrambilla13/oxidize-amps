@@ -20,10 +20,6 @@
 
 /// Thermal voltage at room temperature; the differential pair saturates around 2 Vt.
 const VT: f64 = 0.02585;
-/// The gain the bias current cannot take below: the OTA never quite mutes.
-const MIN_GAIN: f64 = 0.02;
-/// The Tone control's shelf corner.
-const TONE_HZ: f64 = 3_000.0;
 
 /// What differs between the pedals.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,8 +34,8 @@ pub struct CompressorValues {
     pub k: (f64, f64),
     /// The Output knob, plus and minus this many dB around noon.
     pub output_db: f64,
-    /// The Tone knob, plus and minus this many dB of treble shelf (0 for none).
-    pub tone_db: f64,
+    /// How far the gain can fall, in dB: the OTA never quite mutes.
+    pub range_db: f64,
 }
 
 impl CompressorValues {
@@ -52,24 +48,29 @@ impl CompressorValues {
         release_s: 0.15,
         k: (0.2, 30.0),
         output_db: 20.0,
-        tone_db: 0.0,
+        range_db: 34.0,
     };
 
-    /// Reference: Ross Compressor, the Dyna Comp's circuit again: the same OTA, the same 150k
-    /// recovery resistor and the same output path (50k pot, 10k, 50 nF), with a 500k reverse
-    /// taper pot for Sustain. The schematics give no difference worth a value of its own.
-    pub const ROSS: Self = Self::DYNA;
+    /// Reference: Ross Compressor, the Dyna Comp's circuit (CA3080, a 500k Sustain pot, a 50k
+    /// Level pot) with stabilisation and selected low-noise transistors; Analog Man and General
+    /// Guitar Gadgets describe it as steadier, warmer, a "smoother, less aggressive squash". I
+    /// could not read either schematic, so the one change is that description turned into a
+    /// number: a third less detector gain at full Sustain.
+    pub const ROSS: Self = Self {
+        k: (0.2, 20.0),
+        ..Self::DYNA
+    };
 
-    /// Reference: Boss CS-2 (an OTA again, with an Attack that delays the gain reduction and a
-    /// Tone shelf): a gentler, cleaner squeeze, so a bigger divider and slower release. The values
-    /// are typical, not measured.
+    /// Reference: Boss CS-2 (an OTA again, with an Attack that delays the gain reduction): a
+    /// gentler, cleaner squeeze, so a bigger divider and slower release. The range is the
+    /// manual's 38 dB; the other values are typical, not measured.
     pub const CS2: Self = Self {
         divider: 1.0 / 60.0,
         attack_s: (0.002, 0.05),
         release_s: 0.3,
         k: (0.15, 6.0),
         output_db: 12.0,
-        tone_db: 8.0,
+        range_db: 38.0,
     };
 }
 
@@ -79,10 +80,8 @@ pub struct Compressor {
     sample_rate: f64,
     attack: f64,
     release: f64,
-    /// The Tone shelf: the low-pass it is built on, and the highs' gain.
-    tone_lp: f64,
-    tone_a: f64,
-    tone_gain: f64,
+    /// The lowest gain, from the range.
+    min_gain: f64,
     /// Detector gain, set by Sensitivity.
     k: f64,
     /// Output gain, set by Output.
@@ -100,46 +99,42 @@ impl Compressor {
             sample_rate,
             attack: 0.0,
             release: 0.0,
-            tone_lp: 0.0,
-            tone_a: 0.0,
-            tone_gain: 1.0,
+            min_gain: 0.0,
             k: 0.0,
             level: 1.0,
             env: 0.0,
             gain: 1.0,
         };
         c.set_sample_rate(sample_rate);
-        c.set_knobs(0.5, 0.5, 0.5, 0.5);
+        c.set_knobs(0.5, 0.5, 0.5);
         c
     }
 
     pub fn set_values(&mut self, values: CompressorValues) {
         self.v = values;
         self.set_sample_rate(self.sample_rate);
-        self.set_knobs(0.5, 0.5, 0.5, 0.5);
+        self.set_knobs(0.5, 0.5, 0.5);
         self.reset();
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
         self.release = 1.0 - (-1.0 / (self.v.release_s * sample_rate)).exp();
-        self.tone_a = 1.0 - (-std::f64::consts::TAU * TONE_HZ / sample_rate).exp();
+        self.min_gain = 10f64.powf(-self.v.range_db / 20.0);
     }
 
     pub fn reset(&mut self) {
         self.env = 0.0;
         self.gain = 1.0;
-        self.tone_lp = 0.0;
     }
 
     /// The knobs, `0.0..=1.0`. Cheap: call it every few samples.
-    pub fn set_knobs(&mut self, sensitivity: f64, level: f64, tone: f64, attack: f64) {
+    pub fn set_knobs(&mut self, sensitivity: f64, level: f64, attack: f64) {
         let v = &self.v;
         let s = sensitivity.clamp(0.0, 1.0);
         // The pot is logarithmic: equal steps are equal ratios of detector gain.
         self.k = v.k.0 * (v.k.1 / v.k.0).powf(s);
         self.level = 10f64.powf((level.clamp(0.0, 1.0) - 0.5) * v.output_db * 2.0 / 20.0);
-        self.tone_gain = 10f64.powf((tone.clamp(0.0, 1.0) - 0.5) * v.tone_db * 2.0 / 20.0);
         let at = attack.clamp(0.0, 1.0);
         let attack_s = v.attack_s.0 * (v.attack_s.1 / v.attack_s.0).powf(at);
         self.attack = 1.0 - (-1.0 / (attack_s * self.sample_rate)).exp();
@@ -159,13 +154,8 @@ impl Compressor {
             self.release
         };
         self.env += rate * (rectified - self.env);
-        self.gain = (1.0 - self.k * self.env).max(MIN_GAIN);
-        let out = out * self.level;
-        if self.v.tone_db == 0.0 {
-            return out;
-        }
-        self.tone_lp += self.tone_a * (out - self.tone_lp);
-        self.tone_lp + self.tone_gain * (out - self.tone_lp)
+        self.gain = (1.0 - self.k * self.env).max(self.min_gain);
+        out * self.level
     }
 }
 
@@ -179,7 +169,7 @@ mod tests {
     /// Peak of the last tenth of a second of a sine of `amp` volts.
     fn settled(sensitivity: f64, amp: f64) -> f64 {
         let mut c = Compressor::new(CompressorValues::DYNA, SR);
-        c.set_knobs(sensitivity, 0.5, 0.5, 0.5);
+        c.set_knobs(sensitivity, 0.5, 0.5);
         let n = (SR * 1.0) as usize;
         let mut peak = 0.0f64;
         for i in 0..n {
@@ -217,7 +207,7 @@ mod tests {
     #[test]
     fn the_attack_is_faster_than_the_release() {
         let mut c = Compressor::new(CompressorValues::DYNA, SR);
-        c.set_knobs(1.0, 0.5, 0.5, 0.5);
+        c.set_knobs(1.0, 0.5, 0.5);
         let burst = |c: &mut Compressor, amp: f64, ms: f64| {
             let n = (SR * ms / 1000.0) as usize;
             let mut peak = 0.0f64;
@@ -242,7 +232,7 @@ mod tests {
     fn the_output_knob_moves_the_level_by_20_db_each_way() {
         let at = |level| {
             let mut c = Compressor::new(CompressorValues::DYNA, SR);
-            c.set_knobs(0.0, level, 0.5, 0.5);
+            c.set_knobs(0.0, level, 0.5);
             (0..2_000)
                 .map(|i| c.process(0.01 * (TAU * 220.0 * i as f64 / SR).sin()).abs())
                 .fold(0.0, f64::max)
@@ -255,7 +245,7 @@ mod tests {
     fn a_hot_chord_rounds_at_the_top() {
         // The pair's tanh: 1 V peak is 50 mV at the pair, a little over 2 Vt, so it flattens.
         let mut c = Compressor::new(CompressorValues::DYNA, SR);
-        c.set_knobs(0.0, 0.5, 0.5, 0.5);
+        c.set_knobs(0.0, 0.5, 0.5);
         let out: Vec<f64> = (0..4_800)
             .map(|i| c.process(1.0 * (TAU * 220.0 * i as f64 / SR).sin()))
             .collect();
@@ -267,7 +257,7 @@ mod tests {
     fn the_cs2_attack_knob_lets_more_of_the_pluck_through() {
         let first_peak = |attack| {
             let mut c = Compressor::new(CompressorValues::CS2, SR);
-            c.set_knobs(1.0, 0.5, 0.5, attack);
+            c.set_knobs(1.0, 0.5, attack);
             (0..(SR * 0.02) as usize)
                 .map(|i| c.process(0.5 * (TAU * 220.0 * i as f64 / SR).sin()).abs())
                 .fold(0.0, f64::max)
@@ -278,16 +268,16 @@ mod tests {
     }
 
     #[test]
-    fn the_cs2_tone_knob_moves_the_highs_and_not_the_lows() {
-        let level = |tone, hz: f64| {
-            let mut c = Compressor::new(CompressorValues::CS2, SR);
-            c.set_knobs(0.0, 0.5, tone, 0.5);
-            (0..9_600)
-                .map(|i| c.process(0.01 * (TAU * hz * i as f64 / SR).sin()).abs())
-                .skip(4_800)
-                .fold(0.0, f64::max)
+    fn the_ross_squashes_less_than_the_dyna_comp_at_full_sustain() {
+        let peak = |values| {
+            let mut c = Compressor::new(values, SR);
+            c.set_knobs(1.0, 0.5, 0.5);
+            (0..SR as usize)
+                .map(|i| c.process(0.5 * (TAU * 220.0 * i as f64 / SR).sin()))
+                .skip(SR as usize / 2)
+                .fold(0.0, |m: f64, v| m.max(v.abs()))
         };
-        assert!(db(level(1.0, 8_000.0) / level(0.0, 8_000.0)) > 10.0);
-        assert!(db(level(1.0, 100.0) / level(0.0, 100.0)).abs() < 1.0);
+        let (dyna, ross) = (peak(CompressorValues::DYNA), peak(CompressorValues::ROSS));
+        assert!(ross > 1.2 * dyna, "{dyna:.4} V vs {ross:.4} V");
     }
 }

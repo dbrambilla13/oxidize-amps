@@ -120,7 +120,7 @@ impl Pedal {
             }
             let [drive, tone, bass, level] = self.knobs.each_ref().map(|k| k.current() as f64);
             self.overdrive.set_knobs(drive, tone, bass, level);
-            self.compressor.set_knobs(drive, level, tone, bass);
+            self.compressor.set_knobs(drive, level, bass);
             self.mix.set_target(self.mix_target());
         }
     }
@@ -146,7 +146,7 @@ impl Pedal {
         let [drive, tone, bass, level] = self.knobs.each_ref().map(|k| k.target() as f64);
         self.overdrive.set_knobs(drive, tone, bass, level);
         self.overdrive.reset();
-        self.compressor.set_knobs(drive, level, tone, bass);
+        self.compressor.set_knobs(drive, level, bass);
         self.compressor.reset();
         self.clock = 0;
     }
@@ -177,7 +177,7 @@ impl Pedal {
                 if *clock >= KNOB_UPDATE_EVERY {
                     *clock = 0;
                     overdrive.set_knobs(drive, tone, bass, level);
-                    compressor.set_knobs(drive, level, tone, bass);
+                    compressor.set_knobs(drive, level, bass);
                 }
                 let scale = volts.next_value() as f64;
                 let mix = mix.next_value() as f64;

@@ -633,9 +633,9 @@ names the knobs are the same four: Drive, Tone (the Treble, where there is one),
 | Range Booster | Boost (Level) | Drive 10, Tone 5 |
 | Mid Booster | Spectrum (Tone), Balance (Drive) | Level 5, unity |
 | Tape Pre | Boost (Drive); switches +3 dB (Level) and Bright (Tone) | |
-| Comp 72 | Output (Level), Sensitivity (Drive) | Tone and Attack |
-| Grey Comp | Sustain (Drive), Output (Level) | Tone and Attack |
-| Sustainer 81 | Level, Tone, Attack (Bass), Sustain (Drive) | |
+| Comp 72 | Output (Level), Sensitivity (Drive) | Tone, Attack |
+| Grey Comp | Sustain (Drive), Volume (Level) | Tone, Attack |
+| Sustainer 81 | Level, Attack (Bass), Sustain (Drive) | Tone |
 
 | Type | Reference | What changes from the Scream 808 |
 | --- | --- | --- |
@@ -680,13 +680,20 @@ current down (a feedback compressor: the first milliseconds of a note pass, the 
 "snap"). The signal is divided down before the OTA's differential pair, so a hot chord rounds
 at the top whatever the gain. Gain = 1 − k·envelope, never below 0.02.
 
-- Dyna Comp and Ross: attack 1 ms, release 150 ms, Sensitivity or Sustain a log pot for the
-  detector gain 0.2 to 30 per volt, Output ±20 dB. The Ross schematic has the same OTA, the same
-  150k recovery resistor and the same output path as the Dyna Comp (a 500k reverse-taper
-  Sustain pot), so they share the values: the two differ in names and knob order, not in sound.
-- Sustainer 81: Attack sets the detector attack from 2 to 50 ms (a slower attack lets the pluck
-  through), release 300 ms, gentler detector gain (0.15 to 6), a bigger divider (cleaner), Level
-  ±12 dB and a Tone treble shelf (3 kHz, ±8 dB).
+- Dyna Comp: attack 1 ms, release 150 ms, Sensitivity a log pot for the detector gain 0.2 to
+  30 per volt, Output ±20 dB, gain range 34 dB. Read: ElectroSmash's text analysis (CA3080, 150k
+  recovery resistor, 50k output pot, 500k pot) and General Guitar Gadgets' parts list; the
+  schematic images could not be fetched, so the divider, time constants and ranges are typical.
+- Ross: the same circuit (same OTA; GGG's kit builds either on one board, and its parts list
+  differs from the Dynacomp's in R3 470k vs 1M, R10 220k vs 470k, R4, R6, R9 and C2 fitted or
+  not, more 1 µF caps, 2N5089 for the 2SC1849). Which part does what I could not read, so the
+  only change modelled is the description: Analog Man "steadier, warmer", GGG "smoother, less
+  aggressive squash": detector gain up to 20 instead of 30. Knobs Sustain and Volume (Analog Man,
+  GGG). A guess from words, to be replaced when someone reads the schematic.
+- Sustainer 81 (Boss CS-2: Sustain, Level, Attack, 38 dB compression range, from Roland's
+  specifications; there is no Tone, that is the CS-3): Attack sets the detector attack from 2 to
+  50 ms (slower lets the pluck through), release 300 ms, detector gain 0.15 to 6, a bigger
+  divider (cleaner), Level ±12 dB. Everything but the range is a typical value.
 
 The values are typical, not measured on a unit, and nothing is fitted to captures. Where the
 panel has no Tone or Attack (Comp 72, Grey Comp) they stay at noon. The pedal takes about 1% of

@@ -18,8 +18,8 @@ it for players, in English.
 - **3-Band EQ pedal**: Bass (shelf, 100 Hz), Mid (bell, 800 Hz), Treble (shelf, 4 kHz) and Level,
   ±15 dB around noon; up to two, anywhere in the chain. The seven-band block is now "Graphic EQ".
 - **Three compressors**, under **Dynamics** in the block menus, each with its original's
-  controls: **Comp 72** (Output, Sensitivity), **Grey Comp** (Sustain, Output) and **Sustainer 81**
-  (Level, Tone, Attack, Sustain). They take pedal slots, so a chain still holds four pedals.
+  controls: **Comp 72** (Output, Sensitivity), **Grey Comp** (Sustain, Volume) and **Sustainer 81**
+  (Level, Attack, Sustain). They take pedal slots, so a chain still holds four pedals.
 - Nothing changes in saved sounds: the Out filters keep their place and their ids, and old presets
   and projects load with the new controls off.
 

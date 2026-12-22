@@ -363,16 +363,15 @@ static DYNA: [Control; 4] = [
 static ROSS: [Control; 4] = [
     CHECK,
     Control::knob("Sustain", 54.0, 112.0, 22.0, Binding::PedalDrive),
-    Control::knob("Output", 122.0, 112.0, 22.0, Binding::PedalLevel),
+    Control::knob("Volume", 122.0, 112.0, 22.0, Binding::PedalLevel),
     PEDAL_SWITCH,
 ];
 /// Reference: Boss CS-2 Compression Sustainer. Attack is the Bass binding.
-static CS2: [Control; 6] = [
+static CS2: [Control; 5] = [
     CHECK,
-    Control::knob("Level", 54.0, 80.0, 18.0, Binding::PedalLevel),
-    Control::knob("Tone", 122.0, 80.0, 18.0, Binding::PedalTone),
-    Control::knob("Attack", 54.0, 152.0, 18.0, Binding::PedalBass),
-    Control::knob("Sustain", 122.0, 152.0, 18.0, Binding::PedalDrive),
+    Control::knob("Level", 54.0, 84.0, 20.0, Binding::PedalLevel),
+    Control::knob("Attack", 122.0, 84.0, 20.0, Binding::PedalBass),
+    Control::knob("Sustain", 88.0, 156.0, 20.0, Binding::PedalDrive),
     PEDAL_SWITCH,
 ];
 
@@ -1193,8 +1192,8 @@ mod tests {
             (OverdriveKind::Mid, &["Spectrum", "Balance"]),
             (Tape, &["Boost", "+3 dB", "Bright"]),
             (Dyna, &["Output", "Sensitivity"]),
-            (Ross, &["Sustain", "Output"]),
-            (Sustain, &["Level", "Tone", "Attack", "Sustain"]),
+            (Ross, &["Sustain", "Volume"]),
+            (Sustain, &["Level", "Attack", "Sustain"]),
         ] {
             assert_eq!(labels(kind), want);
         }
