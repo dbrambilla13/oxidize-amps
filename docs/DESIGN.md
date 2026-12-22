@@ -960,9 +960,13 @@ clear note, a polyphonic read looks for each open string of the tuning near its 
 spectrum (fundamental or the loudest 2nd to 4th harmonic no other string shares), so a strum
 shows every string at once. Ported from the author's other app. The audio thread only copies the
 latest 8192 input samples into a ring (`LevelShared`, `try_lock`, a block is dropped if the
-window is reading) while the tuner is on, and the host mutes its output (the plugin on closing
-its editor turns the tuner off, so it is never left muted). Shortcut: the mute is a hard cut, add
-a short fade if it clicks. Tunings are fixed for guitar; custom per-string notes are not yet.
+window is reading) while the tuner is on, and the host mutes its output with a 15 ms fade
+(`LevelStage::mute`; the plugin on closing its editor turns the tuner off, so it is never left
+muted). Tunings: five fixed guitar ones plus a custom one (six notes dragged in the window).
+Shortcut: the custom notes are not saved between sessions, save them with the presets if they
+are missed. Notes are spelled with `#` (the window's font has no ♯/♭). `cargo run -p amp-ui-egui
+--example tuner` shows the window over a synthetic guitar (`AMP_TUNER_SCENE`, `AMP_TUNER_TUNING`);
+under Xvfb `import -window root` takes the screenshot.
 
 ## Interface
 

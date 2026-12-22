@@ -75,6 +75,9 @@ impl Slot {
     }
 }
 
+/// How long the output takes to fade out or in when the tuner opens or closes.
+const MUTE_FADE: f32 = 0.015;
+
 /// The latest input samples, a circular buffer the tuner reads while it is on.
 #[derive(Debug)]
 struct TunerRing {
@@ -156,6 +159,8 @@ impl LevelShared {
 #[derive(Debug)]
 pub struct LevelStage {
     sample_rate: f32,
+    /// The tuner's mute: 1 is open, 0 is muted, moving over [`MUTE_FADE`] seconds.
+    mute_gain: f32,
     input: InputCalibrator,
     output: OutputCalibrator,
 }
@@ -164,6 +169,7 @@ impl LevelStage {
     pub fn new(sample_rate: f32) -> Self {
         Self {
             sample_rate,
+            mute_gain: 1.0,
             input: InputCalibrator::default(),
             output: OutputCalibrator::default(),
         }
@@ -194,6 +200,27 @@ impl LevelStage {
         }
     }
 
+    /// Call with the block that goes out, last: fades it to silence while the tuner is on and
+    /// back when it is off. `right` is the second channel, when there is one.
+    pub fn mute(&mut self, shared: &LevelShared, left: &mut [f32], mut right: Option<&mut [f32]>) {
+        let target = if shared.tuner_on() { 0.0 } else { 1.0 };
+        if self.mute_gain == target {
+            return;
+        }
+        let step = 1.0 / (MUTE_FADE * self.sample_rate).max(1.0);
+        for (i, l) in left.iter_mut().enumerate() {
+            self.mute_gain = if target > self.mute_gain {
+                (self.mute_gain + step).min(target)
+            } else {
+                (self.mute_gain - step).max(target)
+            };
+            *l *= self.mute_gain;
+            if let Some(r) = right.as_deref_mut().and_then(|r| r.get_mut(i)) {
+                *r *= self.mute_gain;
+            }
+        }
+    }
+
     /// Call with the block that goes out, after the amp and the cabinet.
     pub fn after(&mut self, out: &[f32], shared: &LevelShared) {
         if shared.output.request.swap(false, Ordering::Acquire) {
@@ -209,6 +236,23 @@ impl LevelStage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tuner_mute_fades_without_a_step() {
+        let shared = LevelShared::default();
+        let mut stage = LevelStage::new(48_000.0);
+        shared.set_tuner(true);
+        let mut block = [1.0f32; 480];
+        stage.mute(&shared, &mut block, None);
+        assert!(block.windows(2).all(|w| w[0] - w[1] < 0.01));
+        let mut next = [1.0f32; 480];
+        stage.mute(&shared, &mut next, None);
+        assert!(next[479] == 0.0 && next[0] > 0.0);
+        shared.set_tuner(false);
+        let mut back = [1.0f32; 960];
+        stage.mute(&shared, &mut back, None);
+        assert!(back[0] < 0.01 && back[959] == 1.0);
+    }
 
     #[test]
     fn tuner_keeps_the_latest_input_only_while_on() {

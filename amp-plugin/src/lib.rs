@@ -1213,17 +1213,14 @@ impl Plugin for AmpPlugin {
             if let Some((second, others)) = rest.split_first_mut() {
                 self.rig.process(&self.grid, first, Some(second));
                 self.levels.after(first, &self.level_shared);
+                self.levels.mute(&self.level_shared, first, Some(second));
                 for other in others {
                     other.copy_from_slice(first);
                 }
             } else {
                 self.rig.process(&self.grid, first, None);
                 self.levels.after(first, &self.level_shared);
-            }
-        }
-        if self.level_shared.tuner_on() {
-            for channel in buffer.as_slice() {
-                channel.fill(0.0);
+                self.levels.mute(&self.level_shared, first, None);
             }
         }
         ProcessStatus::Normal

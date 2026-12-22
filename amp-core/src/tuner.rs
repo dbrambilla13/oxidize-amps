@@ -63,10 +63,10 @@ pub fn midi_of(frequency: f32, reference: f32) -> f32 {
     69.0 + 12.0 * (frequency / reference).log2()
 }
 
-/// A note's name with its octave (C4 is middle C), e.g. `E2`, `A♯3`.
+/// A note's name with its octave (C4 is middle C), e.g. `E2`, `A#3`.
 pub fn note_name(midi: i32) -> String {
     const NAMES: [&str; 12] = [
-        "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
     ];
     let name = NAMES
         .get(midi.rem_euclid(12) as usize)
@@ -684,6 +684,6 @@ mod tests {
     #[test]
     fn note_names() {
         assert_eq!(note_name(40), "E2");
-        assert_eq!(note_name(61), "C♯4");
+        assert_eq!(note_name(61), "C#4");
     }
 }

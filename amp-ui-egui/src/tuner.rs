@@ -10,7 +10,7 @@ use amp_core::tuner::{
 use amp_ir::LevelShared;
 use egui::{Align2, Context, FontId, RichText, Sense, Stroke, Ui, vec2};
 
-use crate::theme::{ACCENT, ALERT, BLACK, BORDER, DIM, OK, WHITE};
+use crate::theme::{ACCENT, ALERT, BLACK, BORDER, DIM, GREY, OK, WHITE};
 
 /// How often the input is read: steady enough for the needle, light on the CPU.
 const READ_EVERY: Duration = Duration::from_millis(60);
@@ -19,7 +19,10 @@ const RANGE: f32 = 50.0;
 
 pub struct TunerWindow {
     pub open: bool,
-    tuning: usize,
+    /// An index into [`TUNINGS`], or `TUNINGS.len()` for the custom one.
+    pub tuning: usize,
+    /// The custom tuning's strings (MIDI numbers), lowest first. Not saved between sessions.
+    pub custom: [u8; 6],
     reference: f32,
     tuner: Tuner,
     reading: Reading,
@@ -34,6 +37,7 @@ impl Default for TunerWindow {
         Self {
             open: false,
             tuning: 0,
+            custom: TUNINGS[0].strings,
             reference: DEFAULT_REFERENCE,
             tuner: Tuner::default(),
             reading: Reading::Silent,
@@ -56,7 +60,11 @@ impl TunerWindow {
         if !self.open {
             return;
         }
-        let tuning = TUNINGS[self.tuning.min(TUNINGS.len() - 1)];
+        let custom = self.tuning >= TUNINGS.len();
+        let (name, strings) = match TUNINGS.get(self.tuning) {
+            Some(t) => (t.name, t.strings),
+            None => ("Custom", self.custom),
+        };
         if self.last_read.elapsed() >= READ_EVERY {
             self.last_read = Instant::now();
             let rate = levels.tuner_input(&mut self.samples);
@@ -64,7 +72,7 @@ impl TunerWindow {
                 self.reading = self.tuner.read(
                     &self.samples,
                     rate,
-                    &tuning.strings,
+                    &strings,
                     self.reference,
                     self.started.elapsed().as_secs_f32(),
                 );
@@ -92,11 +100,12 @@ impl TunerWindow {
                 ui.separator();
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_id_salt("tuning")
-                        .selected_text(tuning.name)
+                        .selected_text(name)
                         .show_ui(ui, |ui| {
                             for (i, t) in TUNINGS.iter().enumerate() {
                                 ui.selectable_value(&mut self.tuning, i, t.name);
                             }
+                            ui.selectable_value(&mut self.tuning, TUNINGS.len(), "Custom");
                         });
                     ui.add_space(16.0);
                     ui.label("A4");
@@ -109,7 +118,25 @@ impl TunerWindow {
                     .on_hover_text("Reference pitch: drag or double click to type");
                 });
                 ui.add_space(12.0);
-                self.strings(ui, &tuning.strings);
+                if custom {
+                    // Drag a note to change it; the custom tuning starts as standard.
+                    ui.horizontal(|ui| {
+                        for note in &mut self.custom {
+                            ui.allocate_ui(vec2(96.0, 24.0), |ui| {
+                                ui.centered_and_justified(|ui| {
+                                    ui.add(
+                                        egui::DragValue::new(note)
+                                            .range(21..=88)
+                                            .speed(0.1)
+                                            .custom_formatter(|v, _| note_name(v as i32)),
+                                    )
+                                    .on_hover_text("Drag to change the note");
+                                });
+                            });
+                        }
+                    });
+                }
+                self.strings(ui, &strings);
             });
         if response.should_close() {
             self.open = false;
@@ -173,8 +200,7 @@ impl TunerWindow {
         ui.add_space(8.0);
         ui.label(
             RichText::new("Strum all the strings, or pluck one. Sharp is up, flat is down.")
-                .small()
-                .color(DIM),
+                .color(GREY),
         );
     }
 }
