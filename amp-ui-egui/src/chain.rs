@@ -17,7 +17,7 @@ use egui::{
 };
 
 use crate::theme::{ACCENT, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
-use crate::{Draw, Xf, draw_face, gesture, label_button};
+use crate::{Draw, NO_IR, Xf, draw_face, gesture, label_button};
 
 /// The bar above the stage (screen pixels).
 const NAV_H: f32 = 40.0;
@@ -643,7 +643,9 @@ fn draw_chain(
                                 {
                                     gesture(host, power, 1.0);
                                 }
-                                changed = Some(g);
+                                if g != *grid {
+                                    changed = Some(g);
+                                }
                             }
                         }
                         None => {}
@@ -934,7 +936,9 @@ fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
     match kind {
         BlockKind::Overdrive => steps(Binding::PedalType),
         BlockKind::Amp => Archetype::ALL.map(|a| a.display_name().to_string()).into(),
-        BlockKind::Cab => host.irs().to_vec(),
+        BlockKind::Cab => std::iter::once(NO_IR.to_string())
+            .chain(host.irs().iter().cloned())
+            .collect(),
         BlockKind::Delay => steps(Binding::DelayKind),
         BlockKind::Reverb => steps(Binding::ReverbType),
     }
@@ -946,7 +950,12 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
     match kind {
         BlockKind::Overdrive => step(Binding::PedalType),
         BlockKind::Amp => Archetype::ALL.iter().position(|a| *a == host.archetype()),
-        BlockKind::Cab => host.irs().iter().position(|n| *n == host.ir()),
+        BlockKind::Cab if host.ir().is_empty() => Some(0),
+        BlockKind::Cab => host
+            .irs()
+            .iter()
+            .position(|n| *n == host.ir())
+            .map(|i| i + 1),
         BlockKind::Delay => step(Binding::DelayKind),
         BlockKind::Reverb => step(Binding::ReverbType),
     }
@@ -959,7 +968,9 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
         BlockKind::Overdrive => step(host, Binding::PedalType),
         BlockKind::Amp => host.set_archetype(Archetype::ALL[i]),
         BlockKind::Cab => {
-            let name = host.irs()[i].clone();
+            let name = i
+                .checked_sub(1)
+                .map_or(String::new(), |i| host.irs()[i].clone());
             host.select_ir(&name);
         }
         BlockKind::Delay => step(host, Binding::DelayKind),
@@ -983,22 +994,26 @@ fn swap_menu(
         let label = if fits {
             kind.display_name().to_string()
         } else {
-            format!("{}  ·  not here", kind.display_name())
+            format!(
+                "{}  ·  all {} in the chain",
+                kind.display_name(),
+                kind.copies()
+            )
         };
-        // Selection for the current kind is read off the block shown, not the last one drawn.
         let current = same.then(|| current_model(host, kind)).flatten();
         ui.add_enabled_ui(fits, |ui| {
             ui.menu_button(label, |ui| {
-                let names = models(host, kind);
-                if names.is_empty() {
-                    ui.label("No IR files yet");
-                }
-                for (i, name) in names.iter().enumerate() {
-                    if ui.selectable_label(current == Some(i), name).clicked() {
-                        picked = Some(Action::Swap(kind, i));
-                        ui.close();
-                    }
-                }
+                // The IR list can be longer than the window.
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .show(ui, |ui| {
+                        for (i, name) in models(host, kind).iter().enumerate() {
+                            if ui.selectable_label(current == Some(i), name).clicked() {
+                                picked = Some(Action::Swap(kind, i));
+                                ui.close();
+                            }
+                        }
+                    });
             });
         });
     }
@@ -1392,7 +1407,7 @@ fn nav_bar(
         p.text(
             pos2(nav.left(), y),
             Align2::LEFT_CENTER,
-            "CHAIN  ·  click a block to edit it, drag it to move it",
+            "CHAIN  ·  click a block to edit it, drag it to move it, right-click to swap it",
             FontId::proportional(11.0),
             GREY,
         );

@@ -361,7 +361,7 @@ impl Grid {
     }
 
     /// Put a free copy of `kind` in place of the block at (`row`, `col`). Returns the new
-    /// block, or `None` (grid unchanged) when no copy is free or the kind cannot go there.
+    /// block, or `None` (grid unchanged) when the cell is empty or no copy is free.
     pub fn replace(&mut self, row: usize, col: usize, kind: BlockKind) -> Option<BlockId> {
         let mut next = *self;
         if !next.remove(row, col) {
@@ -768,8 +768,11 @@ mod tests {
         assert_eq!(g.replace(r, c, Delay), Some(id(Delay, 0)));
         assert_eq!(g.get(r, c), Some(id(Delay, 0)));
         assert!(!g.contains(id(Overdrive, 0)));
+        assert_eq!(g.replace(r, c, Amp), Some(id(Amp, 1)));
         let before = g;
         assert_eq!(g.replace(r, c + 99, Delay), None, "no block there");
+        let (r, c) = g.position(id(Cab, 0)).expect("default has a cabinet");
+        assert_eq!(g.replace(r, c, Amp), None, "both amps are in the chain");
         assert_eq!(g, before);
     }
 
