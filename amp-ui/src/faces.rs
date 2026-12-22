@@ -1027,6 +1027,7 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
 mod tests {
     use super::*;
     use crate::face::{AmpControl, Scale};
+    use amp_core::Controls;
 
     fn all_faces() -> Vec<Face> {
         let mut faces: Vec<Face> = Archetype::ALL.into_iter().map(amp).collect();
@@ -1218,20 +1219,37 @@ mod tests {
         }
     }
 
+    /// A knob is either on the panel and heard, or off it and held at noon.
     #[test]
-    fn controls_the_originals_lack_are_not_drawn() {
-        let bound = |a, c| {
-            amp(a)
-                .controls
-                .iter()
-                .any(|k| k.binding == Some(Binding::Amp(c)))
-        };
-        assert!(!bound(Archetype::BritishChime, Mid));
-        assert!(!bound(Archetype::BritishChime, Master));
-        assert!(!bound(Archetype::BoutiqueCrunch, Master));
-        assert!(!bound(Archetype::AmericanClean, Presence));
-        assert!(!bound(Archetype::AmericanClean, Master));
-        assert!(!bound(Archetype::BritishCrunch, Master));
+    fn knobs_off_the_panel_are_held_at_noon() {
+        for archetype in Archetype::ALL {
+            let c = Controls {
+                archetype,
+                gain: 0.9,
+                bass: 0.9,
+                mid: 0.9,
+                treble: 0.9,
+                presence: 0.9,
+                master: 0.9,
+                ..Controls::default()
+            }
+            .without_absent_knobs();
+            for (control, value) in [
+                (Gain, c.gain),
+                (Bass, c.bass),
+                (Mid, c.mid),
+                (Treble, c.treble),
+                (Presence, c.presence),
+                (Master, c.master),
+            ] {
+                let drawn = amp(archetype)
+                    .controls
+                    .iter()
+                    .any(|k| k.binding == Some(Binding::Amp(control)));
+                let expected = if drawn { 0.9 } else { 0.5 };
+                assert_eq!(value, expected, "{archetype:?} {control:?}");
+            }
+        }
     }
 
     #[test]

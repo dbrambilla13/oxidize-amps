@@ -54,7 +54,7 @@ configuration, plus an optional third stage in the chain and a variant of the Ga
 | Gain | preamp saturation | |
 | Bass, Mid, Treble | the archetype's tone stack | the Top Boost has no Mid: in place of the fixed 10k there is a 20k linear pot, worth 10k at noon |
 | Presence | highs in the power amp | on the British Chime it replaces the Cut, inverted; on the Twin (which has no Presence) it acts on the feedback as on the others |
-| Master | how hard the power amp is pushed | the Plexi has no master: at 10 it behaves like the Plexi at full volume |
+| Master | how hard the power amp is pushed | the Chime, Clean, Crunch and Boutique Crunch have none: held at noon, the sound they were voiced at (10 would be the original's full power amp; tried and dropped by ear) |
 | Output | output level | does not change the sound |
 | Speaker load | simulated speaker load | on by default |
 

@@ -71,7 +71,7 @@ impl Controls {
                 master: 0.5,
                 ..self
             },
-            Archetype::BritishCrunch => Self {
+            Archetype::BritishCrunch | Archetype::BoutiqueCrunch => Self {
                 master: 0.5,
                 ..self
             },
@@ -109,27 +109,5 @@ impl Controls {
             gate: self.gate.clamped(),
             ..self
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn absent_knobs_stay_at_noon() {
-        let moved = |archetype| Controls {
-            archetype,
-            mid: 0.9,
-            presence: 0.9,
-            master: 0.9,
-            ..Controls::default()
-        };
-        let clean = moved(Archetype::AmericanClean).without_absent_knobs();
-        assert_eq!((clean.presence, clean.master, clean.mid), (0.5, 0.5, 0.9));
-        let chime = moved(Archetype::BritishChime).without_absent_knobs();
-        assert_eq!((chime.mid, chime.master, chime.presence), (0.5, 0.5, 0.9));
-        let lead = moved(Archetype::BritishLead);
-        assert_eq!(lead.without_absent_knobs(), lead);
     }
 }
