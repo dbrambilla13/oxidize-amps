@@ -108,6 +108,9 @@ enum ModType {
     #[id = "phaser"]
     #[name = "Phaser"]
     Phaser,
+    #[id = "detune"]
+    #[name = "Detune"]
+    Detune,
     #[id = "tremolo"]
     #[name = "Tremolo"]
     Tremolo,
@@ -124,7 +127,8 @@ impl From<ModType> for ModulationKind {
         match t {
             ModType::Chorus => ModulationKind::Chorus,
             ModType::Flanger => ModulationKind::Flanger,
-            ModType::Phaser | ModType::Tremolo | ModType::Vibe | ModType::Rotary => {
+            ModType::Phaser => ModulationKind::Phaser,
+            ModType::Detune | ModType::Tremolo | ModType::Vibe | ModType::Rotary => {
                 ModulationKind::Chorus
             }
         }
@@ -136,6 +140,7 @@ impl From<ModulationKind> for ModType {
         match k {
             ModulationKind::Chorus => ModType::Chorus,
             ModulationKind::Flanger => ModType::Flanger,
+            ModulationKind::Phaser => ModType::Phaser,
         }
     }
 }

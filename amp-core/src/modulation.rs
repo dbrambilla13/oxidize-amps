@@ -10,6 +10,10 @@
 //! - **Flanger** (reference: tape and BBD flangers such as the Electric Mistress): the same line
 //!   swept around 2.5 ms (up to ±2 ms) with part of its output fed back in (Color is the
 //!   regeneration, up to 85%), which sharpens the comb's notches into the jet sweep.
+//! - **Phaser** (reference: four-stage phase pedals such as the Phase 90): four first-order
+//!   all-pass stages whose break frequency sweeps exponentially around 600 Hz (up to ±2.5
+//!   octaves) under the LFO; the chain's output added to the dry signal makes two notches that
+//!   travel. Color feeds the last stage back to the input (up to 80%) for the vocal peaks.
 //!
 //! **Off** fades the wet signal out in 20 ms; with the block never turned on the output equals
 //! the input, sample for sample.
@@ -32,6 +36,11 @@ const FLANGER_MS: (f32, f32) = (2.5, 2.0);
 const FLANGER_FEEDBACK: f32 = 0.85;
 /// High-pass in the flanger's loop: no DC or rumble builds up.
 const LOOP_HIGH_PASS_HZ: f32 = 60.0;
+/// Phaser: sweep centre in Hz, octaves of sweep at Depth 10, feedback at Color 10.
+const PHASER_HZ: f32 = 600.0;
+const PHASER_OCTAVES: f32 = 2.5;
+const PHASER_FEEDBACK: f32 = 0.8;
+const PHASER_STAGES: usize = 4;
 const SMOOTH_MS: f32 = 20.0;
 /// Fade when the type changes, in ms.
 const FADE_MS: f32 = 10.0;
@@ -42,16 +51,22 @@ pub enum ModulationKind {
     #[default]
     Chorus,
     Flanger,
+    Phaser,
 }
 
 impl ModulationKind {
-    pub const ALL: [ModulationKind; 2] = [ModulationKind::Chorus, ModulationKind::Flanger];
+    pub const ALL: [ModulationKind; 3] = [
+        ModulationKind::Chorus,
+        ModulationKind::Flanger,
+        ModulationKind::Phaser,
+    ];
 
     /// Name shown to the musician.
     pub fn display_name(self) -> &'static str {
         match self {
             ModulationKind::Chorus => "Chorus",
             ModulationKind::Flanger => "Flanger",
+            ModulationKind::Phaser => "Phaser",
         }
     }
 }
@@ -115,6 +130,8 @@ pub struct Modulation {
     /// The line's last output, fed back by the flanger.
     repeat: f32,
     loop_hp: OnePole,
+    /// The phaser's all-pass states.
+    stages: [f32; PHASER_STAGES],
     /// Off and already cleared: nothing to do until it is turned on.
     idle: bool,
     rate: Smoothed,
@@ -142,6 +159,7 @@ impl Modulation {
             fade_now: 1.0,
             repeat: 0.0,
             loop_hp: OnePole::default(),
+            stages: [0.0; PHASER_STAGES],
             idle: false,
             rate: s(c.rate_hz),
             depth: s(c.depth),
@@ -220,6 +238,7 @@ impl Modulation {
         self.post.reset();
         self.loop_hp.reset();
         self.repeat = 0.0;
+        self.stages = [0.0; PHASER_STAGES];
     }
 
     /// Process a block in place. Real-time safe.
@@ -266,6 +285,22 @@ impl Modulation {
                     let echo = self.loop_hp.high(echo);
                     self.repeat = if echo.abs() < 1e-20 { 0.0 } else { echo };
                     echo
+                }
+                ModulationKind::Phaser => {
+                    let hz = PHASER_HZ * (PHASER_OCTAVES * depth * lfo).exp2();
+                    let t = (std::f32::consts::PI * hz.min(self.sample_rate * 0.45)
+                        / self.sample_rate)
+                        .tan();
+                    let a = (t - 1.0) / (t + 1.0);
+                    let mut y = x + PHASER_FEEDBACK * tone * self.repeat;
+                    for z in &mut self.stages {
+                        let out = a * y + *z;
+                        *z = y - a * out;
+                        y = out;
+                    }
+                    y = y.tanh();
+                    self.repeat = if y.abs() < 1e-20 { 0.0 } else { y };
+                    y
                 }
             };
             *sample = x + wet * echo;
@@ -317,6 +352,25 @@ mod tests {
         m.set_controls(ModulationControls {
             on: true,
             kind: ModulationKind::Flanger,
+            mix: 1.0,
+            depth: 1.0,
+            tone: 1.0,
+            ..Default::default()
+        });
+        m.reset();
+        let x = tone(48_000);
+        let mut y = x.clone();
+        m.process(&mut y);
+        assert!(y.iter().all(|v| v.is_finite() && v.abs() < 3.0));
+        assert!(y.iter().zip(&x).any(|(a, b)| (a - b).abs() > 0.05));
+    }
+
+    #[test]
+    fn phaser_notches_move_and_stay_bounded() {
+        let mut m = Modulation::new(SR);
+        m.set_controls(ModulationControls {
+            on: true,
+            kind: ModulationKind::Phaser,
             mix: 1.0,
             depth: 1.0,
             tone: 1.0,

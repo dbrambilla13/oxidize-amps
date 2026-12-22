@@ -242,7 +242,7 @@ struct Args {
     /// Modulation depth, 0 to 10.
     #[arg(long, default_value_t = 5.0)]
     mod_depth: f32,
-    /// Modulation color (chorus tone, flanger regeneration), 0 to 10.
+    /// Modulation color (chorus tone, flanger and phaser regeneration), 0 to 10.
     #[arg(long, default_value_t = 6.0)]
     mod_tone: f32,
     /// Modulation mix, 0 to 10.
@@ -344,6 +344,8 @@ enum ModType {
     Chorus,
     /// Short sweeping delay with regeneration.
     Flanger,
+    /// Four all-pass stages with feedback.
+    Phaser,
 }
 
 impl From<ModType> for ModulationKind {
@@ -351,6 +353,7 @@ impl From<ModType> for ModulationKind {
         match t {
             ModType::Chorus => ModulationKind::Chorus,
             ModType::Flanger => ModulationKind::Flanger,
+            ModType::Phaser => ModulationKind::Phaser,
         }
     }
 }
