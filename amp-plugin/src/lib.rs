@@ -1178,6 +1178,7 @@ impl AmpParams {
             amp_on: amp.amp_on.value() && self.has_block(BlockKind::Amp, copy),
             gate: self.gate(),
         }
+        .without_absent_knobs()
     }
 
     fn pedal_controls(&self, copy: usize) -> OverdriveControls {

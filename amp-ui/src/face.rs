@@ -527,8 +527,6 @@ pub struct Control {
     pub binding: Option<Binding>,
     /// The panel's knob turns the opposite way to its binding (the AC30's Cut against Presence).
     pub inverted: bool,
-    /// Only the model has it, not the original panel: a renderer draws it fainter.
-    pub added: bool,
     /// The positions of its list a [`ControlKind::Menu`] offers; empty for all.
     pub offers: &'static [usize],
 }
@@ -541,7 +539,6 @@ impl Control {
             rect: Rect::around(x, y, r),
             binding: Some(binding),
             inverted: false,
-            added: false,
             offers: &[],
         }
     }
@@ -553,13 +550,6 @@ impl Control {
         }
     }
 
-    pub const fn added(self) -> Self {
-        Self {
-            added: true,
-            ..self
-        }
-    }
-
     pub const fn widget(kind: ControlKind, label: &'static str, rect: Rect) -> Self {
         Self {
             kind,
@@ -567,7 +557,6 @@ impl Control {
             rect,
             binding: None,
             inverted: false,
-            added: false,
             offers: &[],
         }
     }

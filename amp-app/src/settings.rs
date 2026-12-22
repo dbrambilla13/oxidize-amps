@@ -811,6 +811,7 @@ impl Amp {
             amp_on: m.amp_on && grid.contains(BlockId::new(BlockKind::Amp, copy as u8)),
             gate: self.gate(&grid),
         }
+        .without_absent_knobs()
     }
 
     fn gate(&self, grid: &Grid) -> GateControls {

@@ -1,7 +1,7 @@
 //! Every module's face. Amp faces carry the original panel's controls, in its order and with its
 //! names (references in comments only: the user-facing names are the archetypes'); every amp
-//! keeps all six shared controls, and one the original lacks sits where a panel of the same
-//! family would put it, marked as added.
+//! has only the controls its original has: the others stay in the model, held at noon
+//! ([`amp_core::Controls::without_absent_knobs`]).
 
 use amp_core::{Archetype, ModulationKind, OverdriveKind};
 
@@ -100,51 +100,46 @@ static HEAD_DRAWING: [Shape; 9] = [
     },
 ];
 
-/// Reference: AC30 Top Boost (Volume, Treble, Bass, Cut, Master); the Cut is Presence turned
-/// round. The original has no Mid (the 10k is fixed): it sits in the tone stack's place.
-static CHIME: [Control; 8] = [
+/// Reference: AC30 Top Boost (Volume, Treble, Bass, Cut); the Cut is Presence turned round. The
+/// original has no Mid (the 10k is fixed) and no master: the model holds both at noon.
+static CHIME: [Control; 6] = [
     MODEL,
-    head_knob("Volume", 0, 6, Gain),
-    head_knob("Treble", 1, 6, Treble),
-    head_knob("Mid", 2, 6, Mid).added(),
-    head_knob("Bass", 3, 6, Bass),
-    head_knob("Cut", 4, 6, Presence).inverted(),
-    head_knob("Master", 5, 6, Master),
+    head_knob("Volume", 0, 4, Gain),
+    head_knob("Treble", 1, 4, Treble),
+    head_knob("Bass", 2, 4, Bass),
+    head_knob("Cut", 3, 4, Presence).inverted(),
     POWER,
 ];
 
 /// Reference: Twin Reverb, Vibrato channel (Volume, Treble, Middle, Bass). The original has
-/// neither Presence nor a master: they follow the tone stack, as on later Fender-style panels.
-/// Reverb and vibrato are not modelled.
-static CLEAN: [Control; 8] = [
+/// neither Presence nor a master: the model holds both at noon. Reverb and vibrato are not
+/// modelled.
+static CLEAN: [Control; 6] = [
     MODEL,
-    head_knob("Volume", 0, 6, Gain),
-    head_knob("Treble", 1, 6, Treble),
-    head_knob("Middle", 2, 6, Mid),
-    head_knob("Bass", 3, 6, Bass),
-    head_knob("Presence", 4, 6, Presence).added(),
-    head_knob("Master", 5, 6, Master).added(),
+    head_knob("Volume", 0, 4, Gain),
+    head_knob("Treble", 1, 4, Treble),
+    head_knob("Middle", 2, 4, Mid),
+    head_knob("Bass", 3, 4, Bass),
     POWER,
 ];
 
 /// Reference: 1959 Super Lead (Presence, Bass, Middle, Treble, Volume I); the jumper cable
-/// feeds the normal channel too. The original has no master: it sits where the 2203 has it,
-/// before the volume. Volume II comes later.
-static CRUNCH: [Control; 9] = [
+/// feeds the normal channel too. The original has no master: the model holds it at noon.
+/// Volume II comes later.
+static CRUNCH: [Control; 8] = [
     MODEL,
-    head_knob("Presence", 0, 7, Presence),
-    head_knob("Bass", 1, 7, Bass),
-    head_knob("Middle", 2, 7, Mid),
-    head_knob("Treble", 3, 7, Treble),
-    head_knob("Master", 4, 7, Master).added(),
-    head_knob("Volume I", 5, 7, Gain),
+    head_knob("Presence", 0, 6, Presence),
+    head_knob("Bass", 1, 6, Bass),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Treble", 3, 6, Treble),
+    head_knob("Volume I", 4, 6, Gain),
     Control::widget(
         ControlKind::Toggle,
         "Jumper",
         Rect::new(
-            row_x(6, 7) - 14.0,
+            row_x(5, 6) - 14.0,
             ROW_Y - 20.0,
-            row_x(6, 7) + 14.0,
+            row_x(5, 6) + 14.0,
             ROW_Y + 20.0,
         ),
     )
@@ -164,15 +159,15 @@ static LEAD: [Control; 8] = [
     POWER,
 ];
 
-/// Reference: Trainwreck Express (Volume, Treble, Middle, Bass, Presence, Master).
-static BOUTIQUE: [Control; 8] = [
+/// Reference: Trainwreck Express (Volume, Treble, Middle, Bass, Presence). The original has no
+/// master: the model holds it at noon.
+static BOUTIQUE: [Control; 7] = [
     MODEL,
-    head_knob("Volume", 0, 6, Gain),
-    head_knob("Treble", 1, 6, Treble),
-    head_knob("Middle", 2, 6, Mid),
-    head_knob("Bass", 3, 6, Bass),
-    head_knob("Presence", 4, 6, Presence),
-    head_knob("Master", 5, 6, Master),
+    head_knob("Volume", 0, 5, Gain),
+    head_knob("Treble", 1, 5, Treble),
+    head_knob("Middle", 2, 5, Mid),
+    head_knob("Bass", 3, 5, Bass),
+    head_knob("Presence", 4, 5, Presence),
     POWER,
 ];
 
@@ -1061,6 +1056,7 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
 mod tests {
     use super::*;
     use crate::face::{AmpControl, Scale};
+    use amp_core::Controls;
 
     fn all_faces() -> Vec<Face> {
         let mut faces: Vec<Face> = Archetype::ALL.into_iter().map(amp).collect();
@@ -1131,7 +1127,7 @@ mod tests {
     }
 
     #[test]
-    fn every_amp_has_each_control_once() {
+    fn no_amp_has_a_control_twice() {
         for archetype in Archetype::ALL {
             let face = amp(archetype);
             for control in AmpControl::ALL {
@@ -1140,7 +1136,7 @@ mod tests {
                     .iter()
                     .filter(|c| c.binding == Some(Binding::Amp(control)))
                     .count();
-                assert_eq!(n, 1, "{archetype:?} {control:?}");
+                assert!(n <= 1, "{archetype:?} {control:?}");
             }
         }
     }
@@ -1157,15 +1153,15 @@ mod tests {
         };
         assert_eq!(
             labels(Archetype::BritishChime),
-            ["Volume", "Treble", "Mid", "Bass", "Cut", "Master"]
+            ["Volume", "Treble", "Bass", "Cut"]
         );
         assert_eq!(
             labels(Archetype::AmericanClean),
-            ["Volume", "Treble", "Middle", "Bass", "Presence", "Master"]
+            ["Volume", "Treble", "Middle", "Bass"]
         );
         assert_eq!(
             labels(Archetype::BritishCrunch),
-            ["Presence", "Bass", "Middle", "Treble", "Master", "Volume I"]
+            ["Presence", "Bass", "Middle", "Treble", "Volume I"]
         );
         assert_eq!(
             labels(Archetype::ModernHighGain),
@@ -1255,27 +1251,36 @@ mod tests {
         }
     }
 
+    /// A knob is either on the panel and heard, or off it and held at noon.
     #[test]
-    fn controls_the_originals_lack_are_marked() {
-        let added = |a| -> Vec<&str> {
-            amp(a)
-                .controls
-                .iter()
-                .filter(|c| c.added)
-                .map(|c| c.label)
-                .collect()
-        };
-        assert_eq!(added(Archetype::BritishChime), ["Mid"]);
-        assert_eq!(added(Archetype::AmericanClean), ["Presence", "Master"]);
-        assert_eq!(added(Archetype::BritishCrunch), ["Master"]);
-        for a in [
-            Archetype::BritishLead,
-            Archetype::BoutiqueCrunch,
-            Archetype::ModernHighGain,
-            Archetype::AmericanLead,
-            Archetype::BoutiqueLead,
-        ] {
-            assert!(added(a).is_empty(), "{a:?}");
+    fn knobs_off_the_panel_are_held_at_noon() {
+        for archetype in Archetype::ALL {
+            let c = Controls {
+                archetype,
+                gain: 0.9,
+                bass: 0.9,
+                mid: 0.9,
+                treble: 0.9,
+                presence: 0.9,
+                master: 0.9,
+                ..Controls::default()
+            }
+            .without_absent_knobs();
+            for (control, value) in [
+                (Gain, c.gain),
+                (Bass, c.bass),
+                (Mid, c.mid),
+                (Treble, c.treble),
+                (Presence, c.presence),
+                (Master, c.master),
+            ] {
+                let drawn = amp(archetype)
+                    .controls
+                    .iter()
+                    .any(|k| k.binding == Some(Binding::Amp(control)));
+                let expected = if drawn { 0.9 } else { 0.5 };
+                assert_eq!(value, expected, "{archetype:?} {control:?}");
+            }
         }
     }
 

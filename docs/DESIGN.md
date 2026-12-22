@@ -54,17 +54,16 @@ configuration, plus an optional third stage in the chain and a variant of the Ga
 | Gain | preamp saturation | |
 | Bass, Mid, Treble | the archetype's tone stack | the Top Boost has no Mid: in place of the fixed 10k there is a 20k linear pot, worth 10k at noon |
 | Presence | highs in the power amp | on the British Chime it replaces the Cut, inverted; on the Twin (which has no Presence) it acts on the feedback as on the others |
-| Master | how hard the power amp is pushed | the Plexi has no master: at 10 it behaves like the Plexi at full volume |
+| Master | how hard the power amp is pushed | the Chime, Clean, Crunch and Boutique Crunch have none: held at noon, the sound they were voiced at (10 would be the original's full power amp; tried and dropped by ear) |
 | Output | output level | does not change the sound |
 | Speaker load | simulated speaker load | on by default |
 
 Knobs go from 0 to 10. For each archetype the mapping is calibrated so that with everything
 at noon it sounds **typical** of that amplifier.
 
-In the plugin every amp has all six controls (see "Interface"): the original panel's, with
-their names and in their order; those the original lacks are drawn in grey, where they would
-sit on a panel of the same family. They work like the others: saved projects sound as
-before. The engine is the same for all.
+In the plugin every amp keeps all six host parameters, but its panel shows only the original's
+controls, with their names and in their order (see "Interface"); the ones the original lacks are
+held at noon. The engine is the same for all.
 
 ## Touch feel
 
@@ -1043,18 +1042,18 @@ the model, panel with input, a row of knobs and a light), the cabinet a square 4
 square grid (the cones are as far from each other as from the edge, horizontally and
 vertically) and below it the IR choice, folder, rescan and switch. In has the guitar jack
 and the noise gate, Out the two filters with their lights and the output jack. Controls
-follow the original: the panel's names and order. Controls the original lacks remain, in
-grey and where they would sit on a panel of the same family (the Chime's Mid in the tone
-stack, the Crunch's Master before the volume as on the 2203), because they act on the sound
-as always: removing them (fixing them at noon) changed the sound of projects already saved.
+follow the original: the panel's names and order. A control the original lacks is not drawn
+(DBR-259): the plugin and the app hold its knob at noon (`Controls::without_absent_knobs`), so it
+keeps its host parameter, and projects that moved it sound different. `Amp` itself does not pin,
+so the calibration tools still move them.
 
-| Amp | Original panel | Model only (in grey) |
+| Amp | Original panel | Model only (held at noon) |
 | --- | --- | --- |
-| British Chime | Volume, Treble, Bass, Cut, Master (Cut is Presence in reverse) | Mid, between Treble and Bass |
-| American Clean | Volume, Treble, Middle, Bass | Presence and Master, after Bass |
-| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master, before Volume I |
+| British Chime | Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
+| American Clean | Volume, Treble, Middle, Bass | Presence and Master |
+| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
 | British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
-| Boutique Crunch | Volume, Treble, Middle, Bass, Presence, Master | |
+| Boutique Crunch | Volume, Treble, Middle, Bass, Presence | Master |
 | Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
 | American Lead | Preamp, Bass, Middle, Treble, Master, Presence | |
 | Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain | |
