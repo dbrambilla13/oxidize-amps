@@ -46,6 +46,7 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("type", Binding::PedalType),
             ("drive", Binding::PedalDrive),
             ("tone", Binding::PedalTone),
+            ("bass", Binding::PedalBass),
             ("level", Binding::PedalLevel),
         ],
         BlockKind::Amp => &[
@@ -221,6 +222,24 @@ fn adopt(into: &mut Vec<BlockState>, live: &[BlockState], with_ir: bool) {
     }
 }
 
+impl BlockState {
+    fn kind(&self) -> Option<BlockKind> {
+        BlockKind::ALL
+            .into_iter()
+            .find(|k| kind_name(*k) == self.block)
+    }
+
+    /// The values, with the default of each control newer than the file.
+    fn all_values(&self) -> BTreeMap<String, f32> {
+        let mut all = self.values.clone();
+        for (key, b) in self.kind().map(bindings).unwrap_or_default() {
+            all.entry(key.to_string())
+                .or_insert_with(|| to_file(*b, b.default_travel()));
+        }
+        all
+    }
+}
+
 impl Snapshot {
     /// The same sound, give or take what a host rounds.
     pub fn same(&self, other: &Self) -> bool {
@@ -228,7 +247,7 @@ impl Snapshot {
             && self.blocks.iter().all(|a| {
                 other.blocks.iter().any(|b| {
                     (&a.block, a.copy, &a.style, &a.ir) == (&b.block, b.copy, &b.style, &b.ir)
-                        && near(&a.values, &b.values)
+                        && near(&a.all_values(), &b.all_values())
                 })
             })
             && near(&self.globals, &other.globals)
@@ -265,14 +284,12 @@ impl Snapshot {
         Self { blocks, globals }
     }
 
-    /// What the file does not hold, or a version of the app does not know, stays as it is;
+    /// A block's control the file does not hold goes to its default; anything else it does not
+    /// hold, or this version does not know, stays as it is;
     /// values are clamped to `0.0..=1.0`.
     pub fn apply(&self, host: &mut dyn Host) {
         for state in &self.blocks {
-            let Some(kind) = BlockKind::ALL
-                .into_iter()
-                .find(|k| kind_name(*k) == state.block)
-            else {
+            let Some(kind) = state.kind() else {
                 continue;
             };
             if state.copy >= kind.copies() {
@@ -289,8 +306,9 @@ impl Snapshot {
             if let Some(ir) = state.ir.as_ref().filter(|n| is_file_name(n)) {
                 host.select_ir(ir);
             }
-            for (key, value) in &state.values {
-                if let Some((_, b)) = bindings(kind).iter().find(|(k, _)| k == key) {
+            let values = state.all_values();
+            for (key, b) in bindings(kind) {
+                if let Some(value) = values.get(*key) {
                     set(host, *b, from_file(*b, *value));
                 }
             }
@@ -479,6 +497,35 @@ mod tests {
     use super::*;
     use crate::{AmpControl, Binding};
     use std::collections::HashMap;
+
+    #[test]
+    fn an_old_file_takes_the_default_of_a_newer_control() {
+        let mut host = Mock::default();
+        host.set(Binding::PedalBass, 0.9);
+        let state = BlockState {
+            block: "overdrive".into(),
+            copy: 0,
+            style: None,
+            ir: None,
+            values: [("drive".to_string(), 0.7)].into(),
+        };
+        let old = Snapshot {
+            blocks: vec![state],
+            globals: BTreeMap::new(),
+        };
+        old.apply(&mut host);
+        assert_eq!(host.value(Binding::PedalDrive), 0.7);
+        assert_eq!(host.value(Binding::PedalBass), 0.5);
+        // Loaded, it does not read as edited.
+        let now = Snapshot {
+            blocks: vec![BlockState {
+                values: old.blocks[0].all_values(),
+                ..old.blocks[0].clone()
+            }],
+            globals: BTreeMap::new(),
+        };
+        assert!(now.same(&old) && old.same(&now));
+    }
 
     #[test]
     fn a_preset_keeps_its_pedal_as_the_list_grows() {

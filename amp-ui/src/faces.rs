@@ -3,10 +3,10 @@
 //! keeps all six shared controls, and one the original lacks sits where a panel of the same
 //! family would put it, marked as added.
 
-use amp_core::Archetype;
+use amp_core::{Archetype, OverdriveKind};
 
 use crate::face::{
-    AmpControl::*, Binding, Control, ControlKind, Face, Ink, Rect, Shape, TextSize, pt,
+    AmpControl::*, Binding, Control, ControlKind, Face, Ink, PEDAL_KINDS, Rect, Shape, TextSize, pt,
 };
 use crate::grid::BlockKind;
 
@@ -250,14 +250,14 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
     }
 }
 
-/// Reference: TS808 (Overdrive, Level, Tone, the check light and the switch), with a menu of
-/// the pedals under the name.
+/// The overdrive block: one pedal box for every type, with the check light, a menu of the types
+/// and the switch. The knobs are each original's, with its names.
 const PEDAL_W: f32 = 176.0;
 const PEDAL_H: f32 = 360.0;
 
 static PEDAL_DRAWING: [Shape; 3] = pedal_drawing("OVERDRIVE");
 /// The same pedal while it is a booster.
-pub static BOOST_DRAWING: [Shape; 3] = pedal_drawing("BOOST");
+static BOOST_DRAWING: [Shape; 3] = pedal_drawing("BOOST");
 
 const fn pedal_drawing(name: &'static str) -> [Shape; 3] {
     [
@@ -281,25 +281,110 @@ const fn pedal_drawing(name: &'static str) -> [Shape; 3] {
     ]
 }
 
-static PEDAL: [Control; 6] = [
+const CHECK: Control =
     Control::widget(ControlKind::Led, "Check", Rect::new(65.0, 25.0, 75.0, 35.0))
-        .bound(Binding::PedalOn),
-    Control::knob("Drive", 54.0, 84.0, 20.0, Binding::PedalDrive),
-    Control::knob("Level", 122.0, 84.0, 20.0, Binding::PedalLevel),
-    Control::knob("Tone", 88.0, 156.0, 15.0, Binding::PedalTone),
-    Control::widget(
-        ControlKind::Menu,
-        "Type",
-        Rect::new(26.0, 230.0, PEDAL_W - 26.0, 254.0),
-    )
-    .bound(Binding::PedalType),
-    Control::widget(
-        ControlKind::Footswitch,
-        "On",
-        Rect::new(66.0, 278.0, 110.0, 322.0),
-    )
-    .bound(Binding::PedalOn),
+        .bound(Binding::PedalOn);
+const PEDAL_TYPE: Control = Control::widget(
+    ControlKind::Menu,
+    "Type",
+    Rect::new(26.0, 230.0, PEDAL_W - 26.0, 254.0),
+)
+.bound(Binding::PedalType);
+const PEDAL_SWITCH: Control = Control::widget(
+    ControlKind::Footswitch,
+    "On",
+    Rect::new(66.0, 278.0, 110.0, 322.0),
+)
+.bound(Binding::PedalOn);
+
+/// Two knobs above and the tone in the middle below.
+const fn three_knobs(drive: &'static str, tone: &'static str, level: &'static str) -> [Control; 6] {
+    [
+        CHECK,
+        Control::knob(drive, 54.0, 84.0, 20.0, Binding::PedalDrive),
+        Control::knob(level, 122.0, 84.0, 20.0, Binding::PedalLevel),
+        Control::knob(tone, 88.0, 156.0, 15.0, Binding::PedalTone),
+        PEDAL_TYPE,
+        PEDAL_SWITCH,
+    ]
+}
+
+/// Reference: TS808.
+static SCREAM: [Control; 6] = three_knobs("Overdrive", "Tone", "Level");
+/// Reference: Boss SD-1.
+static SUPER_DRIVE: [Control; 6] = three_knobs("Drive", "Tone", "Level");
+/// Reference: Klon Centaur.
+static GOLD: [Control; 6] = three_knobs("Gain", "Treble", "Output");
+/// Reference: Xotic BB Preamp and RC Booster.
+static TWO_BAND: [Control; 7] = [
+    CHECK,
+    Control::knob("Volume", 54.0, 80.0, 18.0, Binding::PedalLevel),
+    Control::knob("Gain", 122.0, 80.0, 18.0, Binding::PedalDrive),
+    Control::knob("Treble", 54.0, 152.0, 18.0, Binding::PedalTone),
+    Control::knob("Bass", 122.0, 152.0, 18.0, Binding::PedalBass),
+    PEDAL_TYPE,
+    PEDAL_SWITCH,
 ];
+/// Reference: Dallas Rangemaster, a single volume after a stage at full gain.
+static RANGE: [Control; 4] = [
+    CHECK,
+    Control::knob("Boost", 88.0, 112.0, 30.0, Binding::PedalLevel),
+    PEDAL_TYPE,
+    PEDAL_SWITCH,
+];
+/// Reference: Boss SP-1 Spectrum.
+static SPECTRUM: [Control; 5] = [
+    CHECK,
+    Control::knob("Spectrum", 54.0, 112.0, 22.0, Binding::PedalTone),
+    Control::knob("Balance", 122.0, 112.0, 22.0, Binding::PedalDrive),
+    PEDAL_TYPE,
+    PEDAL_SWITCH,
+];
+/// Reference: Xotic EP Booster, with its two internal switches on the panel.
+static TAPE: [Control; 6] = [
+    CHECK,
+    Control::knob("Boost", 88.0, 82.0, 24.0, Binding::PedalDrive),
+    Control::widget(
+        ControlKind::Toggle,
+        "+3 dB",
+        Rect::new(40.0, 142.0, 68.0, 178.0),
+    )
+    .bound(Binding::PedalLevel),
+    Control::widget(
+        ControlKind::Toggle,
+        "Bright",
+        Rect::new(108.0, 142.0, 136.0, 178.0),
+    )
+    .bound(Binding::PedalTone),
+    PEDAL_TYPE,
+    PEDAL_SWITCH,
+];
+
+fn pedal_controls(kind: OverdriveKind) -> &'static [Control] {
+    match kind {
+        OverdriveKind::Green => &SCREAM,
+        OverdriveKind::Yellow => &SUPER_DRIVE,
+        OverdriveKind::Gold => &GOLD,
+        OverdriveKind::Blue | OverdriveKind::Clean => &TWO_BAND,
+        OverdriveKind::Treble => &RANGE,
+        OverdriveKind::Mid => &SPECTRUM,
+        OverdriveKind::Tape => &TAPE,
+    }
+}
+
+fn pedal(kind: OverdriveKind) -> Face {
+    Face {
+        width: PEDAL_W,
+        height: PEDAL_H,
+        drawing: if kind.is_booster() {
+            &BOOST_DRAWING
+        } else {
+            &PEDAL_DRAWING
+        },
+        controls: pedal_controls(kind),
+        power: Some(Binding::PedalOn),
+    }
+}
 
 /// The delay: a pedal of the overdrive's size, with the kind on top, Time and Feedback under it,
 /// Tone and Mix below. Not modelled on a particular pedal.
@@ -658,16 +743,11 @@ pub fn output() -> Face {
     }
 }
 
-/// The face of a block. For the amp, the chosen archetype's.
-pub fn face(kind: BlockKind, archetype: Archetype) -> Face {
+/// The face of a block: the chosen archetype's for the amp, the type's at position `model` of
+/// its list for a block whose types have different controls.
+pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
     match kind {
-        BlockKind::Overdrive => Face {
-            width: PEDAL_W,
-            height: PEDAL_H,
-            drawing: &PEDAL_DRAWING,
-            controls: &PEDAL,
-            power: Some(Binding::PedalOn),
-        },
+        BlockKind::Overdrive => pedal(PEDAL_KINDS.get(model).copied().unwrap_or_default()),
         BlockKind::Amp => amp(archetype),
         BlockKind::Cab => Face {
             width: CAB_W,
@@ -708,8 +788,9 @@ mod tests {
     fn all_faces() -> Vec<Face> {
         let mut faces: Vec<Face> = Archetype::ALL.into_iter().map(amp).collect();
         for kind in BlockKind::ALL {
-            faces.push(face(kind, Archetype::default()));
+            faces.push(face(kind, Archetype::default(), 0));
         }
+        faces.extend(OverdriveKind::ALL.map(pedal));
         faces.push(input());
         faces.push(output());
         faces
@@ -791,6 +872,29 @@ mod tests {
             labels(Archetype::ModernHighGain),
             ["Pre Gain", "Low", "Mid", "High", "Post Gain", "Presence"]
         );
+    }
+
+    #[test]
+    fn pedals_have_their_originals_controls() {
+        let labels = |kind| -> Vec<&str> {
+            pedal(kind)
+                .controls
+                .iter()
+                .filter(|c| matches!(c.kind, ControlKind::Knob | ControlKind::Toggle))
+                .map(|c| c.label)
+                .collect()
+        };
+        use OverdriveKind::*;
+        for (kind, want) in [
+            (Green, &["Overdrive", "Level", "Tone"][..]),
+            (Gold, &["Gain", "Output", "Treble"]),
+            (Clean, &["Volume", "Gain", "Treble", "Bass"]),
+            (Treble, &["Boost"]),
+            (Mid, &["Spectrum", "Balance"]),
+            (Tape, &["Boost", "+3 dB", "Bright"]),
+        ] {
+            assert_eq!(labels(kind), want);
+        }
     }
 
     #[test]

@@ -159,6 +159,7 @@ impl PluginHost<'_> {
             Binding::PedalType => Target::PedalType(&pedal.kind),
             Binding::PedalDrive => Target::Float(&pedal.drive),
             Binding::PedalTone => Target::Float(&pedal.tone),
+            Binding::PedalBass => Target::Float(&pedal.bass),
             Binding::PedalLevel => Target::Float(&pedal.level),
             Binding::CabOn => Target::Switch(p.cab_on(sel.cab)),
             Binding::AmpOn => Target::Switch(&amp.amp_on),

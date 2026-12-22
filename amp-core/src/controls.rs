@@ -74,6 +74,7 @@ impl Controls {
             overdrive: OverdriveControls {
                 drive: knob(self.overdrive.drive),
                 tone: knob(self.overdrive.tone),
+                bass: knob(self.overdrive.bass),
                 level: knob(self.overdrive.level),
                 ..self.overdrive
             },
