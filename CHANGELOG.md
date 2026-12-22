@@ -6,11 +6,12 @@ it for players, in English.
 
 ## Unreleased
 
-- **Two boosters** in the overdrive pedal's Type menu: **Clean Lift**, a clean boost of up to
-  +20 dB with a gentle treble trim, and **Range Booster**, a germanium treble booster that cuts
-  the lows and softly clips the highs. The block menus list them under a **Boost** category.
+- **Three boosters** in the overdrive pedal's Type menu: **Clean Lift**, a clean boost of up to
+  +20 dB with a gentle treble trim, **Range Booster**, a germanium treble booster that cuts
+  the lows and softly clips the highs, and **Mid Booster**, a mid boost whose centre you sweep
+  from 300 Hz to 3 kHz. The block menus list them under a **Boost** category.
   Saved presets and projects are unaffected, but a host lane that automates the pedal's Type
-  moves its steps (the menu now has six entries), so re-check any such automation.
+  moves its steps (the menu now has seven entries), so re-check any such automation.
 
 ## 0.4.0-beta.2
 

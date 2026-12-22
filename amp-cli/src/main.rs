@@ -283,6 +283,7 @@ enum OdType {
     Blue,
     Clean,
     Treble,
+    Mid,
 }
 
 impl From<OdType> for OverdriveKind {
@@ -294,6 +295,7 @@ impl From<OdType> for OverdriveKind {
             OdType::Blue => OverdriveKind::Blue,
             OdType::Clean => OverdriveKind::Clean,
             OdType::Treble => OverdriveKind::Treble,
+            OdType::Mid => OverdriveKind::Mid,
         }
     }
 }

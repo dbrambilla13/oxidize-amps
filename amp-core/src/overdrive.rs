@@ -42,6 +42,15 @@ pub enum ToneShape {
         pot: f64,
         r_b: f64,
     },
+    /// A single-band peak EQ (a peaking biquad) whose centre Tone sweeps from `low` to `high`
+    /// along a log curve; Drive sets its height, 0 to `max_db`. A functional model, not a
+    /// circuit: the schematic's values are not at hand.
+    Peak {
+        low: f64,
+        high: f64,
+        q: f64,
+        max_db: f64,
+    },
 }
 
 /// Component values.
@@ -221,6 +230,28 @@ impl OverdriveValues {
         ..Self::TS808
     };
 
+    /// Reference: Boss SP-1 Spectrum, a single-band mid boost. A unity stage followed by a
+    /// peaking EQ: Tone sweeps its centre from 300 Hz to 3 kHz, Drive raises it from 0 to
+    /// +15 dB (Q 1.2). Level at noon is unity, so Drive 0 leaves the guitar as it was.
+    pub const MID: Self = Self {
+        r_ground: 1e3,
+        c_ground: 10e-6,
+        r_drive: 1.0,
+        pot_drive: 0.0,
+        drive_audio: false,
+        diode_is: 0.0,
+        tone: ToneShape::Peak {
+            low: 300.0,
+            high: 3_000.0,
+            q: 1.2,
+            max_db: 15.0,
+        },
+        top_hz: 20_000.0,
+        input_hp: 5.0,
+        level_max: 2.0,
+        ..Self::TS808
+    };
+
     /// Reference: a germanium treble booster (the Rangemaster). A high-pass at the input (the
     /// small coupling capacitor, 700 Hz) keeps the bass out of a stage that gains ×2 to ×32,
     /// then soft germanium clipping, a diode one way and two the other, so it is asymmetric.
@@ -265,21 +296,27 @@ pub enum OverdriveKind {
     Clean,
     /// Reference: a germanium treble booster.
     Treble,
+    /// Reference: Boss SP-1 Spectrum, a mid boost.
+    Mid,
 }
 
 impl OverdriveKind {
-    pub const ALL: [OverdriveKind; 6] = [
+    pub const ALL: [OverdriveKind; 7] = [
         OverdriveKind::Green,
         OverdriveKind::Yellow,
         OverdriveKind::Gold,
         OverdriveKind::Blue,
         OverdriveKind::Clean,
         OverdriveKind::Treble,
+        OverdriveKind::Mid,
     ];
 
     /// Clean or treble boosters, which the block menu lists apart from the overdrives.
     pub fn is_booster(self) -> bool {
-        matches!(self, OverdriveKind::Clean | OverdriveKind::Treble)
+        matches!(
+            self,
+            OverdriveKind::Clean | OverdriveKind::Treble | OverdriveKind::Mid
+        )
     }
 
     pub fn display_name(self) -> &'static str {
@@ -290,6 +327,7 @@ impl OverdriveKind {
             OverdriveKind::Blue => "Blue Pre",
             OverdriveKind::Clean => "Clean Lift",
             OverdriveKind::Treble => "Range Booster",
+            OverdriveKind::Mid => "Mid Booster",
         }
     }
 
@@ -301,6 +339,7 @@ impl OverdriveKind {
             OverdriveKind::Blue => OverdriveValues::BB,
             OverdriveKind::Clean => OverdriveValues::CLEAN,
             OverdriveKind::Treble => OverdriveValues::TREBLE,
+            OverdriveKind::Mid => OverdriveValues::MID,
         }
     }
 }
@@ -334,6 +373,41 @@ fn diodes(v: f64, is: f64, nvt: f64, up: f64, down: f64) -> (f64, f64) {
     let eu = (v / (up * nvt)).clamp(-60.0, 60.0).exp();
     let ed = (-v / (down * nvt)).clamp(-60.0, 60.0).exp();
     (is * (eu - ed), is * (eu / (up * nvt) + ed / (down * nvt)))
+}
+
+/// A peaking EQ, direct form I (RBJ cookbook); the identity at 0 dB.
+#[derive(Debug, Clone, Copy, Default)]
+struct Peaking {
+    b: [f64; 3],
+    a: [f64; 2],
+    x: [f64; 2],
+    y: [f64; 2],
+}
+
+impl Peaking {
+    fn set(&mut self, hz: f64, q: f64, db: f64, sample_rate: f64) {
+        let amp = 10f64.powf(db / 40.0);
+        let w = TAU * hz / sample_rate;
+        let alpha = w.sin() / (2.0 * q);
+        let cos = w.cos();
+        let a0 = 1.0 + alpha / amp;
+        self.b = [
+            (1.0 + alpha * amp) / a0,
+            -2.0 * cos / a0,
+            (1.0 - alpha * amp) / a0,
+        ];
+        self.a = [-2.0 * cos / a0, (1.0 - alpha / amp) / a0];
+    }
+
+    #[inline]
+    fn process(&mut self, x: f64) -> f64 {
+        let y = self.b[0] * x + self.b[1] * self.x[0] + self.b[2] * self.x[1]
+            - self.a[0] * self.y[0]
+            - self.a[1] * self.y[1];
+        self.x = [x, self.x[0]];
+        self.y = [y, self.y[0]];
+        y
+    }
 }
 
 /// One-pole low-pass by the matched-pole method; cheap to retune.
@@ -370,6 +444,7 @@ pub struct Overdrive {
     r_ground: f64,
     clean: f64,
     shelf: f64,
+    peak: Peaking,
     input_hp: OnePole,
     tone_lp: OnePole,
     top_lp: OnePole,
@@ -392,6 +467,7 @@ impl Overdrive {
             r_ground: values.r_ground,
             clean: 0.0,
             shelf: 0.0,
+            peak: Peaking::default(),
             input_hp: OnePole::default(),
             tone_lp: OnePole::default(),
             top_lp: OnePole::default(),
@@ -427,6 +503,8 @@ impl Overdrive {
         self.vs = 0.0;
         self.input_hp.y = 0.0;
         self.tone_lp.y = 0.0;
+        self.peak.x = [0.0; 2];
+        self.peak.y = [0.0; 2];
         self.top_lp.y = 0.0;
         self.bass_lp.y = 0.0;
     }
@@ -451,6 +529,16 @@ impl Overdrive {
             ToneShape::Shelf { hz, r_a, pot, r_b } => {
                 self.tone_lp.set(hz, self.sample_rate);
                 self.shelf = (r_a + pot * tone) / (r_b + pot * (1.0 - tone));
+            }
+            ToneShape::Peak {
+                low,
+                high,
+                q,
+                max_db,
+            } => {
+                let centre = low * (high / low).powf(tone);
+                self.peak.set(centre, q, max_db * drive, self.sample_rate);
+                self.shelf = 0.0;
             }
         }
         self.level = v.level_max * level.clamp(0.0, 1.0);
@@ -510,7 +598,9 @@ impl Overdrive {
         let summed = clipped + self.clean * x + v.bass_feed * self.bass_lp.process(x);
 
         let lp = self.tone_lp.process(summed);
-        let toned = if self.shelf > 0.0 {
+        let toned = if matches!(v.tone, ToneShape::Peak { .. }) {
+            self.peak.process(summed)
+        } else if self.shelf > 0.0 {
             lp + self.shelf * (summed - lp)
         } else {
             lp
@@ -678,6 +768,26 @@ mod tests {
         );
         let out = run_kind(OverdriveKind::Treble, 0.8, 0.5, 2_000.0, 0.3);
         assert!(harmonic(&out, 2_000.0, 2.0) / harmonic(&out, 2_000.0, 1.0) > 0.02);
+    }
+
+    #[test]
+    fn the_mid_booster_peaks_where_tone_says_and_is_unity_at_zero() {
+        let at = |drive, tone, hz| {
+            let out = run_kind(OverdriveKind::Mid, drive, tone, hz, 0.01);
+            harmonic(&out, hz, 1.0) / 0.01 / 2.0
+        };
+        // Drive 0: flat, unity.
+        for hz in [100.0, 1_000.0, 5_000.0] {
+            let g = at(0.0, 0.5, hz);
+            assert!((0.9..1.1).contains(&g), "{hz} Hz at drive 0: {g:.2}");
+        }
+        // Drive 10, Tone 0.5: centre at about 950 Hz, +15 dB (x5.6), little at the ends.
+        let peak = at(1.0, 0.5, 950.0);
+        assert!((4.5..6.5).contains(&peak), "peak gain {peak:.2}");
+        assert!(at(1.0, 0.5, 100.0) < 1.5 && at(1.0, 0.5, 8_000.0) < 1.5);
+        // Tone moves the centre.
+        assert!(at(1.0, 0.0, 300.0) > 4.0 && at(1.0, 1.0, 300.0) < 1.6);
+        assert!(at(1.0, 1.0, 3_000.0) > 4.0);
     }
 
     #[test]

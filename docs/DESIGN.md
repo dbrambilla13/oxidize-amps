@@ -566,9 +566,9 @@ the amp.
 
 ## Overdrive pedal
 
-In front of the amp there is an overdrive, off by default, with six types picked from a
+In front of the amp there is an overdrive, off by default, with seven types picked from a
 drop-down menu under its name: **Scream 808**, **Super Drive**, **Gold Horse**, **Blue Pre**
-and the boosters **Clean Lift** and **Range Booster**, names that recall the originals without their trademarks (below, "Other types"). The
+and the boosters **Clean Lift**, **Range Booster** and **Mid Booster**, names that recall the originals without their trademarks (below, "Other types"). The
 Scream 808, the default type, is inspired by the TS808 (`amp-core/src/overdrive.rs`). It is
 a block of its own (`amp-core/src/pedal.rs`), with its own oversampling (the same factor as
 the amp) and the amp's input trim, so it hears the guitar in volts as the amp would: so it
@@ -614,6 +614,7 @@ amps' shared controls.
 | Blue Pre | Xotic BB Preamp | A transistor stage (about ×3) before the op-amp, 100 nF to ground (fuller bass), two diodes in series each way (more headroom, symmetric), Tone as an active Treble of ±15 dB around 2 kHz; the pedal's Bass stays flat |
 | Clean Lift | Xotic RC Booster | A booster, not an overdrive: no clipping diodes, a clean non-inverting stage with gain 1 + Rf / 1k, Rf from 100 Ω to 9.1 kΩ on a linear Drive pot (×1.1 to ×10, +20 dB), 10 µF to ground so it is flat to the deep bass; limited only by the ±4.5 V rails. Tone: shelf of ±6 dB from 1 kHz, flat at noon. Level at noon is unity |
 | Range Booster | germanium treble booster (Rangemaster) | 700 Hz high-pass at the input (small coupling capacitor) before a stage of ×2 to ×32 (Rf 1k + 30k audio pot), germanium diodes in the feedback (1 up, 2 down: asymmetric, soft knee near 0.2 V); Tone is a low-pass from 3 to 12 kHz as a top trim. Level set to the Scream 808's loudness at noon on a clean amp |
+| Mid Booster | Boss SP-1 Spectrum | A functional model, not the circuit (its component values were not at hand): a unity stage followed by a peaking EQ (Q 1.2). Tone sweeps the centre from 300 Hz to 3 kHz on a log curve, Drive sets the height from 0 to +15 dB. Unity at Drive 0 and Level at noon |
 
 The values come from public schematics and analyses and are typical, not measured: they are
 not yet fitted to NAM captures like the Scream 808. Each overdrive type's Level is set so that with
