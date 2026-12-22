@@ -329,6 +329,7 @@ pub enum ModType {
     #[default]
     Chorus,
     Flanger,
+    Phaser,
 }
 
 impl From<ModType> for ModulationKind {
@@ -336,6 +337,7 @@ impl From<ModType> for ModulationKind {
         match t {
             ModType::Chorus => ModulationKind::Chorus,
             ModType::Flanger => ModulationKind::Flanger,
+            ModType::Phaser => ModulationKind::Phaser,
         }
     }
 }
@@ -345,6 +347,7 @@ impl From<ModulationKind> for ModType {
         match k {
             ModulationKind::Chorus => ModType::Chorus,
             ModulationKind::Flanger => ModType::Flanger,
+            ModulationKind::Phaser => ModType::Phaser,
         }
     }
 }
