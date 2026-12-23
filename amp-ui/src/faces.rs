@@ -863,11 +863,11 @@ static CAB: [Control; 9] = [
 
 /// The simulated cabinet: the box from the front and from the side with its microphone, what they
 /// are on the right, its filters under both.
-const SIM_W: f32 = 840.0;
-const SIM_H: f32 = 560.0;
+const SIM_W: f32 = 868.0;
+const SIM_H: f32 = 588.0;
 /// The right column's edges, and its two halves'.
-const SIDE_X: (f32, f32) = (440.0, 830.0);
-const HALF_X: (f32, f32) = (628.0, 642.0);
+const SIDE_X: (f32, f32) = (454.0, 844.0);
+const HALF_X: (f32, f32) = (642.0, 656.0);
 
 const fn small_text(x: f32, y: f32, text: &'static str) -> Shape {
     Shape::Text {
@@ -878,61 +878,67 @@ const fn small_text(x: f32, y: f32, text: &'static str) -> Shape {
     }
 }
 
-static SIM_CAB_DRAWING: [Shape; 8] = [
-    small_text(534.0, 236.0, "CABINET"),
-    small_text(736.0, 236.0, "BACK"),
-    small_text(534.0, 292.0, "SPEAKER"),
-    small_text(736.0, 292.0, "MICROPHONE"),
+static SIM_CAB_DRAWING: [Shape; 9] = [
+    // The block's outline: what is inside it hides the chain behind.
+    Shape::Rect {
+        rect: Rect::new(4.0, 4.0, SIM_W - 4.0, SIM_H - 4.0),
+        radius: 12.0,
+        ink: Ink::Primary,
+    },
+    small_text(548.0, 254.0, "CABINET"),
+    small_text(750.0, 254.0, "BACK"),
+    small_text(548.0, 310.0, "SPEAKER"),
+    small_text(750.0, 310.0, "MICROPHONE"),
     // The cabinet's filters.
-    Shape::Line(pt(10.0, 462.0), pt(SIM_W - 10.0, 462.0), Ink::Secondary),
+    Shape::Line(pt(24.0, 480.0), pt(SIM_W - 24.0, 480.0), Ink::Secondary),
     Shape::Line(
-        pt(SIM_W / 2.0, 474.0),
-        pt(SIM_W / 2.0, 550.0),
+        pt(SIM_W / 2.0, 492.0),
+        pt(SIM_W / 2.0, 568.0),
         Ink::Secondary,
     ),
-    small_text(210.0, 480.0, "HIGH-PASS"),
-    small_text(630.0, 480.0, "LOW-PASS"),
+    small_text(224.0, 498.0, "HIGH-PASS"),
+    small_text(644.0, 498.0, "LOW-PASS"),
 ];
 
 static SIM_CAB: [Control; 15] = [
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(796.0, 2.0, 824.0, 40.0),
+        Rect::new(810.0, 20.0, 838.0, 58.0),
     )
     .bound(Binding::SimCabOn),
     Control::widget(
         ControlKind::CabFront,
         "Microphone",
-        Rect::new(10.0, 28.0, 410.0, 428.0),
+        Rect::new(24.0, 46.0, 424.0, 446.0),
     )
     .bound(Binding::SimCab(SimControl::Position)),
     Control::widget(
         ControlKind::CabSide,
         "Microphone distance",
-        Rect::new(SIDE_X.0, 50.0, SIDE_X.1, 220.0),
+        Rect::new(SIDE_X.0, 68.0, SIDE_X.1, 238.0),
     )
     .bound(Binding::SimCab(SimControl::Distance)),
-    sim_menu("Cabinet", SIDE_X.0, HALF_X.0, 244.0, SimControl::Box),
-    sim_menu("Back", HALF_X.1, SIDE_X.1, 244.0, SimControl::Back),
-    sim_menu("Speaker", SIDE_X.0, HALF_X.0, 300.0, SimControl::Speaker),
-    sim_menu("Microphone", HALF_X.1, SIDE_X.1, 300.0, SimControl::Mic),
-    sim_knob("Box volume", 487.0, SimControl::Volume),
-    sim_knob("Distance", 585.0, SimControl::Distance),
-    sim_knob("Position", 685.0, SimControl::Position),
-    sim_knob("Angle", 783.0, SimControl::Angle),
-    Control::knob("Frequency", 175.0, 512.0, 20.0, Binding::SimCabHighPassHz),
+    sim_menu("Cabinet", SIDE_X.0, HALF_X.0, 262.0, SimControl::Box),
+    sim_menu("Back", HALF_X.1, SIDE_X.1, 262.0, SimControl::Back),
+    sim_menu("Speaker", SIDE_X.0, HALF_X.0, 318.0, SimControl::Speaker),
+    sim_menu("Microphone", HALF_X.1, SIDE_X.1, 318.0, SimControl::Mic),
+    sim_knob("Box volume", 501.0, SimControl::Volume),
+    sim_knob("Distance", 599.0, SimControl::Distance),
+    sim_knob("Position", 699.0, SimControl::Position),
+    sim_knob("Angle", 797.0, SimControl::Angle),
+    Control::knob("Frequency", 189.0, 530.0, 20.0, Binding::SimCabHighPassHz),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(227.0, 496.0, 255.0, 532.0),
+        Rect::new(241.0, 514.0, 269.0, 550.0),
     )
     .bound(Binding::SimCabHighPassOn),
-    Control::knob("Frequency", 595.0, 512.0, 20.0, Binding::SimCabLowPassHz),
+    Control::knob("Frequency", 609.0, 530.0, 20.0, Binding::SimCabLowPassHz),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(647.0, 496.0, 675.0, 532.0),
+        Rect::new(661.0, 514.0, 689.0, 550.0),
     )
     .bound(Binding::SimCabLowPassOn),
 ];
@@ -943,7 +949,7 @@ const fn sim_menu(label: &'static str, x0: f32, x1: f32, y: f32, control: SimCon
 }
 
 const fn sim_knob(label: &'static str, x: f32, control: SimControl) -> Control {
-    Control::knob(label, x, 382.0, 20.0, Binding::SimCab(control))
+    Control::knob(label, x, 400.0, 20.0, Binding::SimCab(control))
 }
 
 /// The In block: the guitar's jack and the noise gate.
