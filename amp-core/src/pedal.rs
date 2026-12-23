@@ -176,8 +176,11 @@ impl Pedal {
                 *clock += 1;
                 if *clock >= KNOB_UPDATE_EVERY {
                     *clock = 0;
-                    overdrive.set_knobs(drive, tone, bass, level);
-                    compressor.set_knobs(drive, level, bass);
+                    if compress {
+                        compressor.set_knobs(drive, level, bass);
+                    } else {
+                        overdrive.set_knobs(drive, tone, bass, level);
+                    }
                 }
                 let scale = volts.next_value() as f64;
                 let mix = mix.next_value() as f64;
@@ -261,5 +264,53 @@ mod tests {
             .map(|w| (w[1] - w[0]).abs())
             .fold(0.0, f32::max);
         assert!(jump < 0.2, "largest step {jump}");
+    }
+
+    #[test]
+    fn a_compressor_kind_runs_the_compressor_with_its_own_knobs() {
+        // Two loud notes with a short pause: only the CS-2 has the Attack knob (Bass).
+        let play = |kind, bass| {
+            let mut pedal = Pedal::new(48_000.0);
+            pedal.set_controls(
+                OverdriveControls {
+                    on: true,
+                    bass,
+                    ..OverdriveControls::default()
+                },
+                0.0,
+            );
+            pedal.reset();
+            // Changed while running, so the swap is covered too.
+            pedal.set_controls(
+                OverdriveControls {
+                    on: true,
+                    kind,
+                    bass,
+                    ..OverdriveControls::default()
+                },
+                0.0,
+            );
+            let mut y = sine(48_000.0, 220.0, 0.6, 0.3);
+            y[14_400..19_200].fill(0.0);
+            for block in y.chunks_mut(64) {
+                pedal.process(block);
+            }
+            y
+        };
+        assert_ne!(
+            play(OverdriveKind::Sustain, 0.0),
+            play(OverdriveKind::Sustain, 1.0)
+        );
+        for kind in [OverdriveKind::Dyna, OverdriveKind::Ross] {
+            assert_eq!(play(kind, 0.0), play(kind, 1.0));
+        }
+        assert_eq!(
+            play(OverdriveKind::Dyna, 0.5),
+            play(OverdriveKind::Ross, 0.5)
+        );
+        assert_ne!(
+            play(OverdriveKind::Dyna, 0.5),
+            play(OverdriveKind::Green, 0.5)
+        );
     }
 }

@@ -347,12 +347,13 @@ impl OverdriveKind {
         OverdriveKind::Sustain,
     ];
 
-    /// The boosters come last in [`Self::ALL`]: the block menu lists them apart.
-    /// The compressors come after the boosters in [`Self::ALL`].
+    /// The compressors come last in [`Self::ALL`], after the boosters: the block menu lists each
+    /// group apart.
     pub fn is_compressor(self) -> bool {
         self.compressor().is_some()
     }
 
+    /// The values [`crate::Pedal`] runs a compressor with.
     pub fn compressor(self) -> Option<CompressorValues> {
         match self {
             OverdriveKind::Dyna => Some(CompressorValues::DYNA),
@@ -430,12 +431,6 @@ impl OverdriveControls {
             OverdriveKind::Tape => Self {
                 tone: if self.tone < 0.5 { 0.0 } else { 0.5 },
                 level: if self.level < 0.5 { 0.354 } else { 0.5 },
-                ..self
-            },
-            // Tone and Attack are fixed where the pedal has no knob for them.
-            OverdriveKind::Dyna | OverdriveKind::Ross => Self {
-                tone: 0.5,
-                bass: 0.5,
                 ..self
             },
             _ => self,
@@ -994,8 +989,7 @@ mod tests {
     }
 
     #[test]
-    fn the_boosters_come_last() {
-        // Overdrives, then boosters, then compressors.
+    fn overdrives_then_boosters_then_compressors() {
         assert!(
             OverdriveKind::ALL
                 .is_sorted_by_key(|k| u8::from(k.is_booster()) + 2 * u8::from(k.is_compressor()))
