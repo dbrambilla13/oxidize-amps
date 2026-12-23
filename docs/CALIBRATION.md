@@ -270,3 +270,16 @@ The Cream 65 came from 5004 (`cream`, a 2x12 with one microphone at 2.5 to 60 cm
 falls below 100 Hz more steeply than the 4x12, so its lows were left out and the resonance is the datasheet's.
 Fitted on the 2x12 alone it was farther from the 4x12 (2.8) than the Green 25 is (2.2), so the 4x12
 went into the fit too. The 30 cm places, kept out, went from 3.6 to 2.7 (from 160 Hz up).
+
+**Dips.** Between 300 Hz and 6 kHz (1/12 octave against a half-octave average) these 224 IRs have 4.2 dips
+deeper than 3 dB each, and the Cab had 2.3. Three causes, each now in the model:
+- the box's standing wave was 3 dB deep in `mesa` and `tv` against 7 to 9, and 20 Hz low;
+- each speaker's ripple was the average of its cones. It is now one cone's; on the other cones of the box
+  that costs about 0.1 dB of fine detail;
+- the ripple did not change with the microphone's place. What moves is alike from cone to cone of a model
+  (correlation 0.55 to 0.85) but not from model to model: learned without a cone, it lowers that cone's moving
+  part from 1.25 to 0.90 dB in `mesa`, 2.0 to 1.7 in `sunn`, 1.9 to 1.75 in `twin`.
+
+The Cab now has 3.0 dips, and its error in fine detail falls in every set with known places (`mesa` 1.4 to 1.2,
+`deluxe` 1.7 to 1.3). In third octaves `first` loses 1 % and the 4x12 of `cream` goes from 2.1 to 2.4. The box
+volume of `sunn` was raised to 6.6 to put its standing wave where it was measured.

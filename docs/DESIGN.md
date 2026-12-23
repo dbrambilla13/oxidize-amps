@@ -1341,9 +1341,12 @@ were fitted to and are compared with.
   box's other speakers come out of that sum.
 - **Box**: the driver's resonance and Q rise with the air spring (`sqrt(1 + Vas/Vb)`), as a
   second-order high-pass. A closed box adds its first standing wave, front to back: a narrow dip
-  near 570 Hz in a 4x12 with a shoulder on each side, found in all three measured ones. With an open back the rear wave comes round late and upside down.
+  near 595 Hz in a 4x12 with a shoulder on each side, found in all three measured ones. With an open back the rear wave comes round late and upside down.
 - **Voice**: bells and a slope per speaker and per microphone, and narrow bells for the raggedness
-  of each speaker's cone in breakup (`ripple`), fitted to what its measured cones and places share.
+  of each speaker's cone in breakup (`ripple`). They are one measured cone's: the dips of several cones
+  are not at the same notes, so their average has fewer and shallower ones than any real speaker.
+  `moving` is the part that changes with the place, up towards the edge where it goes down towards the centre;
+  it stops at positions 20 and 70, about as far as the speakers were measured.
 - **Phase**: minimum, from the magnitude through the cepstrum, so there is no latency.
 - **Level**: unity gain for a guitar amp, as the IR block (`cab::to_unity`). On a DI through four amps the
   simulated cabinets come within 2.5 dB of the measured IRs, and the variants of one within 1.7 dB.
@@ -1355,7 +1358,7 @@ were fitted to and are compared with.
 | Silver 50 (Oxford 12T6) | fitted on an open 2x12: four microphones, four places, two cones |
 | Cream 65 (G12M-65) | fitted on a 2x12 and a 4x12, one microphone; resonance and power from the datasheet |
 | Neo 50 | estimate, moved by the average correction the first four needed |
-| Ripple of the speakers with known microphone places | fitted; on cones kept out of the fit the error from 400 Hz to 5 kHz falls from 2.8 to 2.3 dB in fine detail |
+| Ripple of the speakers with known microphone places | fitted on one cone each, and how it changes with the place on all of them (`docs/CALIBRATION.md`) |
 | Ripple of the Alnico 15 and Neo 50 | estimate: as deep as the measured ones, at made-up notes |
 | Speaker drive | estimates, except the shape over frequency and the rated powers |
 | Wood and floor | estimates, except the floor's delay and level (geometry) |
