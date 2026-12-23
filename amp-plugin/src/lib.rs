@@ -611,6 +611,16 @@ struct SimCabParams {
     position: FloatParam,
     #[id = "sim_ang"]
     angle: FloatParam,
+    #[id = "sim_mic2"]
+    mic2: FloatParam,
+    #[id = "sim_dist2"]
+    distance2: FloatParam,
+    #[id = "sim_pos2"]
+    position2: FloatParam,
+    #[id = "sim_ang2"]
+    angle2: FloatParam,
+    #[id = "sim_blend"]
+    blend: FloatParam,
     #[nested(id_prefix = "sim")]
     filters: CabFilterParams,
 }
@@ -621,7 +631,7 @@ impl SimCabParams {
         let param = |label: &str, control: SimControl| {
             let scale = Binding::SimCab(control).scale();
             let (min, max) = control.range();
-            let range = if control == SimControl::Distance {
+            let range = if matches!(control, SimControl::Distance | SimControl::Distance2) {
                 FloatRange::Skewed {
                     min,
                     max,
@@ -647,6 +657,11 @@ impl SimCabParams {
             distance: param("distance", SimControl::Distance),
             position: param("position", SimControl::Position),
             angle: param("angle", SimControl::Angle),
+            mic2: param("microphone 2", SimControl::Mic2),
+            distance2: param("distance 2", SimControl::Distance2),
+            position2: param("position 2", SimControl::Position2),
+            angle2: param("angle 2", SimControl::Angle2),
+            blend: param("microphone blend", SimControl::Blend),
             filters: CabFilterParams::new(name),
         }
     }
@@ -661,6 +676,11 @@ impl SimCabParams {
             SimControl::Distance => &self.distance,
             SimControl::Position => &self.position,
             SimControl::Angle => &self.angle,
+            SimControl::Mic2 => &self.mic2,
+            SimControl::Distance2 => &self.distance2,
+            SimControl::Position2 => &self.position2,
+            SimControl::Angle2 => &self.angle2,
+            SimControl::Blend => &self.blend,
         }
     }
 
@@ -1854,6 +1874,11 @@ mod tests {
             "sim_dist",
             "sim_pos",
             "sim_ang",
+            "sim_mic2",
+            "sim_dist2",
+            "sim_pos2",
+            "sim_ang2",
+            "sim_blend",
             "sim_cab_hpf_on",
             "sim2_sim_on",
             "sim2_sim_cab_lpf_hz",

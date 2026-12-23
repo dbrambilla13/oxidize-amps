@@ -45,10 +45,18 @@ pub enum SimControl {
     Position,
     /// Microphone off the speaker's axis, in degrees.
     Angle,
+    /// A second microphone on the same speaker, or none, with its own place.
+    Mic2,
+    Distance2,
+    Position2,
+    Angle2,
+    /// From the first microphone alone (0) to the second alone (10).
+    Blend,
 }
 
 impl SimControl {
-    pub const ALL: [Self; 8] = [
+    /// In the order the app saves them: new ones go at the end.
+    pub const ALL: [Self; 13] = [
         Self::Box,
         Self::Volume,
         Self::Back,
@@ -57,6 +65,11 @@ impl SimControl {
         Self::Distance,
         Self::Position,
         Self::Angle,
+        Self::Mic2,
+        Self::Distance2,
+        Self::Position2,
+        Self::Angle2,
+        Self::Blend,
     ];
 
     /// The choices of a menu; `None` for a knob.
@@ -66,30 +79,32 @@ impl SimControl {
             Self::Back => Some(&BACK_NAMES),
             Self::Speaker => Some(&SPEAKER_NAMES),
             Self::Mic => Some(&MIC_NAMES),
-            Self::Volume | Self::Distance | Self::Position | Self::Angle => None,
+            Self::Mic2 => Some(&MIC2_NAMES),
+            _ => None,
         }
     }
 
     pub fn range(self) -> (f32, f32) {
         match self {
-            Self::Volume => (0.0, 10.0),
-            Self::Distance => (0.5, 30.0),
-            Self::Position => (0.0, 100.0),
-            Self::Angle => (0.0, 45.0),
+            Self::Volume | Self::Blend => (0.0, 10.0),
+            Self::Distance | Self::Distance2 => (0.5, 30.0),
+            Self::Position | Self::Position2 => (0.0, 100.0),
+            Self::Angle | Self::Angle2 => (0.0, 45.0),
             _ => (0.0, self.names().map_or(0, |n| n.len() - 1) as f32),
         }
     }
 
-    /// A closed 4x12 with a dynamic microphone near the dust cap's edge.
+    /// A closed 4x12 with a dynamic microphone near the dust cap's edge; the second one is off.
     pub fn default_value(self) -> f32 {
         match self {
             Self::Box => 6.0,
-            Self::Volume => 5.0,
+            Self::Volume | Self::Blend => 5.0,
             Self::Back => 0.0,
             Self::Speaker => 1.0,
-            Self::Mic | Self::Angle => 0.0,
-            Self::Distance => 3.0,
+            Self::Mic | Self::Angle | Self::Mic2 | Self::Angle2 => 0.0,
+            Self::Distance | Self::Distance2 => 3.0,
             Self::Position => 30.0,
+            Self::Position2 => 60.0,
         }
     }
 }
@@ -294,6 +309,15 @@ const MIC_NAMES: [&str; 5] = [
     "None",
 ];
 
+/// [`SimControl::Mic2`]: off, then the same microphones.
+const MIC2_NAMES: [&str; 5] = [
+    "Off",
+    MIC_NAMES[0],
+    MIC_NAMES[1],
+    MIC_NAMES[2],
+    MIC_NAMES[3],
+];
+
 /// Reference microphones: Shure SM57, Sennheiser MD421, Royer R-121, a flat large condenser, and
 /// an ideal omni point. The first four fitted to measured IRs.
 const MICS: [Mic; 5] = [
@@ -382,20 +406,52 @@ impl SimCab {
         self.get(control).round() as usize
     }
 
-    /// "4x12 Vintage 30, Dynamic 57".
+    /// The same cabinet with the second microphone as its only one; `None` if it is off.
+    fn second(&self) -> Option<Self> {
+        let mic = self.choice(SimControl::Mic2).checked_sub(1)?;
+        let mut second = *self;
+        second.set(SimControl::Mic, mic as f32);
+        second.set(SimControl::Distance, self.get(SimControl::Distance2));
+        second.set(SimControl::Position, self.get(SimControl::Position2));
+        second.set(SimControl::Angle, self.get(SimControl::Angle2));
+        second.set(SimControl::Mic2, 0.0);
+        Some(second)
+    }
+
+    /// "4x12 Vintage 30, Dynamic 57", and "+ Ribbon 121" with a second microphone.
     pub fn describe(&self) -> String {
         let name = |c: SimControl| c.names().map_or("", |n| n[self.choice(c)]);
-        format!(
+        let mut text = format!(
             "{} {}, {}",
             name(SimControl::Box),
             name(SimControl::Speaker),
             name(SimControl::Mic)
-        )
+        );
+        if self.choice(SimControl::Mic2) > 0 {
+            text += " + ";
+            text += name(SimControl::Mic2);
+        }
+        text
     }
 
     /// The impulse response at `sample_rate`, minimum phase (so with no delay of its own) and
     /// at the level [`crate::prepare_ir`] gives a measured one.
+    ///
+    /// Two microphones are in phase: neither response has the delay of its distance, as if the
+    /// recordings had been aligned, so they add up without the comb of two real distances.
     pub fn ir(&self, sample_rate: u32) -> Vec<f32> {
+        let mut ir = self.one_mic_ir(sample_rate);
+        if let Some(second) = self.second() {
+            let blend = self.get(SimControl::Blend) / 10.0;
+            for (a, b) in ir.iter_mut().zip(second.one_mic_ir(sample_rate)) {
+                *a += blend * (b - *a);
+            }
+            to_unity(&mut ir, sample_rate);
+        }
+        ir
+    }
+
+    fn one_mic_ir(&self, sample_rate: u32) -> Vec<f32> {
         let level = self.levels_db();
         // About 170 ms, so that the lowest resonance has died before the transform wraps round.
         let n = (sample_rate.max(8000) as usize / 6).next_power_of_two();
@@ -643,6 +699,28 @@ mod tests {
         }
         let bad = cab(&[(SimControl::Mic, f32::NAN), (SimControl::Box, 99.0)]);
         assert!(bad.ir(48_000).iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn two_microphones_add_up_in_phase() {
+        use SimControl::*;
+        let rate = 48_000;
+        for (mic, mic2) in (0..5).flat_map(|a| (1..5).map(move |b| (a as f32, b as f32))) {
+            // As far apart as they go: with their real delays they would comb.
+            let near = [(Mic, mic), (Distance, 1.0), (Mic2, mic2), (Distance2, 30.0)];
+            let with = |blend: f32| {
+                let mut c = cab(&near);
+                c.set(Blend, blend);
+                c
+            };
+            let (a, b) = (with(0.0).ir(rate), with(10.0).ir(rate));
+            let same = |x: &[f32], y: &[f32]| x.iter().zip(y).all(|(x, y)| (x - y).abs() < 1e-5);
+            assert!(same(&a, &cab(&[(Mic, mic), (Distance, 1.0)]).ir(rate)));
+            assert!(same(&b, &with(0.0).second().unwrap().ir(rate)));
+            let sum: Vec<f32> = a.iter().zip(&b).map(|(a, b)| 0.5 * (a + b)).collect();
+            let gain = crate::cab::guitar_gain(&sum, rate);
+            assert!(gain > 0.9, "{mic} and {mic2}: {gain}");
+        }
     }
 
     #[test]

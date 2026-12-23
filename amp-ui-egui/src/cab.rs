@@ -20,26 +20,77 @@ fn plain(host: &dyn Host, control: SimControl) -> f32 {
     binding.scale().plain(host.value(binding))
 }
 
-/// Drag anywhere in the picture: `travel` turns the pointer's place into the binding's value.
+/// One microphone's controls, and the side of the speaker's centre it is drawn on: the first on
+/// the left and above, the second on the right and below.
+#[derive(Clone, Copy)]
+struct Mic {
+    name: &'static str,
+    /// Its picture, as a [`SimControl::Mic`] choice.
+    kind: usize,
+    distance: SimControl,
+    position: SimControl,
+    angle: SimControl,
+    side: f32,
+}
+
+/// The first microphone, and the second if there is one.
+fn mics(host: &dyn Host) -> (Mic, Option<Mic>) {
+    let first = Mic {
+        name: "1",
+        kind: plain(host, SimControl::Mic) as usize,
+        distance: SimControl::Distance,
+        position: SimControl::Position,
+        angle: SimControl::Angle,
+        side: -1.0,
+    };
+    let second = (plain(host, SimControl::Mic2) as usize)
+        .checked_sub(1)
+        .map(|kind| Mic {
+            name: "2",
+            kind,
+            distance: SimControl::Distance2,
+            position: SimControl::Position2,
+            angle: SimControl::Angle2,
+            side: 1.0,
+        });
+    (first, second)
+}
+
+/// Drag a microphone: the one on the side of the picture (`second_side`) where the drag starts.
+/// `travel` turns the pointer's place into the value of `control`.
+#[allow(clippy::too_many_arguments)]
 fn drag(
     ui: &mut Ui,
     host: &mut dyn Host,
     d: &Draw,
     rect: Rect,
     id: Id,
-    binding: Binding,
-    travel: impl Fn(Pos2) -> f32,
+    second_side: impl Fn(Pos2) -> bool,
+    control: impl Fn(Mic) -> SimControl,
+    travel: impl Fn(Binding, Pos2) -> f32,
 ) {
     let Some(response) = interact(ui, d, rect, id, Sense::click_and_drag()) else {
         return;
     };
+    let (first, second) = mics(host);
+    let held = id.with("second");
+    if (response.drag_started() || response.double_clicked())
+        && let Some(at) = ui
+            .input(|i| i.pointer.press_origin())
+            .or(response.interact_pointer_pos())
+    {
+        ui.data_mut(|m| m.insert_temp(held, second_side(at)));
+    }
+    let on_second = ui.data(|m| m.get_temp(held)).unwrap_or(false);
+    let mic = second.filter(|_| on_second).unwrap_or(first);
+    let binding = Binding::SimCab(control(mic));
     if response.drag_started() {
         host.begin(binding);
     }
     if response.dragged()
         && let Some(at) = response.interact_pointer_pos()
     {
-        host.set(binding, travel(at).clamp(0.0, 1.0));
+        host.set(binding, travel(binding, at).clamp(0.0, 1.0));
     }
     if response.drag_stopped() {
         host.end(binding);
@@ -48,7 +99,7 @@ fn drag(
         let default = host.default_value(binding);
         crate::gesture(host, binding, default);
     }
-    response.on_hover_text("Drag to move the microphone. Double-click: back to default.");
+    response.on_hover_text("Drag to move a microphone. Double-click: back to default.");
 }
 
 pub(crate) fn front(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
@@ -62,10 +113,16 @@ pub(crate) fn front(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control:
     let first = grille.min + egui::Vec2::splat(edge + cone);
     let (main, minor) = (Stroke::new(xf.s(1.5), WHITE), Stroke::new(xf.s(1.0), GREY));
 
-    let binding = Binding::SimCab(SimControl::Position);
-    drag(ui, host, d, area, id, binding, |at| {
-        at.distance(first) / (cone * MOVING)
-    });
+    drag(
+        ui,
+        host,
+        d,
+        area,
+        id,
+        |at| at.x > first.x,
+        |mic| mic.position,
+        |_, at| at.distance(first) / (cone * MOVING),
+    );
 
     let p = &d.p;
     let corner = |r: f32| CornerRadius::same(xf.s(r).round().min(255.0) as u8);
@@ -80,16 +137,19 @@ pub(crate) fn front(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control:
         }
     }
     let reach = cone * MOVING;
-    let at = first - vec2(reach * host.value(binding), 0.0);
-    let path = [first, first - vec2(reach, 0.0)];
-    p.extend(Shape::dashed_line(
-        &path,
-        Stroke::new(xf.s(1.0), ACCENT),
-        xf.s(3.0),
-        xf.s(4.0),
-    ));
-    p.circle(at, xf.s(10.0), BLACK, Stroke::new(xf.s(2.0), ACCENT));
-    p.circle_filled(at, xf.s(3.5), ACCENT);
+    let (one, two) = mics(host);
+    for mic in [Some(one), two].into_iter().flatten() {
+        let away = |share: f32| first + vec2(mic.side * reach * share, 0.0);
+        let at = away(host.value(Binding::SimCab(mic.position)));
+        p.extend(Shape::dashed_line(
+            &[first, away(1.0)],
+            Stroke::new(xf.s(1.0), ACCENT),
+            xf.s(3.0),
+            xf.s(4.0),
+        ));
+        p.circle(at, xf.s(10.0), BLACK, Stroke::new(xf.s(2.0), ACCENT));
+        p.text(at, Align2::CENTER_CENTER, mic.name, xf.font(11.0), ACCENT);
+    }
 }
 
 pub(crate) fn side(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
@@ -99,11 +159,19 @@ pub(crate) fn side(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: 
     let origin = pos2(area.left() + xf.s(140.0), area.center().y);
     let at = |x: f32, y: f32| origin + vec2(x, y) * xf.scale;
     let (grille, cm) = (4.0, 5.6);
-    let binding = Binding::SimCab(SimControl::Distance);
-    drag(ui, host, d, area, id, binding, |pointer| {
-        let x = (pointer.x - origin.x) / xf.scale;
-        binding.scale().travel(((x - grille) / cm).max(0.1))
-    });
+    drag(
+        ui,
+        host,
+        d,
+        area,
+        id,
+        |pointer| pointer.y > origin.y,
+        |mic| mic.distance,
+        |binding, pointer| {
+            let x = (pointer.x - origin.x) / xf.scale;
+            binding.scale().travel(((x - grille) / cm).max(0.1))
+        },
+    );
 
     let cone = inches * 4.8;
     let half = cone + 14.0;
@@ -140,25 +208,55 @@ pub(crate) fn side(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: 
         StrokeKind::Middle,
     );
 
-    let distance = plain(host, SimControl::Distance);
-    let away = -plain(host, SimControl::Position) / 100.0 * cone * MOVING;
-    let angle = plain(host, SimControl::Angle);
-    let (x, amber) = (grille + distance * cm, Stroke::new(xf.s(1.5), ACCENT));
-    p.extend(Shape::dashed_line(
-        &[at(0.0, away), at(x, away)],
-        Stroke::new(xf.s(1.0), ACCENT),
-        xf.s(3.0),
-        xf.s(4.0),
-    ));
-    // The microphone turns about its capsule, back end up: it looks towards the cone's centre.
-    let (sin, cos) = angle.to_radians().sin_cos();
-    let mic = |u: f32, v: f32| at(x + u * cos + v * sin, away - u * sin + v * cos);
+    let (one, two) = mics(host);
+    for mic in [Some(one), two].into_iter().flatten() {
+        let away = mic.side * plain(host, mic.position) / 100.0 * cone * MOVING;
+        let angle = plain(host, mic.angle);
+        let x = grille + plain(host, mic.distance) * cm;
+        p.extend(Shape::dashed_line(
+            &[at(0.0, away), at(x, away)],
+            Stroke::new(xf.s(1.0), ACCENT),
+            xf.s(3.0),
+            xf.s(4.0),
+        ));
+        draw_mic(d, xf, mic, at(x, away), angle);
+        let binding = Binding::SimCab(mic.distance);
+        let (corner, align) = if mic.side < 0.0 {
+            (area.right_top(), Align2::RIGHT_TOP)
+        } else {
+            (area.right_bottom(), Align2::RIGHT_BOTTOM)
+        };
+        p.text(
+            corner,
+            align,
+            format!(
+                "{}: {} · {angle:.0}°",
+                mic.name,
+                binding.scale().format(host.value(binding))
+            ),
+            xf.font(10.5),
+            ACCENT,
+        );
+    }
+}
+
+/// A microphone from the side, its capsule at `at`. It turns about the capsule, back end away
+/// from the axis: it looks towards the cone's centre.
+fn draw_mic(d: &Draw, xf: Xf, mic: Mic, at: Pos2, angle: f32) {
+    let p = &d.p;
+    let (sin, cos) = (mic.side * angle.to_radians()).sin_cos();
     let part = |corners: [(f32, f32); 4]| {
-        let points = corners.map(|(u, v)| mic(u, v)).to_vec();
-        p.add(Shape::convex_polygon(points, BLACK, amber));
+        let points = corners
+            .map(|(u, v)| at + vec2(u * cos - v * sin, u * sin + v * cos) * xf.scale)
+            .to_vec();
+        p.add(Shape::convex_polygon(
+            points,
+            BLACK,
+            Stroke::new(xf.s(1.5), ACCENT),
+        ));
     };
     let block = |u0: f32, u1: f32, v: f32| part([(u0, -v), (u1, -v), (u1, v), (u0, v)]);
-    match plain(host, SimControl::Mic) as usize {
+    match mic.kind {
         // A handheld dynamic, a large one, a ribbon and a condenser on their sides, a point.
         0 => {
             block(0.0, 18.0, 7.0);
@@ -174,17 +272,7 @@ pub(crate) fn side(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: 
             block(6.0, 18.0, 28.0);
         }
         _ => {
-            p.circle_filled(at(x, away), xf.s(4.0), ACCENT);
+            p.circle_filled(at, xf.s(4.0), ACCENT);
         }
     }
-    p.text(
-        area.right_bottom(),
-        Align2::RIGHT_BOTTOM,
-        format!(
-            "{} · {angle:.0}°",
-            binding.scale().format(host.value(binding))
-        ),
-        xf.font(10.5),
-        ACCENT,
-    );
 }

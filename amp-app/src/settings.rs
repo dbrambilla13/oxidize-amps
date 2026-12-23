@@ -596,14 +596,24 @@ pub struct Filters {
 }
 
 /// A simulated cabinet: its controls in `SimControl::ALL`'s order, and its own filters.
-// shortcut: another control makes the saved list too short to read; name them one by one before
-// a release.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SimCabSettings {
     pub on: bool,
+    #[serde(deserialize_with = "sim_values")]
     pub values: [f32; SimControl::ALL.len()],
     pub filters: Filters,
+}
+
+/// A list saved before the newest controls leaves those at their defaults.
+fn sim_values<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> Result<[f32; SimControl::ALL.len()], D::Error> {
+    let mut values = SimCab::default().values;
+    for (value, saved) in values.iter_mut().zip(Vec::<f32>::deserialize(from)?) {
+        *value = saved;
+    }
+    Ok(values)
 }
 
 impl Default for SimCabSettings {
@@ -1038,6 +1048,16 @@ mod tests {
     }
 
     /// Settings saved before there were copies: the first amp's keys at the top level.
+    #[test]
+    fn a_cab_saved_with_one_microphone_opens_with_the_second_off() {
+        let s: SimCabSettings =
+            serde_json::from_str(r#"{"values":[4.0,5.0,2.0,3.0,1.0,9.0,70.0,15.0]}"#).unwrap();
+        let mut want = SimCab::default().values;
+        want[..8].copy_from_slice(&[4.0, 5.0, 2.0, 3.0, 1.0, 9.0, 70.0, 15.0]);
+        assert_eq!(s.values, want);
+        assert_eq!(s.values[SimControl::Mic2 as usize], 0.0);
+    }
+
     #[test]
     fn old_settings_open_as_the_first_copy() {
         let old = r#"{"amp":{"style":"Crunch","amp_on":false,"jumped":true,"cab":false}}"#;

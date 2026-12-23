@@ -1310,13 +1310,17 @@ copies) computes a cabinet instead of loading one; the **IR** block (`BlockKind:
 is the cabinet of the section above, with its ids and its sound unchanged. The code and the
 ids of the IR block keep the name "cab", because saved projects and presets hold them.
 
-`amp_core::simcab` turns eight controls into an impulse response, and the same zero-latency
+`amp_core::simcab` turns its controls into an impulse response, and the same zero-latency
 `Cabinet` plays it. No measured IR is in it: IRs are what its numbers
 were fitted to and are compared with.
 
 - **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (six),
   microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
   (0–45°). No room: the reverbs do that.
+- **Second microphone**: off by default, on the same speaker, with its own type, distance, position
+  and angle, and a blend (0 the first alone, 10 the second, 5 equal). In phase: each response is
+  minimum phase, without the delay of its distance, as two aligned tracks, so they do not comb.
+  Each is at unity gain before the blend, and the sum after it.
 - **Cone and microphone**: the cone is a few hundred small sources, each at its real distance and
   angle from the microphone. Proximity effect, the darker edge, the angle and the comb from the
   box's other speakers come out of that sum.
@@ -1338,11 +1342,11 @@ were fitted to and are compared with.
 
 Changes happen off the audio thread (the plugin's background task, the app's window); the
 convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`, `sim_box`,
-`sim_vol`, `sim_back`, `sim_spk`, `sim_mic`, `sim_dist`, `sim_pos`, `sim_ang` and the filters
+`sim_vol`, `sim_back`, `sim_spk`, `sim_mic`, `sim_dist`, `sim_pos`, `sim_ang`, `sim_mic2`, `sim_dist2`, `sim_pos2`,
+`sim_ang2`, `sim_blend` and the filters
 `sim_cab_hpf_on`… (`sim2_…` for the second); preset kind `sim_cab`, with menus stored by number.
 
-Not in it: the speaker's own distortion and compression, the cabinet's panel vibrations, a second
-microphone. Before a release, the menus need reserved places in the host parameters.
+Not in it: the speaker's own distortion and compression, the cabinet's panel vibrations. Before a release, the menus need reserved places in the host parameters.
 
 **Validation**: `amp-cli score-cab` measures it against measured IRs (`docs/CALIBRATION.md`, "The
 simulated cabinet"). Peaks against the mean level on a DI come within about 1 dB of the measured IRs'. The tail

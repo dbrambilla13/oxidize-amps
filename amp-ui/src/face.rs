@@ -412,17 +412,17 @@ impl Binding {
                 let (min, max) = c.range();
                 match (c, c.names()) {
                     (_, Some(names)) => Scale::Steps(names),
-                    (SimControl::Distance, _) => Scale::Log {
+                    (SimControl::Distance | SimControl::Distance2, _) => Scale::Log {
                         min,
                         max,
                         unit: "cm",
                     },
-                    (SimControl::Position, _) => Scale::Linear {
+                    (SimControl::Position | SimControl::Position2, _) => Scale::Linear {
                         min,
                         max,
                         unit: "%",
                     },
-                    (SimControl::Angle, _) => Scale::Linear {
+                    (SimControl::Angle | SimControl::Angle2, _) => Scale::Linear {
                         min,
                         max,
                         unit: "°",
