@@ -59,11 +59,16 @@ pub enum SimControl {
     DriveOn,
     /// How hard it is pushed, 0 to 10.
     Drive,
+    /// Whether the box's wood and the floor are heard: 0 or 1.
+    BodyOn,
+    /// How much each of them is, 0 to 10.
+    Wood,
+    Floor,
 }
 
 impl SimControl {
     /// In the order the app saves them: new ones go at the end.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::Box,
         Self::Volume,
         Self::Back,
@@ -79,6 +84,9 @@ impl SimControl {
         Self::Blend,
         Self::DriveOn,
         Self::Drive,
+        Self::BodyOn,
+        Self::Wood,
+        Self::Floor,
     ];
 
     /// The choices of a menu; `None` for a knob.
@@ -95,8 +103,8 @@ impl SimControl {
 
     pub fn range(self) -> (f32, f32) {
         match self {
-            Self::Volume | Self::Blend | Self::Drive => (0.0, 10.0),
-            Self::DriveOn => (0.0, 1.0),
+            Self::Volume | Self::Blend | Self::Drive | Self::Wood | Self::Floor => (0.0, 10.0),
+            Self::DriveOn | Self::BodyOn => (0.0, 1.0),
             Self::Distance | Self::Distance2 => (0.5, 30.0),
             Self::Position | Self::Position2 => (0.0, 100.0),
             Self::Angle | Self::Angle2 => (0.0, 45.0),
@@ -109,10 +117,10 @@ impl SimControl {
     pub fn default_value(self) -> f32 {
         match self {
             Self::Box => 6.0,
-            Self::Volume | Self::Blend | Self::Drive => 5.0,
+            Self::Volume | Self::Blend | Self::Drive | Self::Wood | Self::Floor => 5.0,
             Self::Back => 0.0,
             Self::Speaker => 1.0,
-            Self::Mic | Self::Angle | Self::Mic2 | Self::Angle2 => 0.0,
+            Self::Mic | Self::Angle | Self::Mic2 | Self::Angle2 | Self::BodyOn => 0.0,
             Self::DriveOn => 1.0,
             Self::Distance | Self::Distance2 => 3.0,
             Self::Position => 30.0,
@@ -416,6 +424,14 @@ const BOX_MODE: [Bell; 6] = [
     (2.08, 3.0, 0.06),
 ];
 
+/// The panels of a [`WOOD_LITRES`] box: note in Hz, and level against the cone at full (estimates).
+const WOOD: [(f64, f64); 4] = [(130.0, 0.5), (205.0, -0.45), (290.0, 0.4), (385.0, -0.35)];
+const WOOD_LITRES: f64 = 150.0;
+/// How long the wood takes to fall by 60 dB, seconds.
+const WOOD_SECONDS: f64 = 0.07;
+/// The floor hears the cone from the side, so without its highs, Hz.
+const FLOOR_HZ: f64 = 2500.0;
+
 struct Mic {
     /// Share of pressure gradient: 0 omni, 0.5 cardioid, 1 figure of eight.
     gradient: f64,
@@ -646,8 +662,52 @@ impl SimCab {
                 (t * scale * left) as f32
             })
             .collect();
+        if self.choice(SimControl::BodyOn) == 1 {
+            self.add_body(&mut ir, f64::from(sample_rate.max(8000)));
+        }
         to_unity(&mut ir, sample_rate);
         ir
+    }
+
+    /// The box's panels ringing along, and the sound that comes back from the floor.
+    fn add_body(&self, ir: &mut [f32], rate: f64) {
+        let (_, inches, litres) = BOXES[self.choice(SimControl::Box)];
+        let dry: Vec<f64> = ir.iter().map(|&v| f64::from(v)).collect();
+        let amount = |c: SimControl| (f64::from(self.get(c)) / 10.0).powi(2);
+
+        // A smaller box has smaller, higher panels; without its back it has lost the largest one.
+        let (spring, _) = BACKS[self.choice(SimControl::Back)];
+        let wood = amount(SimControl::Wood) * (0.5 + 0.5 * spring);
+        let higher = (WOOD_LITRES / self.litres(litres)).cbrt();
+        for (hz, level) in WOOD {
+            // A two-pole resonator, `level` high at its note.
+            let turn = 2.0 * PI * hz * higher / rate;
+            let r = 10f64.powf(-3.0 / (WOOD_SECONDS * rate));
+            let (a1, a2) = (2.0 * r * turn.cos(), -r * r);
+            let b = 0.5 * (1.0 - r * r) * wood * level;
+            let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+            for (out, &x) in ir.iter_mut().zip(&dry) {
+                let y = b * (x - x2) + a1 * y1 + a2 * y2;
+                (x2, x1, y2, y1) = (x1, x, y1, y);
+                *out += y as f32;
+            }
+        }
+
+        // The box stands on the floor and the microphone is on an upper speaker. At 10 as loud as a
+        // hard floor makes it, less for the longer way.
+        let (_, rows, _) = layout(self.choice(SimControl::Box));
+        let height = inches * 0.0254 * (0.7 + 1.02 * (rows - 1) as f64);
+        let near = f64::from(self.get(SimControl::Distance)) / 100.0;
+        let direct = near + GRILLE + 0.2 * inches * 0.0254;
+        let detour = direct.hypot(2.0 * height);
+        let level = amount(SimControl::Floor) * direct / detour;
+        let late = ((detour - direct) / C * rate).round() as usize;
+        let step = 1.0 - (-2.0 * PI * FLOOR_HZ / rate).exp();
+        let mut dull = 0.0;
+        for (out, &x) in ir.iter_mut().skip(late).zip(&dry) {
+            dull += (x - dull) * step;
+            *out += (level * dull) as f32;
+        }
     }
 
     /// The box's volume from the usual one.
@@ -909,6 +969,31 @@ mod tests {
         less(&cab(&[(Angle, 45.0)]), &base, 6000.0, 1.0);
         less(&cab(&[(Back, 2.0)]), &base, 120.0, 2.0);
         less(&cab(&[(Mic, 2.0)]), &base, 6000.0, 4.0);
+        // The wood and the floor ring on after the cone has stopped; switched off they do nothing.
+        let late = |c: &SimCab| {
+            let ir = c.ir(48_000);
+            let energy = |x: &[f32]| x.iter().map(|v| f64::from(v * v)).sum::<f64>();
+            10.0 * (energy(&ir[720..]) / energy(&ir)).log10()
+        };
+        let wood = cab(&[(BodyOn, 1.0), (Wood, 10.0), (Floor, 0.0)]);
+        assert!(late(&wood) > late(&base) + 3.0);
+        // The floor is heard only after its detour, 2 ms here.
+        let far = |on| {
+            let c = cab(&[(Distance, 30.0), (BodyOn, on), (Wood, 0.0), (Floor, 10.0)]);
+            c.ir(48_000)
+        };
+        let (floor, none) = (far(1.0), far(0.0));
+        let change = |r: std::ops::Range<usize>| {
+            let gain = floor[0] / none[0];
+            r.map(|i| (floor[i] / gain - none[i]).abs())
+                .fold(0.0, f32::max)
+        };
+        assert!(change(0..80) < 1e-5);
+        assert!(change(80..160) > 0.02 * none[0].abs());
+        assert_eq!(
+            cab(&[(Wood, 10.0), (Floor, 10.0)]).ir(48_000),
+            base.ir(48_000)
+        );
         // A smaller box resonates higher and gives up the lowest octave.
         less(&cab(&[(Volume, 0.0)]), &cab(&[(Volume, 10.0)]), 70.0, 2.0);
     }

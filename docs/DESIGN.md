@@ -1331,6 +1331,11 @@ were fitted to and are compared with.
   levels hide how loud an amp really is, so **Drive** says it (24 dB from 0 to 10); fewer speakers, or
   of less rated power, give in sooner. Level is matched at the playing level: at 5 the loudness moves by
   under 1 dB, and at 9 the crest of three amps on a DI falls by up to 2 dB.
+- **Wood and floor** (`SimCab::add_body`, off by default): four panel notes of the box ring along (130 to
+  385 Hz in a 4x12, higher in a smaller box, 60 dB down in 70 ms, half as loud with an open back), and the
+  sound comes back once from the floor, dull, later and quieter the higher the speaker and the closer
+  the microphone. At **Floor** 10 it is as loud as a hard floor makes it. All estimates: in an IR they can not be told
+  from the room. Added before `to_unity`, for both microphones at the first one's distance.
 - **Cone and microphone**: the cone is a few hundred small sources, each at its real distance and
   angle from the microphone. Proximity effect, the darker edge, the angle and the comb from the
   box's other speakers come out of that sum.
@@ -1352,15 +1357,16 @@ were fitted to and are compared with.
 | Ripple of the speakers with known microphone places | fitted; on cones kept out of the fit the error from 400 Hz to 5 kHz falls from 2.8 to 2.3 dB in fine detail |
 | Ripple of the Alnico 15 and Neo 50 | estimate: as deep as the measured ones, at made-up notes |
 | Speaker drive | estimates, except the shape over frequency and the rated powers |
+| Wood and floor | estimates, except the floor's delay and level (geometry) |
 | Box volumes, smaller boxes, semi-open back | estimates |
 
 Changes happen off the audio thread (the plugin's background task, the app's window); the
 convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`, `sim_box`,
 `sim_vol`, `sim_back`, `sim_spk`, `sim_mic`, `sim_dist`, `sim_pos`, `sim_ang`, `sim_mic2`, `sim_dist2`, `sim_pos2`,
-`sim_ang2`, `sim_blend`, `sim_drive_on`, `sim_drive` and the filters
+`sim_ang2`, `sim_blend`, `sim_drive_on`, `sim_drive`, `sim_body_on`, `sim_wood`, `sim_floor` and the filters
 `sim_cab_hpf_on`… (`sim2_…` for the second); preset kind `sim_cab`, with menus stored by number.
 
-Not in it: the cabinet's panel vibrations, the pitch-halving of a cone driven hard. Before a release, the menus need reserved places in the host parameters.
+Not in it: the pitch-halving of a cone driven hard. Before a release, the menus need reserved places in the host parameters.
 
 **Validation**: `amp-cli score-cab` measures it against measured IRs (`docs/CALIBRATION.md`, "The
 simulated cabinet"). Peaks against the mean level on a DI come within about 1 dB of the measured IRs'. The tail

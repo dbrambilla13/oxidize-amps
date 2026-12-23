@@ -412,7 +412,7 @@ impl Binding {
                 let (min, max) = c.range();
                 match (c, c.names()) {
                     (_, Some(names)) => Scale::Steps(names),
-                    (SimControl::DriveOn, _) => Scale::Switch,
+                    (SimControl::DriveOn | SimControl::BodyOn, _) => Scale::Switch,
                     (SimControl::Distance | SimControl::Distance2, _) => Scale::Log {
                         min,
                         max,

@@ -626,6 +626,12 @@ struct SimCabParams {
     drive_on: FloatParam,
     #[id = "sim_drive"]
     drive: FloatParam,
+    #[id = "sim_body_on"]
+    body_on: FloatParam,
+    #[id = "sim_wood"]
+    wood: FloatParam,
+    #[id = "sim_floor"]
+    floor: FloatParam,
     #[nested(id_prefix = "sim")]
     filters: CabFilterParams,
 }
@@ -647,7 +653,9 @@ impl SimCabParams {
             };
             let param = FloatParam::new(format!("{name} {label}"), control.default_value(), range)
                 .with_value_to_string(Arc::new(move |v| scale.format(scale.travel(v))));
-            if control.names().is_some() || control == SimControl::DriveOn {
+            if control.names().is_some()
+                || matches!(control, SimControl::DriveOn | SimControl::BodyOn)
+            {
                 param.with_step_size(1.0)
             } else {
                 param
@@ -670,6 +678,9 @@ impl SimCabParams {
             blend: param("microphone blend", SimControl::Blend),
             drive_on: param("speaker drive on", SimControl::DriveOn),
             drive: param("speaker drive", SimControl::Drive),
+            body_on: param("wood and floor on", SimControl::BodyOn),
+            wood: param("wood", SimControl::Wood),
+            floor: param("floor", SimControl::Floor),
             filters: CabFilterParams::new(name),
         }
     }
@@ -691,6 +702,9 @@ impl SimCabParams {
             SimControl::Blend => &self.blend,
             SimControl::DriveOn => &self.drive_on,
             SimControl::Drive => &self.drive,
+            SimControl::BodyOn => &self.body_on,
+            SimControl::Wood => &self.wood,
+            SimControl::Floor => &self.floor,
         }
     }
 
@@ -1891,6 +1905,9 @@ mod tests {
             "sim_blend",
             "sim_drive_on",
             "sim_drive",
+            "sim_body_on",
+            "sim_wood",
+            "sim_floor",
             "sim_cab_hpf_on",
             "sim2_sim_on",
             "sim2_sim_cab_lpf_hz",
