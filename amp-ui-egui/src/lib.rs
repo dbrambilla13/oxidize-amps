@@ -12,6 +12,7 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
+mod cab;
 mod chain;
 mod presets;
 mod tuner;
@@ -196,6 +197,8 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
             ControlKind::Choice => choice(ui, host, d, xf, control, id),
             ControlKind::Menu => menu(ui, host, d, xf, control, id),
             ControlKind::IrSelect => ir_select(ui, host, d, xf, control, id),
+            ControlKind::CabFront => cab::front(ui, host, d, xf, control, id),
+            ControlKind::CabSide => cab::side(ui, host, d, xf, control, id),
             ControlKind::OpenFolder => {
                 if text_button(ui, d, xf, control, id) {
                     host.open_ir_folder();

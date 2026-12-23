@@ -14,9 +14,9 @@ pub const INPUT_DB_RANGE: (f32, f32) = (-12.0, 30.0);
 /// Below this peak (about −60 dBFS) the calibration heard nothing.
 const SILENT_PEAK: f32 = 1e-3;
 
-/// Loudness every archetype comes out at with its knobs at noon, and the one the Output
-/// calibration aims for, in LUFS (through a cabinet IR of unit energy). Low enough that a hard
-/// strum on the clean archetype peaks below full scale.
+/// Loudness the Output calibration aims for, in LUFS. Low enough that a hard strum on the clean
+/// archetype peaks below full scale. With the knobs at noon and Output at 0 dB an archetype comes
+/// out about 9 dB below it, with or without a cabinet.
 pub const OUTPUT_TARGET_LUFS: f64 = -18.0;
 /// Range of the Output gain, in dB (the plugin's parameter range).
 pub const OUTPUT_DB_RANGE: (f32, f32) = (-24.0, 12.0);

@@ -21,7 +21,7 @@ use crate::{
     AmpParams, BrightSwitch, DelayType, InputChannel, ModType, PedalType, ReverbType, Style,
 };
 use amp_core::{Archetype, Calibration};
-use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
+use amp_ir::{self as cab, CAB_STAGES, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
 use amp_ui_egui::{Dialog, PresetBar, TunerWindow};
@@ -54,6 +54,7 @@ struct Selected {
     pedal: usize,
     amp: usize,
     cab: usize,
+    sim_cab: usize,
     delay: usize,
     reverb: usize,
     modulation: usize,
@@ -106,7 +107,7 @@ fn style_of(archetype: Archetype) -> Style {
 struct PluginHost<'a> {
     params: &'a AmpParams,
     setter: &'a ParamSetter<'a>,
-    shared: &'a [Arc<CabShared>; CABS],
+    shared: &'a [Arc<CabShared>; CAB_STAGES],
     gui: &'a mut Gui,
 }
 
@@ -151,6 +152,7 @@ impl PluginHost<'_> {
         let modulation = p.modulation(sel.modulation);
         let eq = p.eq_params(sel.eq);
         let tone = p.tone_params(sel.tone);
+        let sim = p.sim_cab(sel.sim_cab);
         match binding {
             Binding::Amp(control) => Target::Float(match control {
                 AmpControl::Gain => &k.gain,
@@ -177,6 +179,12 @@ impl PluginHost<'_> {
             Binding::CabHighPassHz => Target::Float(&p.cab_filters(sel.cab).high_pass_hz),
             Binding::CabLowPassOn => Target::Switch(&p.cab_filters(sel.cab).low_pass_on),
             Binding::CabLowPassHz => Target::Float(&p.cab_filters(sel.cab).low_pass_hz),
+            Binding::SimCabOn => Target::Switch(&sim.on),
+            Binding::SimCab(c) => Target::Float(sim.param(c)),
+            Binding::SimCabHighPassOn => Target::Switch(&sim.filters.high_pass_on),
+            Binding::SimCabHighPassHz => Target::Float(&sim.filters.high_pass_hz),
+            Binding::SimCabLowPassOn => Target::Switch(&sim.filters.low_pass_on),
+            Binding::SimCabLowPassHz => Target::Float(&sim.filters.low_pass_hz),
             Binding::OutEqOn => Target::Switch(&p.out_eq.on),
             Binding::OutEqBand(i) => Target::Float(p.out_eq.band(i)),
             Binding::OutEqLevel => Target::Float(&p.out_eq.level),
@@ -331,6 +339,7 @@ impl Host for PluginHost<'_> {
             BlockKind::Overdrive => sel.pedal = copy,
             BlockKind::Amp => sel.amp = copy,
             BlockKind::Cab => sel.cab = copy,
+            BlockKind::SimCab => sel.sim_cab = copy,
             BlockKind::Delay => sel.delay = copy,
             BlockKind::Reverb => sel.reverb = copy,
             BlockKind::Modulation => sel.modulation = copy,
@@ -376,7 +385,7 @@ impl Host for PluginHost<'_> {
     fn rescan_irs(&mut self) {
         self.gui.rescan();
         // A file that was missing may be there now.
-        for (copy, cab) in self.shared.iter().enumerate() {
+        for (copy, cab) in self.shared.iter().take(CABS).enumerate() {
             cab.select(&self.gui.dir, &self.params.cab_ir(copy));
         }
     }
@@ -417,7 +426,7 @@ fn choices<T: Enum + PartialEq + Copy + Send + Sync + 'static>(
 
 pub fn create(
     params: Arc<AmpParams>,
-    shared: [Arc<CabShared>; CABS],
+    shared: [Arc<CabShared>; CAB_STAGES],
     levels: Arc<LevelShared>,
 ) -> Option<Editor> {
     let repaint = RepaintNotifier::new();
@@ -449,7 +458,7 @@ pub fn create(
 /// The window: what it draws from, and the host's context once it is open.
 pub struct App {
     params: Arc<AmpParams>,
-    shared: [Arc<CabShared>; CABS],
+    shared: [Arc<CabShared>; CAB_STAGES],
     levels: Arc<LevelShared>,
     context: Option<GuiContext>,
     repaint: RepaintNotifier,

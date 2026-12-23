@@ -40,8 +40,8 @@ pub struct Chain {
     /// Gain between the Master pot and the power amp, in dB: sets how hard the power amp is
     /// driven with everything at noon. Calibrated by ear and measurement, not copied.
     pub drive_db: f64,
-    /// Output level, in dB: brings every archetype to [`crate::OUTPUT_TARGET_LUFS`] at noon
-    /// (a guitar peaking at 1 V, through a cabinet IR of unit energy).
+    /// Output level, in dB: brings every archetype to the same loudness at noon, about 9 dB
+    /// below [`crate::OUTPUT_TARGET_LUFS`] (a guitar peaking at 1 V).
     pub level_db: f64,
 }
 

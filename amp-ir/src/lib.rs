@@ -12,13 +12,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
-use amp_core::{Cabinet, FilterControls, MAX_IR_SECONDS, OutFilters, Smoothed, prepare_ir};
+use amp_core::{Cabinet, FilterControls, MAX_IR_SECONDS, OutFilters, SimCab, Smoothed, prepare_ir};
 
 pub mod levels;
 pub use levels::{CalibrationState, LevelShared, LevelStage};
 pub mod rig;
 pub use rig::{
-    AMPS, CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RIG_BLOCK, Rig, RigControls, TONES,
+    AMPS, CAB_STAGES, CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RIG_BLOCK, Rig, RigControls,
+    SIM_CABS, TONES,
 };
 
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where `HOME` is usually unset.
@@ -196,6 +197,18 @@ impl CabShared {
                 }
             }
         };
+        self.offer(cab);
+    }
+
+    /// Compute a simulated cabinet and offer it to the audio thread. Takes milliseconds: not
+    /// for the audio thread.
+    pub fn select_sim(&self, sim: &SimCab) {
+        let rate = self.sample_rate.load(Ordering::Relaxed);
+        self.set_status(String::new());
+        self.offer((rate != 0).then(|| Box::new(sim.cabinet(rate))));
+    }
+
+    fn offer(&self, cab: Option<Box<Cabinet>>) {
         let old = {
             let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
             slot.fresh = true;
@@ -227,16 +240,24 @@ impl CabShared {
 
 /// Crossfade time when the cabinet is switched in or out.
 const FADE_MS: f32 = 10.0;
+/// Crossfade time from one cabinet to the next: long enough for the new one's lows to build up.
+const SWAP_MS: f32 = 30.0;
 
 /// The cabinet as the audio thread runs it: the current [`Cabinet`] (if any), a crossfade to
 /// bypass, and the hand-over from [`CabShared`]. Real-time safe once built.
 pub struct CabStage {
     cab: Option<Box<Cabinet>>,
+    /// The cabinet before this one: heard until `swap` ends, then left in the slot.
+    old: Option<Box<Cabinet>>,
+    /// The new cabinet's share, 0 to 1, and how much it grows per sample.
+    swap: f32,
+    swap_step: f32,
     /// 1 with the cabinet in, 0 bypassed, so the switch does not click.
     mix: Smoothed,
     /// The cabinet was skipped while bypassed: clear its history before it plays again.
     stale: bool,
     dry: Vec<f32>,
+    fading: Vec<f32>,
     /// The cabinet's own high-pass and low-pass, after the convolution.
     filters: OutFilters,
 }
@@ -246,9 +267,13 @@ impl CabStage {
     pub fn new(sample_rate: f32, max_block: usize) -> Self {
         Self {
             cab: None,
+            old: None,
+            swap: 1.0,
+            swap_step: 1000.0 / (SWAP_MS * sample_rate),
             mix: Smoothed::new(1.0, FADE_MS, sample_rate),
             stale: false,
             dry: vec![0.0; max_block],
+            fading: vec![0.0; max_block],
             filters: OutFilters::new(sample_rate),
         }
     }
@@ -260,6 +285,7 @@ impl CabStage {
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.mix.set_time(FADE_MS, sample_rate);
+        self.swap_step = 1000.0 / (SWAP_MS * sample_rate);
         self.filters.set_sample_rate(sample_rate);
     }
 
@@ -272,18 +298,27 @@ impl CabStage {
         if let Some(cab) = &mut self.cab {
             cab.reset();
         }
+        self.swap = 1.0;
         self.filters.reset();
     }
 
-    /// Swap in a cabinet the GUI loaded, leaving the old one in the slot for the GUI to free.
-    /// Never blocks: if the GUI holds the lock, try again next block.
+    /// Fade to a cabinet the GUI loaded, leaving the old one in the slot for the GUI to free.
+    /// Never blocks: if the GUI holds the lock, or the last fade is still going, try again next
+    /// block.
     pub fn take_new(&mut self, shared: &CabShared) {
-        if let Ok(mut slot) = shared.slot.try_lock()
-            && slot.fresh
-        {
+        if self.swap < 1.0 {
+            return;
+        }
+        let Ok(mut slot) = shared.slot.try_lock() else {
+            return;
+        };
+        if slot.fresh {
             slot.fresh = false;
-            std::mem::swap(&mut self.cab, &mut slot.cab);
-            self.reset();
+            let new = std::mem::replace(&mut slot.cab, self.old.take());
+            self.old = std::mem::replace(&mut self.cab, new);
+            self.swap = 0.0;
+        } else if slot.cab.is_none() {
+            slot.cab = self.old.take();
         }
     }
 
@@ -295,22 +330,39 @@ impl CabStage {
     }
 
     fn convolve(&mut self, block: &mut [f32], on: bool) {
-        let Some(cab) = &mut self.cab else {
+        if self.cab.is_none() && self.swap >= 1.0 {
             return;
-        };
+        }
         self.mix.set_target(if on { 1.0 } else { 0.0 });
         if !on && self.mix.next_value() < 1e-4 {
             self.mix.snap();
             self.stale = true;
+            self.swap = 1.0;
             return;
         }
         if self.stale {
-            cab.reset();
+            if let Some(cab) = &mut self.cab {
+                cab.reset();
+            }
             self.stale = false;
         }
         let dry = &mut self.dry[..block.len()];
         dry.copy_from_slice(block);
-        cab.process(block);
+        if let Some(cab) = &mut self.cab {
+            cab.process(block);
+        }
+        if self.swap < 1.0 {
+            // No cabinet, before or after, is the dry signal.
+            let fading = &mut self.fading[..block.len()];
+            fading.copy_from_slice(dry);
+            if let Some(old) = &mut self.old {
+                old.process(fading);
+            }
+            for (new, &old) in block.iter_mut().zip(fading.iter()) {
+                *new = old + self.swap * (*new - old);
+                self.swap = (self.swap + self.swap_step).min(1.0);
+            }
+        }
         for (out, &d) in block.iter_mut().zip(dry.iter()) {
             let mix = self.mix.next_value();
             *out = d + mix * (*out - d);
@@ -360,6 +412,39 @@ mod tests {
         let expect = b.clone();
         stage.process(&mut b, false);
         assert_eq!(b, expect);
+    }
+
+    #[test]
+    fn a_new_cabinet_fades_in_and_the_old_one_comes_back() {
+        let shared = CabShared::default();
+        let mut stage = CabStage::new(48_000.0, 64);
+        stage.set(Some(Box::new(Cabinet::new(&[1.0]))));
+        shared.offer(Some(Box::new(Cabinet::new(&[-1.0]))));
+        let mut last = 1.0;
+        for _ in 0..40 {
+            stage.take_new(&shared);
+            let mut block = [1.0; 64];
+            stage.process(&mut block, true);
+            for x in block {
+                assert!((x - last).abs() < 0.01, "{last} to {x}");
+                last = x;
+            }
+        }
+        assert_eq!(last, -1.0);
+        // The old one waits in the slot for the window to free it.
+        assert!(stage.old.is_none());
+        assert!(shared.slot.lock().unwrap().cab.is_some());
+        shared.collect();
+        assert!(shared.slot.lock().unwrap().cab.is_none());
+        // And out again, to no cabinet at all.
+        shared.offer(None);
+        for _ in 0..40 {
+            stage.take_new(&shared);
+            let mut block = [1.0; 64];
+            stage.process(&mut block, true);
+            last = block[63];
+        }
+        assert_eq!(last, 1.0);
     }
 
     fn write_wav(path: &Path, samples: &[f32], rate: u32) {

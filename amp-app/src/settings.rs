@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use amp_core::{
     Archetype, Bright, Controls, DelayControls, DelayKind, EqControls, FilterControls,
     GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
-    PathControls, ReverbControls, ReverbKind, ToneEqControls,
+    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
 };
-use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, TONES};
+use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES};
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
@@ -275,8 +275,10 @@ pub struct Amp {
     pub tones: [ToneSettings; TONES],
     /// The Out block's filters.
     pub filters: Filters,
-    /// Each cabinet's own filters.
+    /// Each IR block's own filters.
     pub cab_filters: [Filters; CABS],
+    /// Each simulated cabinet.
+    pub sim_cabs: [SimCabSettings; SIM_CABS],
     /// Each row's level and pan where it merges: the main row first, then the branches.
     pub paths: [PathMix; MAX_ROWS],
 }
@@ -593,6 +595,48 @@ pub struct Filters {
     pub low_pass_hz: f32,
 }
 
+/// A simulated cabinet: its controls in `SimControl::ALL`'s order (saved by name), and its own
+/// filters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SimCabSettings {
+    pub on: bool,
+    #[serde(serialize_with = "save_sim", deserialize_with = "load_sim")]
+    pub values: [f32; SimControl::ALL.len()],
+    pub filters: Filters,
+}
+
+fn save_sim<S: serde::Serializer>(
+    values: &[f32; SimControl::ALL.len()],
+    to: S,
+) -> Result<S::Ok, S::Error> {
+    to.collect_map(SimControl::ALL.map(|c| (format!("{c:?}"), values[c as usize])))
+}
+
+/// A control the file does not name stays at its default.
+fn load_sim<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> Result<[f32; SimControl::ALL.len()], D::Error> {
+    let saved = serde_json::Value::deserialize(from)?;
+    let mut values = SimCab::default().values;
+    for c in SimControl::ALL {
+        if let Some(v) = saved.get(format!("{c:?}")).and_then(|v| v.as_f64()) {
+            values[c as usize] = v as f32;
+        }
+    }
+    Ok(values)
+}
+
+impl Default for SimCabSettings {
+    fn default() -> Self {
+        Self {
+            on: true,
+            values: SimCab::default().values,
+            filters: Filters::default(),
+        }
+    }
+}
+
 /// A three-band tone EQ pedal's knobs, 0 to 10, 5 flat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -686,6 +730,7 @@ impl Default for Amp {
             tones: Default::default(),
             filters: Filters::default(),
             cab_filters: Default::default(),
+            sim_cabs: Default::default(),
             paths: [PathMix::default(); MAX_ROWS],
         }
     }
@@ -855,7 +900,10 @@ impl Amp {
                 }
             }),
             amps: std::array::from_fn(|i| self.controls(i)),
-            cabs_on: std::array::from_fn(|i| self.cab(i).0 && has(BlockKind::Cab, i)),
+            cabs_on: std::array::from_fn(|i| match i.checked_sub(CABS) {
+                None => self.cab(i).0 && has(BlockKind::Cab, i),
+                Some(i) => self.sim_cabs[i].on && has(BlockKind::SimCab, i),
+            }),
             delays: std::array::from_fn(|i| {
                 let d = self.delay(i);
                 DelayControls {
@@ -887,7 +935,12 @@ impl Amp {
                     ..r.controls()
                 }
             }),
-            cab_filters: std::array::from_fn(|i| FilterControls::from(&self.cab_filters[i])),
+            cab_filters: std::array::from_fn(|i| {
+                FilterControls::from(match i.checked_sub(CABS) {
+                    None => &self.cab_filters[i],
+                    Some(i) => &self.sim_cabs[i].filters,
+                })
+            }),
             tones: std::array::from_fn(|i| {
                 let t = &self.tones[i];
                 let db = |knob: f32| (knob - 5.0) * 3.0;
@@ -1003,6 +1056,25 @@ mod tests {
         assert_eq!(partial.amp.grid(), Grid::default());
         assert_eq!(partial.audio.buffer, DEFAULT_BUFFER);
         assert_eq!(partial.amp.input_db, DEFAULT_INPUT_DB);
+    }
+
+    #[test]
+    fn a_cab_is_saved_by_name_and_keeps_defaults_for_what_is_missing() {
+        let mut cab = SimCabSettings::default();
+        cab.values[SimControl::Speaker as usize] = 4.0;
+        cab.values[SimControl::Distance2 as usize] = 12.5;
+        let json = serde_json::to_string(&cab).unwrap();
+        assert!(json.contains(r#""Speaker":4.0"#), "{json}");
+        assert_eq!(serde_json::from_str::<SimCabSettings>(&json).unwrap(), cab);
+
+        let part: SimCabSettings =
+            serde_json::from_str(r#"{"values":{"Mic":2.0,"New":1}}"#).unwrap();
+        let mut want = SimCab::default().values;
+        want[SimControl::Mic as usize] = 2.0;
+        assert_eq!(part.values, want);
+        // The list of the first test builds must not throw the whole settings file away.
+        let list: SimCabSettings = serde_json::from_str(r#"{"values":[4.0,5.0]}"#).unwrap();
+        assert_eq!(list.values, SimCab::default().values);
     }
 
     /// Settings saved before there were copies: the first amp's keys at the top level.
