@@ -595,23 +595,34 @@ pub struct Filters {
     pub low_pass_hz: f32,
 }
 
-/// A simulated cabinet: its controls in `SimControl::ALL`'s order, and its own filters.
+/// A simulated cabinet: its controls in `SimControl::ALL`'s order (saved by name), and its own
+/// filters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SimCabSettings {
     pub on: bool,
-    #[serde(deserialize_with = "sim_values")]
+    #[serde(serialize_with = "save_sim", deserialize_with = "load_sim")]
     pub values: [f32; SimControl::ALL.len()],
     pub filters: Filters,
 }
 
-/// A list saved before the newest controls leaves those at their defaults.
-fn sim_values<'de, D: serde::Deserializer<'de>>(
+fn save_sim<S: serde::Serializer>(
+    values: &[f32; SimControl::ALL.len()],
+    to: S,
+) -> Result<S::Ok, S::Error> {
+    to.collect_map(SimControl::ALL.map(|c| (format!("{c:?}"), values[c as usize])))
+}
+
+/// A control the file does not name stays at its default.
+fn load_sim<'de, D: serde::Deserializer<'de>>(
     from: D,
 ) -> Result<[f32; SimControl::ALL.len()], D::Error> {
+    let saved = serde_json::Value::deserialize(from)?;
     let mut values = SimCab::default().values;
-    for (value, saved) in values.iter_mut().zip(Vec::<f32>::deserialize(from)?) {
-        *value = saved;
+    for c in SimControl::ALL {
+        if let Some(v) = saved.get(format!("{c:?}")).and_then(|v| v.as_f64()) {
+            values[c as usize] = v as f32;
+        }
     }
     Ok(values)
 }
@@ -1047,17 +1058,26 @@ mod tests {
         assert_eq!(partial.amp.input_db, DEFAULT_INPUT_DB);
     }
 
-    /// Settings saved before there were copies: the first amp's keys at the top level.
     #[test]
-    fn a_cab_saved_with_one_microphone_opens_with_the_second_off() {
-        let s: SimCabSettings =
-            serde_json::from_str(r#"{"values":[4.0,5.0,2.0,3.0,1.0,9.0,70.0,15.0]}"#).unwrap();
+    fn a_cab_is_saved_by_name_and_keeps_defaults_for_what_is_missing() {
+        let mut cab = SimCabSettings::default();
+        cab.values[SimControl::Speaker as usize] = 4.0;
+        cab.values[SimControl::Distance2 as usize] = 12.5;
+        let json = serde_json::to_string(&cab).unwrap();
+        assert!(json.contains(r#""Speaker":4.0"#), "{json}");
+        assert_eq!(serde_json::from_str::<SimCabSettings>(&json).unwrap(), cab);
+
+        let part: SimCabSettings =
+            serde_json::from_str(r#"{"values":{"Mic":2.0,"New":1}}"#).unwrap();
         let mut want = SimCab::default().values;
-        want[..8].copy_from_slice(&[4.0, 5.0, 2.0, 3.0, 1.0, 9.0, 70.0, 15.0]);
-        assert_eq!(s.values, want);
-        assert_eq!(s.values[SimControl::Mic2 as usize], 0.0);
+        want[SimControl::Mic as usize] = 2.0;
+        assert_eq!(part.values, want);
+        // The list of the first test builds must not throw the whole settings file away.
+        let list: SimCabSettings = serde_json::from_str(r#"{"values":[4.0,5.0]}"#).unwrap();
+        assert_eq!(list.values, SimCab::default().values);
     }
 
+    /// Settings saved before there were copies: the first amp's keys at the top level.
     #[test]
     fn old_settings_open_as_the_first_copy() {
         let old = r#"{"amp":{"style":"Crunch","amp_on":false,"jumped":true,"cab":false}}"#;

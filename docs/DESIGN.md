@@ -1305,9 +1305,9 @@ used before, came out 5 to 13 dB louder than no cabinet, so a project saved with
 
 ## Simulated cabinet
 
-A prototype, on a branch. The **Cab** block (`BlockKind::SimCab`, grid code `s`, width 1, up to 2
+The **Cab** block (`BlockKind::SimCab`, grid code `s`, width 1, up to 2
 copies) computes a cabinet instead of loading one; the **IR** block (`BlockKind::Cab`, code `c`)
-is the cabinet of the section above, with its ids and its sound unchanged. The code and the
+is the cabinet of the section above, with its ids unchanged. The code and the
 ids of the IR block keep the name "cab", because saved projects and presets hold them.
 
 `amp_core::simcab` turns its controls into an impulse response, and the same zero-latency
@@ -1370,7 +1370,10 @@ convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`,
 `sim_ang2`, `sim_blend`, `sim_drive_on`, `sim_drive`, `sim_body_on`, `sim_wood`, `sim_floor` and the filters
 `sim_cab_hpf_on`… (`sim2_…` for the second); preset kind `sim_cab`, with menus stored by number.
 
-Not in it: the pitch-halving of a cone driven hard. Before a release, the menus need reserved places in the host parameters.
+The five menus have 16 fixed places in the host parameters (`SIM_MENU_SLOTS`), taken or not, so a new
+speaker does not move saved automation; it goes at the end of its list. The app saves the controls by name.
+
+Not in it: the pitch-halving of a cone driven hard.
 
 **Validation**: `amp-cli score-cab` measures it against measured IRs (`docs/CALIBRATION.md`, "The
 simulated cabinet"). Peaks against the mean level on a DI come within about 1 dB of the measured IRs'. The tail

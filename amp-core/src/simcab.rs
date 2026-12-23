@@ -31,7 +31,8 @@ const PER_OCTAVE: f64 = 48.0;
 const GRID_LOW_HZ: f64 = 20.0;
 const GRID_POINTS: usize = 491;
 
-/// One knob or menu of the simulated cabinet.
+/// One knob or menu of the simulated cabinet. The app saves each by its name here, and presets and
+/// hosts a menu's choice by its number: never rename one, and add choices at the end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SimControl {
     /// Number and diameter of the speakers.
@@ -67,7 +68,7 @@ pub enum SimControl {
 }
 
 impl SimControl {
-    /// In the order the app saves them: new ones go at the end.
+    /// In the order they are declared: the values are indexed by it.
     pub const ALL: [Self; 18] = [
         Self::Box,
         Self::Volume,
@@ -112,8 +113,8 @@ impl SimControl {
         }
     }
 
-    /// A closed 4x12 with a dynamic microphone near the dust cap's edge, the speaker a little pushed; the second
-    /// microphone is off.
+    /// A closed 4x12 with a dynamic microphone near the dust cap's edge, the speaker a little
+    /// pushed; the second microphone is off.
     pub fn default_value(self) -> f32 {
         match self {
             Self::Box => 6.0,

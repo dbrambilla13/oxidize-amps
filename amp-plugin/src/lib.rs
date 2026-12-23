@@ -588,9 +588,11 @@ impl CabFilterParams {
     }
 }
 
+/// Places in each of the simulated cabinet's menus as the host sees them, taken or not. Hosts store
+/// automation as position / (count - 1), so this must never change once released.
+const SIM_MENU_SLOTS: usize = 16;
+
 /// A simulated cabinet (the Cab block) and its own filters.
-// shortcut: menus are stepped floats, so a longer list would move saved automation; make them
-// enums with reserved places (as `PedalType`) before a release.
 #[derive(Params)]
 struct SimCabParams {
     #[id = "sim_on"]
@@ -641,7 +643,10 @@ impl SimCabParams {
     fn new(name: &str) -> Self {
         let param = |label: &str, control: SimControl| {
             let scale = Binding::SimCab(control).scale();
-            let (min, max) = control.range();
+            let (min, max) = match control.names() {
+                Some(_) => (0.0, (SIM_MENU_SLOTS - 1) as f32),
+                None => control.range(),
+            };
             let range = if matches!(control, SimControl::Distance | SimControl::Distance2) {
                 FloatRange::Skewed {
                     min,
@@ -652,7 +657,13 @@ impl SimCabParams {
                 FloatRange::Linear { min, max }
             };
             let param = FloatParam::new(format!("{name} {label}"), control.default_value(), range)
-                .with_value_to_string(Arc::new(move |v| scale.format(scale.travel(v))));
+                .with_value_to_string(Arc::new(move |v| match control.names() {
+                    // A place kept for later plays as the last choice there is.
+                    Some(names) if v as usize >= names.len() => {
+                        format!("Reserved {}", v as usize + 1)
+                    }
+                    _ => scale.format(scale.travel(v)),
+                }));
             if control.names().is_some()
                 || matches!(control, SimControl::DriveOn | SimControl::BodyOn)
             {
@@ -1807,6 +1818,29 @@ mod tests {
         assert_eq!(OverdriveKind::from(reserved), OverdriveKind::default());
         for (i, kind) in OverdriveKind::ALL.into_iter().enumerate() {
             assert_eq!(OverdriveKind::from(PedalType::from_index(i)), kind);
+        }
+    }
+
+    #[test]
+    fn the_cab_menus_have_their_final_length_and_reserved_places_play_safely() {
+        let params = AmpParams::default();
+        for control in SimControl::ALL {
+            let Some(names) = control.names() else {
+                continue;
+            };
+            assert!(names.len() <= SIM_MENU_SLOTS);
+            let param = params.sim_cab(0).param(control);
+            for (i, name) in names.iter().enumerate() {
+                assert_eq!(param.preview_plain(i as f32 / 15.0), i as f32);
+                assert_eq!(
+                    param.normalized_value_to_string(i as f32 / 15.0, false),
+                    *name
+                );
+            }
+            assert_eq!(param.normalized_value_to_string(1.0, false), "Reserved 16");
+            let mut cab = SimCab::default();
+            cab.set(control, param.preview_plain(1.0));
+            assert_eq!(cab.get(control), (names.len() - 1) as f32);
         }
     }
 

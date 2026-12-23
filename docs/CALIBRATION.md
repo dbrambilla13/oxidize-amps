@@ -248,8 +248,9 @@ cabinets of `first` 3.7 to 5.5 dB from each other. In the check only the Vintage
 
 Giving each speaker the ripple its measured cones share then took `mesa` to 1.2, `tv` to 1.6 and `sunn`
 to 2.0, with `first` unchanged. Above 5 kHz, in 1/36-octave detail, the model is 4.5 to 6.1 dB from an
-IR, and one cone 4.4 to 5.7 dB from another in the same box: little is left to gain there. Corrections by
-place on the cone fitted the packs but not the ones kept out, so there are none.
+IR, and one cone 4.4 to 5.7 dB from another in the same box: little is left to gain there. One
+correction by place for every speaker fitted the packs but not the ones kept out (each model has its own: see
+**Dips**).
 
 Two more packs followed: 6046 (`twin`, an open 2x12 with places) and 79881 (`blue`, an Alnico 15 with
 neither box nor places written down).
