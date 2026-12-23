@@ -125,7 +125,7 @@ struct Speaker {
     voice: &'static [Bell],
     /// Where the highs end, and how steeply (times 6 dB per octave).
     top_hz: f64,
-    slope: i32,
+    slope: f64,
     /// Scales the frequencies of [`BREAKUP`], so that no two speakers ring at the same notes.
     breakup: f64,
 }
@@ -154,7 +154,7 @@ const SPEAKERS: [Speaker; 6] = [
             (4200.0, 3.0, 0.3),
         ],
         top_hz: 5000.0,
-        slope: 5,
+        slope: 3.0,
         breakup: 1.0,
     },
     Speaker {
@@ -163,7 +163,7 @@ const SPEAKERS: [Speaker; 6] = [
         vas: 70.0,
         voice: &[(600.0, -1.0, 0.6), (2400.0, 7.5, 0.5), (4300.0, 5.0, 0.3)],
         top_hz: 5000.0,
-        slope: 5,
+        slope: 3.0,
         breakup: 1.06,
     },
     Speaker {
@@ -172,7 +172,7 @@ const SPEAKERS: [Speaker; 6] = [
         vas: 60.0,
         voice: &[(700.0, -2.5, 0.7), (3300.0, 4.5, 0.6), (4600.0, 3.0, 0.25)],
         top_hz: 5000.0,
-        slope: 5,
+        slope: 3.0,
         breakup: 0.95,
     },
     Speaker {
@@ -181,7 +181,7 @@ const SPEAKERS: [Speaker; 6] = [
         vas: 80.0,
         voice: &[(1000.0, -1.0, 0.5), (2600.0, 6.0, 0.6), (4600.0, 5.0, 0.35)],
         top_hz: 5800.0,
-        slope: 4,
+        slope: 2.4,
         breakup: 1.11,
     },
     Speaker {
@@ -190,7 +190,7 @@ const SPEAKERS: [Speaker; 6] = [
         vas: 60.0,
         voice: &[(500.0, -2.0, 0.8), (3000.0, 5.0, 0.7), (5000.0, 3.0, 0.4)],
         top_hz: 6300.0,
-        slope: 4,
+        slope: 2.4,
         breakup: 1.17,
     },
     Speaker {
@@ -199,19 +199,19 @@ const SPEAKERS: [Speaker; 6] = [
         vas: 65.0,
         voice: &[(2500.0, 4.0, 0.8)],
         top_hz: 5500.0,
-        slope: 4,
+        slope: 2.4,
         breakup: 0.9,
     },
 ];
 
 /// The raggedness of a paper cone in breakup (estimate).
 const BREAKUP: [Bell; 6] = [
-    (1700.0, -2.5, 0.08),
-    (2150.0, 1.5, 0.07),
-    (3100.0, 2.0, 0.07),
-    (3650.0, -4.0, 0.07),
-    (5400.0, -5.0, 0.06),
-    (6600.0, 3.0, 0.06),
+    (1700.0, -1.25, 0.08),
+    (2150.0, 0.75, 0.07),
+    (3100.0, 1.0, 0.07),
+    (3650.0, -2.0, 0.07),
+    (5400.0, -2.5, 0.06),
+    (6600.0, 1.5, 0.06),
 ];
 
 struct Mic {
@@ -221,7 +221,7 @@ struct Mic {
     low_hz: f64,
     voice: &'static [Bell],
     top_hz: f64,
-    slope: i32,
+    slope: f64,
     /// What 45 degrees cost at 10 kHz, dB, beyond the pattern.
     off_axis_db: f64,
 }
@@ -242,7 +242,7 @@ const MICS: [Mic; 5] = [
         low_hz: 140.0,
         voice: &[(5800.0, 5.5, 0.45)],
         top_hz: 13_000.0,
-        slope: 2,
+        slope: 2.0,
         off_axis_db: 5.0,
     },
     Mic {
@@ -250,7 +250,7 @@ const MICS: [Mic; 5] = [
         low_hz: 60.0,
         voice: &[(4500.0, 4.0, 0.9)],
         top_hz: 15_000.0,
-        slope: 2,
+        slope: 2.0,
         off_axis_db: 4.0,
     },
     Mic {
@@ -258,7 +258,7 @@ const MICS: [Mic; 5] = [
         low_hz: 30.0,
         voice: &[(3500.0, -1.0, 0.8)],
         top_hz: 8000.0,
-        slope: 1,
+        slope: 1.0,
         off_axis_db: 1.0,
     },
     Mic {
@@ -266,7 +266,7 @@ const MICS: [Mic; 5] = [
         low_hz: 20.0,
         voice: &[(10_000.0, 3.0, 0.6)],
         top_hz: 19_000.0,
-        slope: 2,
+        slope: 2.0,
         off_axis_db: 3.0,
     },
     Mic {
@@ -274,7 +274,7 @@ const MICS: [Mic; 5] = [
         low_hz: 5.0,
         voice: &[],
         top_hz: 40_000.0,
-        slope: 1,
+        slope: 1.0,
         off_axis_db: 0.0,
     },
 ];
@@ -437,7 +437,7 @@ impl SimCab {
                 db += spring * bells(&[(mode, -2.0, 0.12), (2.0 * mode, 1.5, 0.1)], f);
 
                 db += bells(mic.voice, f) + roll_off(f, mic.top_hz, mic.slope);
-                db += roll_off(mic.low_hz, f, 1);
+                db += roll_off(mic.low_hz, f, 1.0);
                 let off = (tilt / (PI / 4.0)).powi(2) * mic.off_axis_db;
                 db - off * (f / 10_000.0).min(2.0)
             })
@@ -531,8 +531,8 @@ fn bells(bells: &[Bell], f: f64) -> f64 {
 }
 
 /// A Butterworth low-pass's gain at `f`, in dB.
-fn roll_off(f: f64, corner: f64, order: i32) -> f64 {
-    -10.0 * (1.0 + (f / corner).powi(2 * order)).log10()
+fn roll_off(f: f64, corner: f64, order: f64) -> f64 {
+    -10.0 * (1.0 + (f / corner).powf(2.0 * order)).log10()
 }
 
 #[cfg(test)]

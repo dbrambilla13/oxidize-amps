@@ -1308,7 +1308,7 @@ is the cabinet of the section above, with its ids and its sound unchanged. The c
 ids of the IR block keep the name "cab", because saved projects and presets hold them.
 
 `amp_core::simcab` turns eight controls into an impulse response, and the same zero-latency
-`Cabinet` plays it. No measured IR is in it: IRs are only a yardstick to compare with.
+`Cabinet` plays it. No measured IR is in it: IRs are what it is compared with.
 
 - **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (six),
   microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
@@ -1337,6 +1337,10 @@ convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`,
 
 Not in it: the speaker's own distortion and compression, the cabinet's panel vibrations, a second
 microphone. Before a release, the menus need reserved places in the host parameters.
+
+**Validation**: `amp-cli score-cab` measures it against measured IRs (`docs/CALIBRATION.md`, "The
+simulated cabinet"). The slopes above the speakers' range and the depth of the breakup bells were
+set by that score on four IRs; no speaker or microphone was fitted to one IR.
 
 **Listening**: `amp-cli sim-ir cab.wav box=6 back=2 speaker=0 mic=2` writes the impulse response,
 `amp-cli render in.wav out.wav --ir cab.wav` plays it.

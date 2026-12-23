@@ -51,6 +51,7 @@ Tools (run with `cargo run --release -p amp-cli --`; all need a DI wav, see `di/
 - `level <di>`: the loudness rule (every amp equal at knobs 5). Fails above 0.5 dB off.
 - `score <manifests>`: validation loop against NAM captures, no fitting (`docs/CALIBRATION.md`).
   Compare with a saved baseline (`--save`, `--baseline`); a change that helps every amp counts most.
+- `score-cab <manifests>`: the same for the simulated cabinet against measured IRs.
 - `bench <di>`: worst-block CPU time against the buffer budget (`docs/DESIGN.md`, "Real time").
 - Plugin bundle: `cargo xtask bundle amp-plugin --release --features vst3`.
 

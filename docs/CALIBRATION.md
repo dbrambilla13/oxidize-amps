@@ -207,3 +207,30 @@ The datasets, sources and licences are in REFERENCES.md. The files stay in the p
    then fit the knobs and the power amp's push (`drive_db`) with `fit`. Keep a margin:
    Master at 10 must push harder than the reference.
 4. Listen: the numbers pick the direction, the ear decides.
+
+## The simulated cabinet
+
+The same loop as section 5, for the Cab block against measured IRs:
+
+```sh
+amp-cli score-cab first.set --fit                      # once per IR: where was the microphone?
+amp-cli score-cab sets/*.set --save base.tsv           # before the change
+amp-cli score-cab sets/*.set --baseline base.tsv       # after
+amp-cli score-cab first.set --bands                    # where it is wrong, per third octave
+```
+
+```text
+capture v30-57 lead.wav box=6 back=0 speaker=1 mic=0 free=distance,position,angle
+```
+
+A manifest is one cabinet, a line per IR: what its maker wrote down as the block's controls (a
+menu's choices count from 0), and in `free=` what is not known. `--fit` looks for those once and
+prints the lines to keep; later runs do not refit, which would hide regressions. The distance is
+the RMS difference in dB over 23 third-octave bands from 63 Hz to 10 kHz, level taken out. Phase
+and the room are not in it.
+
+For scale: the four IRs of `irs/fetch.sh`, four different cabinets, are 3.7 to 5.5 dB from each
+other, and 2.3 to 3.2 dB from their own average. The first model was at 3.2 to 4.1 dB (mean 3.4);
+gentler slopes above the speaker's range and half the breakup brought every one down, to 2.2 to
+3.1 dB (mean 2.7). A free microphone can hide an error of the speaker, so IRs that say where it was
+count for more.
