@@ -1317,7 +1317,8 @@ were fitted to and are compared with.
 - **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (six),
   microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
   (0–45°). No room: the reverbs do that.
-- **Second microphone**: off by default, on the same speaker, with its own type, distance, position
+- **Second microphone**: off by default, drawn on the speaker beside the first's when the box has one
+  (all the speakers of a box are alike, so the sound is the same), with its own type, distance, position
   and angle, and a blend (0 the first alone, 10 the second, 5 equal). In phase: each response is
   minimum phase, without the delay of its distance, as two aligned tracks, so they do not comb.
   Each is at unity gain before the blend, and the sum after it.

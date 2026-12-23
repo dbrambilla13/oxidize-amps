@@ -20,7 +20,7 @@ fn plain(host: &dyn Host, control: SimControl) -> f32 {
     binding.scale().plain(host.value(binding))
 }
 
-/// One microphone's controls, and the side of the speaker's centre it is drawn on: the first on
+/// One microphone's controls, and the side of its speaker's centre it is drawn on: the first on
 /// the left and above, the second on the right and below.
 #[derive(Clone, Copy)]
 struct Mic {
@@ -56,7 +56,7 @@ fn mics(host: &dyn Host) -> (Mic, Option<Mic>) {
     (first, second)
 }
 
-/// Drag a microphone: the one on the side of the picture (`second_side`) where the drag starts.
+/// Drag a microphone: the second if the drag starts on its part of the picture (`second_side`).
 /// `travel` turns the pointer's place into the value of `control`.
 #[allow(clippy::too_many_arguments)]
 fn drag(
@@ -67,7 +67,7 @@ fn drag(
     id: Id,
     second_side: impl Fn(Pos2) -> bool,
     control: impl Fn(Mic) -> SimControl,
-    travel: impl Fn(Binding, Pos2) -> f32,
+    travel: impl Fn(Mic, Pos2) -> f32,
 ) {
     let Some(response) = interact(ui, d, rect, id, Sense::click_and_drag()) else {
         return;
@@ -90,7 +90,7 @@ fn drag(
     if response.dragged()
         && let Some(at) = response.interact_pointer_pos()
     {
-        host.set(binding, travel(binding, at).clamp(0.0, 1.0));
+        host.set(binding, travel(mic, at).clamp(0.0, 1.0));
     }
     if response.drag_stopped() {
         host.end(binding);
@@ -111,6 +111,9 @@ pub(crate) fn front(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control:
     let grille = vec2(columns as f32, rows as f32) * pitch + egui::Vec2::splat(2.0 * edge - gap);
     let grille = Rect::from_center_size(area.center(), grille);
     let first = grille.min + egui::Vec2::splat(edge + cone);
+    // The second microphone has the speaker beside the first's, or shares the only one.
+    let beside = first + vec2(if columns > 1 { pitch } else { 0.0 }, 0.0);
+    let centre = |mic: Mic| if mic.side < 0.0 { first } else { beside };
     let (main, minor) = (Stroke::new(xf.s(1.5), WHITE), Stroke::new(xf.s(1.0), GREY));
 
     drag(
@@ -119,9 +122,9 @@ pub(crate) fn front(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control:
         d,
         area,
         id,
-        |at| at.x > first.x,
+        |at| at.x > (first.x + beside.x) / 2.0,
         |mic| mic.position,
-        |_, at| at.distance(first) / (cone * MOVING),
+        |mic, at| at.distance(centre(mic)) / (cone * MOVING),
     );
 
     let p = &d.p;
@@ -139,10 +142,10 @@ pub(crate) fn front(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control:
     let reach = cone * MOVING;
     let (one, two) = mics(host);
     for mic in [Some(one), two].into_iter().flatten() {
-        let away = |share: f32| first + vec2(mic.side * reach * share, 0.0);
+        let away = |share: f32| centre(mic) + vec2(mic.side * reach * share, 0.0);
         let at = away(host.value(Binding::SimCab(mic.position)));
         p.extend(Shape::dashed_line(
-            &[first, away(1.0)],
+            &[centre(mic), away(1.0)],
             Stroke::new(xf.s(1.0), ACCENT),
             xf.s(3.0),
             xf.s(4.0),
@@ -167,9 +170,11 @@ pub(crate) fn side(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: 
         id,
         |pointer| pointer.y > origin.y,
         |mic| mic.distance,
-        |binding, pointer| {
+        |mic, pointer| {
             let x = (pointer.x - origin.x) / xf.scale;
-            binding.scale().travel(((x - grille) / cm).max(0.1))
+            Binding::SimCab(mic.distance)
+                .scale()
+                .travel(((x - grille) / cm).max(0.1))
         },
     );
 
