@@ -16,14 +16,18 @@ use std::f64::consts::PI;
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
 
+use crate::cab::to_unity;
+
 /// Speed of sound, m/s.
 const C: f64 = 343.0;
-/// How fast a bend travels from the voice coil out along the paper, m/s (estimate).
-const CONE_WAVE: f64 = 700.0;
+/// How fast a bend travels from the voice coil out along the paper, m/s (fitted).
+const CONE_WAVE: f64 = 1050.0;
+/// The grille in front of the cone's rim, m (fitted).
+const GRILLE: f64 = 0.01;
 /// Points per octave of the grid the response is computed on, from [`GRID_LOW_HZ`].
-const PER_OCTAVE: f64 = 24.0;
+const PER_OCTAVE: f64 = 48.0;
 const GRID_LOW_HZ: f64 = 20.0;
-const GRID_POINTS: usize = 245;
+const GRID_POINTS: usize = 491;
 
 /// One knob or menu of the simulated cabinet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,78 +144,134 @@ const SPEAKER_NAMES: [&str; 6] = [
 ];
 
 /// Reference speakers: Celestion G12M, Vintage 30, G12T-75 and Blue, Jensen C12N, and a generic
-/// modern neodymium one. Resonance and top end of the first three are the maker's figures;
-/// everything else is an estimate.
+/// modern neodymium one. Fitted to measured IRs, except the Blue and the neodymium (estimates).
 const SPEAKERS: [Speaker; 6] = [
     Speaker {
-        fs: 75.0,
-        qts: 0.6,
-        vas: 70.0,
+        fs: 76.0,
+        qts: 0.92,
+        vas: 77.0,
         voice: &[
-            (400.0, 1.0, 1.0),
-            (1300.0, 1.5, 0.6),
-            (2400.0, 4.5, 0.55),
-            (4200.0, 3.0, 0.3),
+            (620.0, 3.5, 0.27),
+            (1400.0, 2.5, 0.31),
+            (2250.0, 8.5, 0.22),
+            (4150.0, 12.0, 0.33),
+            (7300.0, -5.5, 0.16),
         ],
-        top_hz: 5000.0,
-        slope: 3.0,
+        top_hz: 9700.0,
+        slope: 2.1,
         breakup: 1.0,
     },
     Speaker {
         fs: 75.0,
-        qts: 0.5,
-        vas: 70.0,
-        voice: &[(600.0, -1.0, 0.6), (2400.0, 7.5, 0.5), (4300.0, 5.0, 0.3)],
-        top_hz: 5000.0,
-        slope: 3.0,
+        qts: 0.68,
+        vas: 75.0,
+        voice: &[
+            (690.0, 4.0, 0.32),
+            (1100.0, -2.5, 0.26),
+            (2650.0, 8.0, 0.58),
+            (4500.0, 7.0, 0.28),
+            (7000.0, -7.0, 0.2),
+        ],
+        top_hz: 5700.0,
+        slope: 1.4,
         breakup: 1.06,
     },
     Speaker {
-        fs: 85.0,
-        qts: 0.5,
-        vas: 60.0,
-        voice: &[(700.0, -2.5, 0.7), (3300.0, 4.5, 0.6), (4600.0, 3.0, 0.25)],
-        top_hz: 5000.0,
-        slope: 3.0,
+        fs: 75.0,
+        qts: 0.55,
+        vas: 52.0,
+        voice: &[
+            (290.0, -3.0, 0.63),
+            (1200.0, -5.0, 0.37),
+            (3000.0, 3.0, 0.4),
+            (4750.0, 2.5, 0.24),
+            (7400.0, -6.5, 0.3),
+        ],
+        top_hz: 4400.0,
+        slope: 1.7,
         breakup: 0.95,
     },
     Speaker {
         fs: 75.0,
-        qts: 0.6,
+        qts: 0.72,
         vas: 80.0,
-        voice: &[(1000.0, -1.0, 0.5), (2600.0, 6.0, 0.6), (4600.0, 5.0, 0.35)],
-        top_hz: 5800.0,
-        slope: 2.4,
+        voice: &[
+            (560.0, 3.0, 0.36),
+            (1000.0, -2.5, 0.2),
+            (2250.0, 5.0, 0.27),
+            (4200.0, 7.5, 0.4),
+            (6700.0, -5.5, 0.21),
+        ],
+        top_hz: 9000.0,
+        slope: 1.7,
         breakup: 1.11,
     },
     Speaker {
-        fs: 95.0,
-        qts: 0.75,
+        fs: 107.0,
+        qts: 1.41,
         vas: 60.0,
-        voice: &[(500.0, -2.0, 0.8), (3000.0, 5.0, 0.7), (5000.0, 3.0, 0.4)],
-        top_hz: 6300.0,
-        slope: 2.4,
+        voice: &[
+            (530.0, 4.5, 0.64),
+            (960.0, 0.5, 0.43),
+            (1800.0, 4.5, 0.33),
+            (2750.0, 3.0, 0.47),
+            (3850.0, 4.0, 0.25),
+            (8200.0, 5.5, 0.24),
+        ],
+        top_hz: 5500.0,
+        slope: 1.5,
         breakup: 1.17,
     },
     Speaker {
         fs: 80.0,
-        qts: 0.45,
+        qts: 0.66,
         vas: 65.0,
-        voice: &[(2500.0, 4.0, 0.8)],
-        top_hz: 5500.0,
-        slope: 2.4,
+        voice: &[
+            (580.0, 3.5, 0.43),
+            (1200.0, 2.0, 0.18),
+            (2250.0, 6.0, 0.25),
+            (3950.0, 4.0, 0.23),
+            (7300.0, -4.5, 0.2),
+        ],
+        top_hz: 9700.0,
+        slope: 1.7,
         breakup: 0.9,
     },
 ];
 
-/// The raggedness of a paper cone in breakup (estimate).
-const BREAKUP: [Bell; 6] = [
-    (1700.0, -1.25, 0.08),
-    (2150.0, 0.75, 0.07),
-    (3100.0, 1.0, 0.07),
-    (3650.0, -2.0, 0.07),
-    (5400.0, -2.5, 0.06),
-    (6600.0, 1.5, 0.06),
+/// The raggedness of a paper cone in breakup (estimate, as deep as in measured IRs).
+const BREAKUP: [Bell; 22] = [
+    (980.0, 2.0, 0.05),
+    (1090.0, -2.5, 0.05),
+    (1210.0, 2.5, 0.05),
+    (1370.0, -2.0, 0.06),
+    (1530.0, 1.5, 0.05),
+    (1700.0, -3.5, 0.05),
+    (1890.0, 2.0, 0.05),
+    (2080.0, -2.0, 0.05),
+    (2330.0, 3.0, 0.06),
+    (2700.0, -3.0, 0.06),
+    (3080.0, 2.0, 0.05),
+    (3420.0, 1.5, 0.05),
+    (3780.0, -3.0, 0.05),
+    (4200.0, 2.0, 0.05),
+    (4650.0, -2.5, 0.05),
+    (5100.0, 2.5, 0.05),
+    (5650.0, -3.5, 0.05),
+    (6300.0, 2.5, 0.05),
+    (7000.0, -3.5, 0.05),
+    (7800.0, 3.5, 0.05),
+    (8700.0, -4.0, 0.05),
+    (9700.0, 3.0, 0.05),
+];
+
+/// What a closed box's first standing wave does around its own frequency (1.0): the dip and its
+/// shoulders found in three measured 4x12s.
+const BOX_MODE: [Bell; 4] = [
+    (0.83, 2.2, 0.07),
+    (1.0, -8.0, 0.04),
+    (1.15, 4.0, 0.08),
+    (2.08, 3.0, 0.06),
 ];
 
 struct Mic {
@@ -235,36 +295,36 @@ const MIC_NAMES: [&str; 5] = [
 ];
 
 /// Reference microphones: Shure SM57, Sennheiser MD421, Royer R-121, a flat large condenser, and
-/// an ideal omni point. Estimates from the shape of their published curves.
+/// an ideal omni point. The first four fitted to measured IRs.
 const MICS: [Mic; 5] = [
     Mic {
         gradient: 0.5,
-        low_hz: 140.0,
-        voice: &[(5800.0, 5.5, 0.45)],
+        low_hz: 210.0,
+        voice: &[(2900.0, 2.0, 0.62), (5500.0, 5.0, 0.38)],
         top_hz: 13_000.0,
         slope: 2.0,
-        off_axis_db: 5.0,
+        off_axis_db: 4.1,
     },
     Mic {
         gradient: 0.5,
-        low_hz: 60.0,
-        voice: &[(4500.0, 4.0, 0.9)],
+        low_hz: 110.0,
+        voice: &[(2100.0, -2.0, 0.52), (4350.0, 7.5, 1.25)],
         top_hz: 15_000.0,
         slope: 2.0,
         off_axis_db: 4.0,
     },
     Mic {
         gradient: 1.0,
-        low_hz: 30.0,
-        voice: &[(3500.0, -1.0, 0.8)],
+        low_hz: 160.0,
+        voice: &[(3700.0, 2.5, 1.01)],
         top_hz: 8000.0,
         slope: 1.0,
         off_axis_db: 1.0,
     },
     Mic {
         gradient: 0.5,
-        low_hz: 20.0,
-        voice: &[(10_000.0, 3.0, 0.6)],
+        low_hz: 140.0,
+        voice: &[(10_600.0, 2.5, 0.55)],
         top_hz: 19_000.0,
         slope: 2.0,
         off_axis_db: 3.0,
@@ -334,7 +394,7 @@ impl SimCab {
     }
 
     /// The impulse response at `sample_rate`, minimum phase (so with no delay of its own) and
-    /// at the level of a measured one after [`crate::prepare_ir`].
+    /// at the level [`crate::prepare_ir`] gives a measured one.
     pub fn ir(&self, sample_rate: u32) -> Vec<f32> {
         let level = self.levels_db();
         // About 170 ms, so that the lowest resonance has died before the transform wraps round.
@@ -376,17 +436,20 @@ impl SimCab {
 
         let len = n / 2;
         let fade = len / 4;
-        time.iter()
+        let mut ir: Vec<f32> = time
+            .iter()
             .take(len)
             .enumerate()
             .map(|(i, t)| {
                 let left = (len - i).min(fade) as f64 / fade as f64;
                 (t * scale * left) as f32
             })
-            .collect()
+            .collect();
+        to_unity(&mut ir, sample_rate);
+        ir
     }
 
-    /// The response in dB on the grid ([`grid_hz`]), at the common level.
+    /// The response in dB on the grid ([`grid_hz`]), at no particular level.
     fn levels_db(&self) -> Vec<f64> {
         let (count, inches, litres) = BOXES[self.choice(SimControl::Box)];
         let (spring, rear) = BACKS[self.choice(SimControl::Back)];
@@ -402,12 +465,14 @@ impl SimCab {
         let resonance = speaker.fs * small.sqrt() * (1.0 + alpha).sqrt();
         let q = speaker.qts * (1.0 + alpha).sqrt();
         let voice_shift = small.powf(0.4);
-        let breakup_hz = 2000.0 * small;
+        let breakup_hz = 3200.0 * small;
         let depth = 0.7 * (litres / 1000.0).cbrt();
+        // The first standing wave between the baffle and a closed back; inside, the box is shallower.
+        let box_mode = C / (2.0 * 0.8 * depth);
         // From the back of the cone, out of the box and round to the microphone.
         let round = 2.0 * depth + 0.5 * inches * 0.0254 * if count > 1 { 2.0 } else { 1.2 };
 
-        let mut db: Vec<f64> = (0..GRID_POINTS)
+        (0..GRID_POINTS)
             .map(|i| {
                 let f = grid_hz(i);
                 let k = 2.0 * PI * f / C;
@@ -415,7 +480,7 @@ impl SimCab {
                 let mut moving = 0.0;
                 for p in &near {
                     // In breakup the outer paper stops following the voice coil.
-                    let w = p.area * (-p.share * p.share * f / breakup_hz).exp();
+                    let w = p.area * (-p.share.powi(4) * f / breakup_hz).exp();
                     moving += w;
                     let phase = -k * p.distance - 2.0 * PI * f * p.radius / CONE_WAVE;
                     let pressure = Complex::from_polar(w / p.distance, phase);
@@ -432,19 +497,14 @@ impl SimCab {
                 db += bells(speaker.voice, f / voice_shift);
                 db += bells(&BREAKUP, f / (voice_shift * speaker.breakup));
                 db += roll_off(f, speaker.top_hz * voice_shift, speaker.slope);
-                // The first standing waves between the baffle and a closed back.
-                let mode = C / (2.0 * depth);
-                db += spring * bells(&[(mode, -2.0, 0.12), (2.0 * mode, 1.5, 0.1)], f);
+                db += spring * bells(&BOX_MODE, f / box_mode);
 
                 db += bells(mic.voice, f) + roll_off(f, mic.top_hz, mic.slope);
                 db += roll_off(mic.low_hz, f, 1.0);
                 let off = (tilt / (PI / 4.0)).powi(2) * mic.off_axis_db;
                 db - off * (f / 10_000.0).min(2.0)
             })
-            .collect();
-        let shift = -loudness_db(&db);
-        db.iter_mut().for_each(|v| *v += shift);
-        db
+            .collect()
     }
 
     /// The cones as the microphone sees them: the one it points at in detail, the others of the
@@ -453,7 +513,7 @@ impl SimCab {
         // The part of the diameter that moves.
         let radius = 0.5 * inches * 0.0254 * 0.85;
         let spacing = inches * 0.0254 * 1.02;
-        let hollow = 0.25 * radius;
+        let hollow = 0.5 * radius;
         let away = f64::from(self.get(SimControl::Position)) / 100.0 * radius;
         let height = f64::from(self.get(SimControl::Distance)) / 100.0;
         let tilt = f64::from(self.get(SimControl::Angle)).to_radians();
@@ -473,7 +533,7 @@ impl SimCab {
                     let turn = 2.0 * PI * (spoke as f64 + 0.5) / spokes as f64;
                     let r = share * radius;
                     let (x, y) = (cx + r * turn.cos() + away, cy + r * turn.sin());
-                    let z = height + hollow * (1.0 - share);
+                    let z = height + GRILLE + hollow * (1.0 - share);
                     let distance = (x * x + y * y + z * z).sqrt();
                     patches.push(Patch {
                         distance,
@@ -507,18 +567,6 @@ fn at(db: &[f64], hz: f64) -> f64 {
     db[i] + t * (db[i + 1] - db[i])
 }
 
-/// How loud a guitar amp's roughly pink spectrum comes out, from its band's mean power.
-fn loudness_db(db: &[f64]) -> f64 {
-    let (mut sum, mut n) = (0.0, 0.0);
-    for (i, v) in db.iter().enumerate() {
-        if (100.0..5000.0).contains(&grid_hz(i)) {
-            sum += 10f64.powf(v / 10.0);
-            n += 1.0;
-        }
-    }
-    10.0 * (sum / n).log10()
-}
-
 fn to_db(gain: f64) -> f64 {
     20.0 * gain.max(1e-6).log10()
 }
@@ -547,7 +595,7 @@ mod tests {
         c
     }
 
-    /// Level at `hz` against 500 Hz, measured on the finished IR.
+    /// Level at `hz` against 300 Hz (500 is on the shoulder of the box's standing wave), measured on the finished IR.
     fn relative_db(c: &SimCab, hz: f64) -> f64 {
         let ir = c.ir(48_000);
         let level = |hz: f64| {
@@ -558,7 +606,7 @@ mod tests {
                 .sum();
             to_db(sum.norm())
         };
-        level(hz) - level(500.0)
+        level(hz) - level(300.0)
     }
 
     #[test]
@@ -566,7 +614,7 @@ mod tests {
         let c = SimCab::default();
         let db = c.levels_db();
         for hz in [80.0, 120.0, 1000.0, 2500.0, 6000.0] {
-            let want = at(&db, hz) - at(&db, 500.0);
+            let want = at(&db, hz) - at(&db, 300.0);
             let got = relative_db(&c, hz);
             assert!((got - want).abs() < 0.5, "{hz} Hz: {got} for {want}");
         }
@@ -582,6 +630,9 @@ mod tests {
                 for rate in [44_100, 96_000] {
                     let ir = cab(&[(control, v)]).ir(rate);
                     assert!(ir.iter().all(|x| x.is_finite()), "{control:?} {v}");
+                    // The level of a measured IR in the IR block, whatever the setting and the rate.
+                    let gain = crate::cab::guitar_gain(&ir, rate);
+                    assert!((gain - 1.0).abs() < 1e-3, "{control:?} {v}: {gain}");
                     let peak = ir.iter().map(|x| x.abs()).fold(0.0, f32::max);
                     let at = ir.iter().position(|x| x.abs() == peak).unwrap();
                     assert!(at < rate as usize / 1000, "{control:?} {v}: {at}");

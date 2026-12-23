@@ -391,7 +391,7 @@ pub fn noon_loudness(archetype: amp_core::Archetype, di: &[f32], sr: u32) -> f64
     meter.lufs().unwrap_or(f64::NEG_INFINITY)
 }
 
-/// The cabinet's loss next to an IR of unit energy: [`noon_loudness`]'s target is
+/// How far below the Output calibration's aim an amp is at noon: [`noon_loudness`]'s target is
 /// `OUTPUT_TARGET_LUFS - CABINET_LOSS_DB`.
 pub const CABINET_LOSS_DB: f64 = 9.0;
 
@@ -462,7 +462,7 @@ mod level_tests {
             jobs.into_iter().map(|j| j.join().unwrap()).collect()
         });
         let louds: Vec<f64> = levels.iter().map(|l| l.1).collect();
-        // This cabinet loses more than an IR of unit energy: about 9 dB below the target.
+        // Output at 0 dB leaves them about 9 dB below what its calibration aims for.
         let mean = louds.iter().sum::<f64>() / louds.len() as f64;
         assert!(
             (mean - (OUTPUT_TARGET_LUFS - CABINET_LOSS_DB)).abs() < 1.5,

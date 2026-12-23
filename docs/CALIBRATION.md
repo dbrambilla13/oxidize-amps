@@ -229,8 +229,19 @@ prints the lines to keep; later runs do not refit, which would hide regressions.
 the RMS difference in dB over 23 third-octave bands from 63 Hz to 10 kHz, level taken out. Phase
 and the room are not in it.
 
-For scale: the four IRs of `irs/fetch.sh`, four different cabinets, are 3.7 to 5.5 dB from each
-other, and 2.3 to 3.2 dB from their own average. The first model was at 3.2 to 4.1 dB (mean 3.4);
-gentler slopes above the speaker's range and half the breakup brought every one down, to 2.2 to
-3.1 dB (mean 2.7). A free microphone can hide an error of the speaker, so IRs that say where it was
-count for more.
+The sets, all outside the repository, are four free TONE3000 packs that say where the microphone
+was (45023, 45022, 5645, 5827: 160 IRs of four cabinets) and the four IRs of `irs/fetch.sh`, which
+do not. The speakers, microphones and the cone's geometry were fitted together on the packs, with
+few numbers for many IRs; the four others were left out of the fit and are the check.
+
+| Set | Speaker | Before the fit | After |
+| --- | --- | --- | --- |
+| `mesa` | Vintage 30, closed 4x12 | 3.1 | 1.3 |
+| `tv` | Green 25, closed 4x12 | 4.3 | 1.7 |
+| `sunn` | British 75, closed 4x12, three microphones | 3.6 | 2.1 |
+| `deluxe` | American 50, open 1x12, four microphones | 3.7 | 1.6 |
+| `first` | the check, microphone refitted for each model | 2.7 | 2.6 |
+
+For scale: the four speakers of one box are 0.8 to 1.3 dB from their own average, and the four
+cabinets of `first` 3.7 to 5.5 dB from each other. In the check only the Vintage 30 gained (3.1 to
+1.9); the two open 2x12s lost 0.3 dB. Off the packs the model is a plausible cabinet, not a copy.

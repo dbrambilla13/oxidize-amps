@@ -884,7 +884,7 @@ already brings them to the same loudness at noon. Rule (Daniele, December 2026):
 knob at 5 each amp must sound at the same loudness on its DI. The measurement is
 `amp-cli level <DI.wav>` (see CALIBRATION.md): Input as Input Auto sets it (peak at 1 V),
 knobs at noon, cabinet approximated by filters, BS.1770 loudness; the target is −27 LUFS
-there, that is −18 LUFS (`OUTPUT_TARGET_LUFS`) with a unit-energy IR as in the plugin. Every
+there, and about the same through an IR; Output Auto aims 9 dB higher (`OUTPUT_TARGET_LUFS`, −18). Every
 style within ±0.5 dB, otherwise the command fails and prints the `level_db` correction. Redo
 it after every change that moves an amp's level, and for every new amp. With the synthetic
 guitars of `archetypes_come_out_at_the_same_loudness_at_noon` (amp-cli) the styles stay
@@ -1276,7 +1276,10 @@ the IR's first 128 samples as a direct FIR, the rest in 128-sample partitions co
 frequency (uniform overlap-save, 256-point FFT), each one block later, that is exactly when
 its output is needed. The cost is a couple of FFTs and one complex multiplication per
 partition every 128 samples. The IR is resampled to the project's sample rate, cut to 0.5 s
-and scaled to unit energy (`amp_core::prepare_ir`, the same as `amp-cli`).
+and scaled to unity gain (`amp_core::prepare_ir`, the same as `amp-cli`): mean power 1 from
+100 Hz to 5 kHz, each octave counting the same, so switching the block on leaves the volume
+about where it was, whatever the IR (Daniele, December 2026): +1.5 to −4 dB on a DI. Unit energy,
+used before, came out 5 to 13 dB louder than no cabinet, so a project saved with it is quieter now.
 
 - The IRs are the `.wav` files in the `~/Music/Oxidize Amps/IR` folder (`AMP_SIM_IR_DIR`
   replaces it, for tests). As long as only the old `~/Music/Amp Sim/IR` exists that one is
@@ -1308,7 +1311,8 @@ is the cabinet of the section above, with its ids and its sound unchanged. The c
 ids of the IR block keep the name "cab", because saved projects and presets hold them.
 
 `amp_core::simcab` turns eight controls into an impulse response, and the same zero-latency
-`Cabinet` plays it. No measured IR is in it: IRs are what it is compared with.
+`Cabinet` plays it. No measured IR is in it: IRs are what its numbers
+were fitted to and are compared with.
 
 - **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (six),
   microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
@@ -1317,18 +1321,20 @@ ids of the IR block keep the name "cab", because saved projects and presets hold
   angle from the microphone. Proximity effect, the darker edge, the angle and the comb from the
   box's other speakers come out of that sum.
 - **Box**: the driver's resonance and Q rise with the air spring (`sqrt(1 + Vas/Vb)`), as a
-  second-order high-pass. With an open back the rear wave comes round late and upside down.
+  second-order high-pass. A closed box adds its first standing wave, front to back: a narrow dip
+  near 570 Hz in a 4x12 with a shoulder on each side, found in all three measured ones. With an open back the rear wave comes round late and upside down.
 - **Voice**: bells and a slope per speaker and per microphone, and one set of narrow bells for
   the cone's breakup, moved a little for each speaker.
 - **Phase**: minimum, from the magnitude through the cepstrum, so there is no latency.
-- **Level**: every setting has the same mean power from pink noise. On a DI through four amps the
+- **Level**: unity gain for a guitar amp, as the IR block (`cab::to_unity`). On a DI through four amps the
   simulated cabinets come within 2.5 dB of the measured IRs, and the variants of one within 1.7 dB.
 
 | Number | Where it comes from |
 | --- | --- |
-| Resonance and top end of Green 25, Vintage 30 (75 Hz, 5 kHz) | Celestion's product pages |
-| Resonance and top end of British 75 (85 Hz, 5 kHz) | a published review of the G12T-75 |
-| Everything else: Q, Vas, voices, breakup, box volumes, the other three speakers, microphones | estimates, from typical values and the shape of published curves |
+| Green 25, Vintage 30, British 75, American 50; the four microphones; the cone's geometry; the box's standing wave | fitted together on 160 measured IRs of four cabinets (`docs/CALIBRATION.md`) |
+| Alnico 15, Neo 50 | estimates, moved by the average correction the measured four needed |
+| Breakup bells | estimates: as deep as in the measured IRs, at notes of their own |
+| Box volumes, smaller boxes, semi-open back | estimates |
 
 Changes happen off the audio thread (the plugin's background task, the app's window); the
 convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`, `sim_box`,
@@ -1339,8 +1345,9 @@ Not in it: the speaker's own distortion and compression, the cabinet's panel vib
 microphone. Before a release, the menus need reserved places in the host parameters.
 
 **Validation**: `amp-cli score-cab` measures it against measured IRs (`docs/CALIBRATION.md`, "The
-simulated cabinet"). The slopes above the speakers' range and the depth of the breakup bells were
-set by that score on four IRs; no speaker or microphone was fitted to one IR.
+simulated cabinet"). Peaks against the mean level on a DI come within about 1 dB of the measured IRs'. The tail
+does not: it is down 30 dB in 7 to 12 ms against 15 to 29, and what is missing covers every band,
+as a room's reflections do.
 
 **Listening**: `amp-cli sim-ir cab.wav box=6 back=2 speaker=0 mic=2` writes the impulse response,
 `amp-cli render in.wav out.wav --ir cab.wav` plays it.
@@ -1349,7 +1356,7 @@ set by that score on four IRs; no speaker or microphone was fitted to one IR.
 
 The "naked" output of a saturated amplifier sounds harsh. To listen to renders,
 `amp-cli --cab` passes the result through the archetype's IR (offline FFT convolution). The
-IR is resampled if needed and scaled to unit energy, so the cabinets compare at similar
+IR is resampled if needed and scaled to unity gain, so the cabinets compare at similar
 loudness. `irs/fetch.sh` downloads four IRs (Vox AC30, Fender Twin Reverb, Marshall
 1960AHW, 4x12 with Vintage 30) and checks their hashes. They stay out of git because their
 licence does not allow redistribution: details in `irs/README.md`.
