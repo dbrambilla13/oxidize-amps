@@ -207,3 +207,80 @@ The datasets, sources and licences are in REFERENCES.md. The files stay in the p
    then fit the knobs and the power amp's push (`drive_db`) with `fit`. Keep a margin:
    Master at 10 must push harder than the reference.
 4. Listen: the numbers pick the direction, the ear decides.
+
+## The simulated cabinet
+
+The same loop as section 5, for the Cab block against measured IRs:
+
+```sh
+amp-cli score-cab first.set --fit                      # once per IR: where was the microphone?
+amp-cli score-cab sets/*.set --save base.tsv           # before the change
+amp-cli score-cab sets/*.set --baseline base.tsv       # after
+amp-cli score-cab first.set --bands                    # where it is wrong, per third octave
+```
+
+```text
+capture v30-57 lead.wav box=6 back=0 speaker=1 mic=0 free=distance,position,angle
+```
+
+A manifest is one cabinet, a line per IR: what its maker wrote down as the block's controls (a
+menu's choices count from 0), and in `free=` what is not known. `--fit` looks for those once and
+prints the lines to keep; later runs do not refit, which would hide regressions. The distance is
+the RMS difference in dB over 23 third-octave bands from 63 Hz to 10 kHz, level taken out. Phase
+and the room are not in it.
+
+The sets, all outside the repository, are four free TONE3000 packs that say where the microphone
+was (45023, 45022, 5645, 5827: 160 IRs of four cabinets) and the four IRs of `irs/fetch.sh`, which
+do not. The speakers, microphones and the cone's geometry were fitted together on the packs, with
+few numbers for many IRs; the four others were left out of the fit and are the check.
+
+| Set | Speaker | Before the fit | After |
+| --- | --- | --- | --- |
+| `mesa` | Vintage 30, closed 4x12 | 3.1 | 1.3 |
+| `tv` | Green 25, closed 4x12 | 4.3 | 1.7 |
+| `sunn` | British 75, closed 4x12, three microphones | 3.6 | 2.1 |
+| `deluxe` | American 50, open 1x12, four microphones | 3.7 | 1.6 |
+| `first` | the check, microphone refitted for each model | 2.7 | 2.6 |
+
+For scale: the four speakers of one box are 0.8 to 1.3 dB from their own average, and the four
+cabinets of `first` 3.7 to 5.5 dB from each other. In the check only the Vintage 30 gained (3.1 to
+1.9); the two open 2x12s lost 0.3 dB. Off the packs the model is a plausible cabinet, not a copy.
+
+Giving each speaker the ripple its measured cones share then took `mesa` to 1.2, `tv` to 1.6 and `sunn`
+to 2.0, with `first` unchanged. Above 5 kHz, in 1/36-octave detail, the model is 4.5 to 6.1 dB from an
+IR, and one cone 4.4 to 5.7 dB from another in the same box: little is left to gain there. One
+correction by place for every speaker fitted the packs but not the ones kept out (each model has its own: see
+**Dips**).
+
+Two more packs followed: 6046 (`twin`, an open 2x12 with places) and 79881 (`blue`, an Alnico 15 with
+neither box nor places written down).
+
+| Set | Speaker | Before | After |
+| --- | --- | --- | --- |
+| `twin` | Silver 50, open 2x12 | 3.3 with the American 50 | 1.9 |
+| `blue` | Alnico 15, places fitted | 2.1 to 3.1 | 1.9 |
+| `first` chime | Alnico 15, open 2x12 | 3.1 | 1.7 |
+
+The open back itself needed no change: freeing the rear wave gained nothing, the error was the speaker's.
+Fitted on one of the `twin`'s cones the Silver 50 is 2.2 dB from the other. The Alnico 15 fitted on `blue`
+alone did not come closer to the chime IR (3.2 to 3.3), so both went into the fit and the chime is no longer
+a check. The `first` clean stays at 3.1, and the Silver 50 is not nearer to it (3.5).
+
+The Cream 65 came from 5004 (`cream`, a 2x12 with one microphone at 2.5 to 60 cm) and one IR of 95971, a
+4x12. Over both, `cream` goes from 3.9 dB as a Green 25 to 3.0. It is the loosest fit of all: the 2x12
+falls below 100 Hz more steeply than the 4x12, so its lows were left out and the resonance is the datasheet's.
+Fitted on the 2x12 alone it was farther from the 4x12 (2.8) than the Green 25 is (2.2), so the 4x12
+went into the fit too. The 30 cm places, kept out, went from 3.6 to 2.7 (from 160 Hz up).
+
+**Dips.** Between 300 Hz and 6 kHz (1/12 octave against a half-octave average) these 224 IRs have 4.2 dips
+deeper than 3 dB each, and the Cab had 2.3. Three causes, each now in the model:
+- the box's standing wave was 3 dB deep in `mesa` and `tv` against 7 to 9, and 20 Hz low;
+- each speaker's ripple was the average of its cones. It is now one cone's; on the other cones of the box
+  that costs about 0.1 dB of fine detail;
+- the ripple did not change with the microphone's place. What moves is alike from cone to cone of a model
+  (correlation 0.55 to 0.85) but not from model to model: learned without a cone, it lowers that cone's moving
+  part from 1.25 to 0.90 dB in `mesa`, 2.0 to 1.7 in `sunn`, 1.9 to 1.75 in `twin`.
+
+The Cab now has 3.0 dips, and its error in fine detail falls in every set with known places (`mesa` 1.4 to 1.2,
+`deluxe` 1.7 to 1.3). In third octaves `first` loses 1 % and the 4x12 of `cream` goes from 2.1 to 2.4. The box
+volume of `sunn` was raised to 6.6 to put its standing wave where it was measured.

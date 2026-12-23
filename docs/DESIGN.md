@@ -331,6 +331,22 @@ The first stage takes the guitar without a coupling capacitor.
 
 CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
 
+### Bright switches and low inputs
+
+- **Bright** (`Chain::bright`): a capacitor across the top of the 1M Gain pot. At low volume
+  the highs skip the attenuation; at 10 it does nothing. Twin (AB763): 120 pF, on or off. Express:
+  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). The 2203, 5150 and SLO have
+  theirs always in, in the volume network. The Small Box's switch belongs to channel 1.
+  Checked on NAM captures of a Twin reissue, Bright on and off: at Volume 10 no change, at 8
+  about +5 dB at 8 kHz. Our Twin's Volume is linear (`gain_taper`, fitted to the drive of a 1971
+  one), which gave only +1 dB, so the capacitor follows the pot's own audio curve
+  (`BrightSwitch::taper`), fitted to the level of the same captures at Volume 4, 6, 8 and 10.
+- **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and
+  the 5150, whose manual gives the high input twice the gain). It also loads the pickup (136k
+  against 1M), which a DI recorded into a high impedance cannot show: left out. The 2203's skips
+  the first triode, 24 dB quieter at noon: tried on guitar and dropped, so the Brit 800 has the
+  high input only. Express, SLO and Small Box have one input.
+
 ## Power amp
 
 `amp-core/src/power.rs`: phase inverter, push-pull pentodes into the output transformer,
@@ -437,6 +453,23 @@ Output: half primary at the supply = 0.5 (−6 dBFS).
 CPU: 23 s of audio on the Crunch in 6.4 s, about 3.6 times faster than real time on one
 core of this machine. The power amp costs about as much as the preamp. With sag and
 speaker: 21 s in 6.7 s.
+
+### Resonance, Depth, Thump
+
+One circuit under three names (`power::Depth`): a 1M audio pot with 4.7 nF across it, in series
+with the feedback resistor. The capacitor keeps the highs' feedback; below its corner the pot
+takes the lows' away, so they come up. At 0 the control is not there (the default: nothing
+changes for older projects).
+
+- **Values.** SLO-100: 39k, 4.7 nF, 1M, 10% of it at half travel, loop closed 7 dB below the open
+  one ([ampbooks](https://www.ampbooks.com/mobile/amp-technology/slo-feedback/)). The 5150 has the
+  same 39k and 4.7 nF; its pot's value is assumed equal. The Small Box has no public schematic:
+  forum posts give 4.7 nF and a 1M pot for Thump, the resistor is assumed.
+- **Range.** Our feedback is fitted to captures (22 dB on two of the three amps), far above the
+  schematic's: taking it away as the network says would lift the lows by up to 19 dB. The depth is
+  scaled so they come up as much as in the original's loop, 6.6 dB at most.
+- **Not verified against captures.** The two SLO captures (Depth 0 and 5) also differ in
+  their low-cut switch, Gain and Master, which hide it.
 
 ## Power supply and speaker
 
@@ -851,7 +884,7 @@ already brings them to the same loudness at noon. Rule (Daniele, December 2026):
 knob at 5 each amp must sound at the same loudness on its DI. The measurement is
 `amp-cli level <DI.wav>` (see CALIBRATION.md): Input as Input Auto sets it (peak at 1 V),
 knobs at noon, cabinet approximated by filters, BS.1770 loudness; the target is −27 LUFS
-there, that is −18 LUFS (`OUTPUT_TARGET_LUFS`) with a unit-energy IR as in the plugin. Every
+there, and about the same through an IR; Output Auto aims 9 dB higher (`OUTPUT_TARGET_LUFS`, −18). Every
 style within ±0.5 dB, otherwise the command fails and prints the `level_db` correction. Redo
 it after every change that moves an amp's level, and for every new amp. With the synthetic
 guitars of `archetypes_come_out_at_the_same_loudness_at_noon` (amp-cli) the styles stay
@@ -1012,7 +1045,7 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 
 | Rule | Why |
 | --- | --- |
-| up to 4 pedals, 2 amps, 2 cabinets, 4 delays, 4 reverbs, 2 graphic EQs and 2 3-band EQs | each copy has its own host parameters, which must be fixed |
+| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs and 2 3-band EQs | each copy has its own host parameters, which must be fixed |
 | parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; only the reverb at the end of the main row after all branches have merged is stereo, the other blocks are mono |
 | any block can be removed, the amp too | a block outside the grid is bypassed; its parameters remain |
 
@@ -1050,18 +1083,17 @@ so the calibration tools still move them.
 
 | Amp | Original panel | Model only (held at noon) |
 | --- | --- | --- |
-| British Chime | Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
-| American Clean | Volume, Treble, Middle, Bass | Presence and Master |
-| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
+| British Chime | Input Hi/Lo, Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
+| American Clean | Input Hi/Lo, Bright, Volume, Treble, Middle, Bass | Presence and Master |
+| British Crunch | Input Hi/Lo, Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
 | British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
-| Boutique Crunch | Volume, Treble, Middle, Bass, Presence | Master |
-| Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
-| American Lead | Preamp, Bass, Middle, Treble, Master, Presence | |
-| Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain | |
+| Boutique Crunch | Bright (off, 100 pF, 500 pF), Volume, Treble, Middle, Bass, Presence | Master |
+| Modern High Gain | Input Hi/Lo, Pre Gain, Low, Mid, High, Post Gain, Resonance, Presence | |
+| American Lead | Preamp, Bass, Middle, Treble, Master, Presence, Depth | |
+| Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain, Thump | |
 
 Not there yet: the 1959's Volume II (two volumes instead of Gain plus Jumper: it touches the
-volume network in the DSP), the 5150's Resonance, the SLO's Depth, the Small Box's Thump and
-Bright, the Twin's vibrato (out of scope); the reverb is a block of its own.
+volume network in the DSP), the Twin's vibrato (out of scope); the reverb is a block of its own.
 
 **Grid.** The 5-slot rack became a grid of blocks between an **In** block and an **Out**
 block, both removable (the gate lives in In, the filters in Out). The top row is the main
@@ -1075,7 +1107,7 @@ the Out.
 | rows | up to 4: the main one and 3 branches |
 | columns | up to 8, In and Out excluded |
 | block width (height always 1) | In and Out ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
-| copies per type | pedal 4, amp 2, cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, each with its own parameters (host parameters must be fixed) |
+| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, each with its own parameters (host parameters must be fixed) |
 | block off | always bypass, the amp too: the signal passes clean |
 | branch merge | level and pan per branch |
 
@@ -1267,7 +1299,10 @@ the IR's first 128 samples as a direct FIR, the rest in 128-sample partitions co
 frequency (uniform overlap-save, 256-point FFT), each one block later, that is exactly when
 its output is needed. The cost is a couple of FFTs and one complex multiplication per
 partition every 128 samples. The IR is resampled to the project's sample rate, cut to 0.5 s
-and scaled to unit energy (`amp_core::prepare_ir`, the same as `amp-cli`).
+and scaled to unity gain (`amp_core::prepare_ir`, the same as `amp-cli`): mean power 1 from
+100 Hz to 5 kHz, each octave counting the same, so switching the block on leaves the volume
+about where it was, whatever the IR (Daniele, December 2026): +1.5 to −4 dB on a DI. Unit energy,
+used before, came out 5 to 13 dB louder than no cabinet, so a project saved with it is quieter now.
 
 - The IRs are the `.wav` files in the `~/Music/Oxidize Amps/IR` folder (`AMP_SIM_IR_DIR`
   replaces it, for tests). As long as only the old `~/Music/Amp Sim/IR` exists that one is
@@ -1291,11 +1326,91 @@ and scaled to unit energy (`amp_core::prepare_ir`, the same as `amp-cli`).
   `try_lock` and leaves the old one in the slot, which the window frees: it does not block
   and does not free memory.
 
+## Simulated cabinet
+
+The **Cab** block (`BlockKind::SimCab`, grid code `s`, width 1, up to 2
+copies) computes a cabinet instead of loading one; the **IR** block (`BlockKind::Cab`, code `c`)
+is the cabinet of the section above, with its ids unchanged. The code and the
+ids of the IR block keep the name "cab", because saved projects and presets hold them.
+
+`amp_core::simcab` turns its controls into an impulse response, and the same zero-latency
+`Cabinet` plays it. No measured IR is in it: IRs are what its numbers
+were fitted to and are compared with.
+
+- **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (eight),
+  microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
+  (0–45°). No room: the reverbs do that.
+- **Second microphone**: off by default, on the speaker beside the first's when the box has one,
+  which rings a little differently (`NEIGHBOUR`), with its own type, distance, position
+  and angle, and a blend (0 the first alone, 10 the second, 5 equal). In phase: each response is
+  minimum phase, without the delay of its distance, as two aligned tracks, so they do not comb.
+  Each is at unity gain before the blend, and the sum after it. Checked on the eight Fredman pairs of
+  a measured 4x12: such a sum is within 0.8 dB (third octaves) of the two recordings added up aligned.
+- **Speaker drive** (`amp_core::cone`, on by default): the speaker being pushed, in front of the linear
+  part. The excursion (a low-pass at the resonance) weakens the force on the coil, so the lows flatten
+  and squeeze what plays on top; the band in breakup (1 to 5 kHz) is rounded; the coil heats up (0.7 s,
+  at most 3.5 dB). Harmonics are strong at the resonance and fall fast above, as measured on a
+  Vintage 30 (Yeh, Bank and Karjalainen, DAFx-08); the amounts are estimates. The automatic
+  levels hide how loud an amp really is, so **Drive** says it (24 dB from 0 to 10); fewer speakers, or
+  of less rated power, give in sooner. Level is matched at the playing level: at 5 the loudness moves by
+  under 1 dB, and at 9 the crest of three amps on a DI falls by up to 2 dB.
+- **Wood and floor** (`SimCab::add_body`, off by default): four panel notes of the box ring along (130 to
+  385 Hz in a 4x12, higher in a smaller box, 60 dB down in 70 ms, half as loud with an open back), and the
+  sound comes back once from the floor, dull, later and quieter the higher the speaker and the closer
+  the microphone. At **Floor** 10 it is as loud as a hard floor makes it. All estimates: in an IR they can not be told
+  from the room. Added before `to_unity`, for both microphones at the first one's distance.
+- **Cone and microphone**: the cone is a few hundred small sources, each at its real distance and
+  angle from the microphone. Proximity effect, the darker edge, the angle and the comb from the
+  box's other speakers come out of that sum.
+- **Box**: the driver's resonance and Q rise with the air spring (`sqrt(1 + Vas/Vb)`), as a
+  second-order high-pass. A closed box adds its first standing wave, front to back: a narrow dip
+  near 595 Hz in a 4x12 with a shoulder on each side, found in all three measured ones. With an open back the rear wave comes round late and upside down.
+- **Voice**: bells and a slope per speaker and per microphone, and narrow bells for the raggedness
+  of each speaker's cone in breakup (`ripple`). They are one measured cone's: the dips of several cones
+  are not at the same notes, so their average has fewer and shallower ones than any real speaker.
+  `moving` is the part that changes with the place, up towards the edge where it goes down towards the centre;
+  it stops at positions 20 and 70, about as far as the speakers were measured.
+- **Phase**: minimum, from the magnitude through the cepstrum, so there is no latency.
+- **Level**: unity gain for a guitar amp, as the IR block (`cab::to_unity`). On a DI through four amps the
+  simulated cabinets come within 2.5 dB of the measured IRs, and the variants of one within 1.7 dB.
+
+| Number | Where it comes from |
+| --- | --- |
+| Green 25, Vintage 30, British 75, American 50; the four microphones; the cone's geometry; the box's standing wave | fitted together on 160 measured IRs of four cabinets (`docs/CALIBRATION.md`) |
+| Alnico 15 | fitted on two measured cabinets whose microphone places are not written down |
+| Silver 50 (Oxford 12T6) | fitted on an open 2x12: four microphones, four places, two cones |
+| Cream 65 (G12M-65) | fitted on a 2x12 and a 4x12, one microphone; resonance and power from the datasheet |
+| Neo 50 | estimate, moved by the average correction the first four needed |
+| Ripple of the speakers with known microphone places | fitted on one cone each, and how it changes with the place on all of them (`docs/CALIBRATION.md`) |
+| Ripple of the Alnico 15 and Neo 50 | estimate: as deep as the measured ones, at made-up notes |
+| Speaker drive | estimates, except the shape over frequency and the rated powers |
+| Wood and floor | estimates, except the floor's delay and level (geometry) |
+| Box volumes, smaller boxes, semi-open back | estimates |
+
+Changes happen off the audio thread (the plugin's background task, the app's window); the
+convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`, `sim_box`,
+`sim_vol`, `sim_back`, `sim_spk`, `sim_mic`, `sim_dist`, `sim_pos`, `sim_ang`, `sim_mic2`, `sim_dist2`, `sim_pos2`,
+`sim_ang2`, `sim_blend`, `sim_drive_on`, `sim_drive`, `sim_body_on`, `sim_wood`, `sim_floor` and the filters
+`sim_cab_hpf_on`… (`sim2_…` for the second); preset kind `sim_cab`, with menus stored by number.
+
+The five menus have 16 fixed places in the host parameters (`SIM_MENU_SLOTS`), taken or not, so a new
+speaker does not move saved automation; it goes at the end of its list. The app saves the controls by name.
+
+Not in it: the pitch-halving of a cone driven hard.
+
+**Validation**: `amp-cli score-cab` measures it against measured IRs (`docs/CALIBRATION.md`, "The
+simulated cabinet"). Peaks against the mean level on a DI come within about 1 dB of the measured IRs'. The tail
+does not: it is down 30 dB in 7 to 12 ms against 15 to 29, and what is missing covers every band,
+as a room's reflections do.
+
+**Listening**: `amp-cli sim-ir cab.wav box=6 back=2 speaker=0 mic=2` writes the impulse response,
+`amp-cli render in.wav out.wav --ir cab.wav` plays it.
+
 ## IRs for listening tests
 
 The "naked" output of a saturated amplifier sounds harsh. To listen to renders,
 `amp-cli --cab` passes the result through the archetype's IR (offline FFT convolution). The
-IR is resampled if needed and scaled to unit energy, so the cabinets compare at similar
+IR is resampled if needed and scaled to unity gain, so the cabinets compare at similar
 loudness. `irs/fetch.sh` downloads four IRs (Vox AC30, Fender Twin Reverb, Marshall
 1960AHW, 4x12 with Vintage 30) and checks their hashes. They stay out of git because their
 licence does not allow redistribution: details in `irs/README.md`.

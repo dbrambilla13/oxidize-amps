@@ -7,11 +7,14 @@
 //!
 //! `score`: every manifest's captures against the amp as it stands, for the validation loop.
 //!
+//! `score-cab`: the same for the simulated cabinet, against measured IRs.
+//!
 //! `probe`, `compare`, `fit`: calibration against a reference amp or NAM capture (see
 //! docs/CALIBRATION.md).
 
 mod bench;
 mod cab;
+mod cab_set;
 mod fit;
 mod fit_set;
 mod probe;
@@ -22,7 +25,7 @@ use std::path::{Path, PathBuf};
 use amp_core::{
     Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
-    ReverbControls, ReverbKind,
+    ReverbControls, ReverbKind, SimCab,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -74,6 +77,14 @@ enum Command {
         /// The guitar DI (Daniele's DI.wav is the reference one).
         di: PathBuf,
     },
+    /// Write a simulated cabinet's impulse response at 48 kHz, for `render --ir`.
+    SimIr {
+        /// Output WAV.
+        output: PathBuf,
+        /// Controls away from their defaults: box, volume, back, speaker, mic, distance,
+        /// position or angle, then `=` and a number (a menu's choices count from 0).
+        settings: Vec<String>,
+    },
     /// Time every block of a DI through every archetype (knobs at noon, then Gain and Master
     /// at 10): mean, percentiles and the worst block against the buffer's budget.
     Bench {
@@ -102,6 +113,25 @@ enum Command {
         #[arg(long)]
         save: Option<PathBuf>,
         /// A previous `--save`, to print the change per amp and overall.
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+    },
+    /// Score the simulated cabinet against measured IRs (docs/CALIBRATION.md, "The simulated
+    /// cabinet").
+    ScoreCab {
+        /// The manifests, one per cabinet.
+        #[arg(required = true)]
+        manifests: Vec<PathBuf>,
+        /// Look for each IR's `free` controls first and print the manifest's lines with them.
+        #[arg(long)]
+        fit: bool,
+        /// Print each IR's difference per third-octave band.
+        #[arg(long)]
+        bands: bool,
+        /// Write each IR's distance here (TSV: set, capture, distance).
+        #[arg(long)]
+        save: Option<PathBuf>,
+        /// A previous `--save`, to print the change per set and overall.
         #[arg(long)]
         baseline: Option<PathBuf>,
     },
@@ -166,6 +196,23 @@ enum PositionArg {
     Bridge,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum BrightArg {
+    Off,
+    Mild,
+    Full,
+}
+
+impl From<BrightArg> for amp_core::Bright {
+    fn from(b: BrightArg) -> Self {
+        match b {
+            BrightArg::Off => Self::Off,
+            BrightArg::Mild => Self::Mild,
+            BrightArg::Full => Self::Full,
+        }
+    }
+}
+
 #[derive(clap::Args)]
 struct Args {
     /// Input WAV (dry guitar, ideally a DI recording). A sample of 1.0 is 1 V at the amp input.
@@ -203,6 +250,16 @@ struct Args {
     /// Jump the inputs: the guitar feeds both channels (Plexi 59).
     #[arg(long)]
     jumped: bool,
+    /// The power amp's low-end control, 0 to 10: Resonance (Lead 6160), Depth (Solo 100), Thump
+    /// (Little Box).
+    #[arg(long, default_value_t = 0.0)]
+    resonance: f32,
+    /// The Bright switch (Blackface Twin: off or full; Wreck Express: all three).
+    #[arg(long, value_enum, default_value = "off")]
+    bright: BrightArg,
+    /// Plug into the low-sensitivity input, on amps with one.
+    #[arg(long)]
+    low_input: bool,
     /// Switch on the green overdrive in front of the amp.
     #[arg(long)]
     od: bool,
@@ -498,6 +555,16 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
+        Command::SimIr { output, settings } => {
+            let mut cab = SimCab::default();
+            for setting in &settings {
+                let (control, value) = cab_set::setting(setting)?;
+                cab.set(control, value);
+            }
+            write_mono(&output, &cab.ir(probe::RATE), probe::RATE)?;
+            eprintln!("{}: {}", output.display(), cab.describe());
+            Ok(())
+        }
         Command::Probe { output } => {
             write_pcm24(&output, &probe::signal(), probe::RATE)?;
             eprintln!(
@@ -552,6 +619,19 @@ fn main() -> Result<()> {
             save,
             baseline,
         } => run_score(&manifests, save.as_deref(), baseline.as_deref()),
+        Command::ScoreCab {
+            manifests,
+            fit,
+            bands,
+            save,
+            baseline,
+        } => {
+            let mut sets = Vec::new();
+            for manifest in &manifests {
+                sets.push((stem(manifest), score_cab(manifest, fit, bands)?));
+            }
+            report(&sets, save.as_deref(), baseline.as_deref())
+        }
     }
 }
 
@@ -609,7 +689,63 @@ fn run_level(di: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A manifest's file name without its extension: the amp's or the cabinet's.
+fn stem(manifest: &Path) -> String {
+    let stem = manifest.file_stem().unwrap_or_default();
+    stem.to_string_lossy().to_string()
+}
+
 fn run_score(manifests: &[PathBuf], save: Option<&Path>, baseline: Option<&Path>) -> Result<()> {
+    let mut sets = Vec::new();
+    for manifest in manifests {
+        let text = std::fs::read_to_string(manifest)
+            .with_context(|| format!("reading {}", manifest.display()))?;
+        let mut set = fit_set::parse(
+            &text,
+            manifest.parent().unwrap_or(Path::new(".")),
+            |name| Style::from_str(name, true).ok().map(Into::into),
+            read_mono,
+        )?;
+        set.setup.oversampling = Factor::X4;
+        let distances = set.distances()?;
+        let names = set.captures.iter().map(|c| c.name.clone());
+        sets.push((stem(manifest), names.zip(distances).collect()));
+    }
+    report(&sets, save, baseline)
+}
+
+/// Each IR of a manifest and its distance from the simulated cabinet.
+fn score_cab(manifest: &Path, fit: bool, bands: bool) -> Result<Vec<(String, f64)>> {
+    let text = std::fs::read_to_string(manifest)
+        .with_context(|| format!("reading {}", manifest.display()))?;
+    let dir = manifest.parent().unwrap_or(Path::new("."));
+    let mut set = cab_set::parse(&text, dir, read_mono)?;
+    if bands {
+        let heads: String = cab_set::BANDS
+            .iter()
+            .map(|hz| format!("{hz:6.0}"))
+            .collect();
+        println!("{:<21} {heads}", "sim - IR, dB at Hz");
+    }
+    for c in &mut set {
+        if fit {
+            c.fit();
+            println!("{}", c.line());
+        }
+        if bands {
+            let row: String = c.error().iter().map(|v| format!("{v:6.1}")).collect();
+            println!("{:<21} {row}", c.name);
+        }
+    }
+    Ok(set.iter().map(|c| (c.name.clone(), c.distance())).collect())
+}
+
+/// Print each set's distances (with the change from `baseline`), and write them to `save`.
+fn report(
+    sets: &[(String, Vec<(String, f64)>)],
+    save: Option<&Path>,
+    baseline: Option<&Path>,
+) -> Result<()> {
     let old: Vec<(String, String, f64)> = match baseline {
         Some(path) => std::fs::read_to_string(path)
             .with_context(|| format!("reading {}", path.display()))?
@@ -623,36 +759,21 @@ fn run_score(manifests: &[PathBuf], save: Option<&Path>, baseline: Option<&Path>
     };
     let mut rows = String::new();
     let mut amps = Vec::new();
-    for manifest in manifests {
-        let amp = manifest
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
-        let text = std::fs::read_to_string(manifest)
-            .with_context(|| format!("reading {}", manifest.display()))?;
-        let mut set = fit_set::parse(
-            &text,
-            manifest.parent().unwrap_or(Path::new(".")),
-            |name| Style::from_str(name, true).ok().map(Into::into),
-            read_mono,
-        )?;
-        set.setup.oversampling = Factor::X4;
-        let distances = set.distances()?;
+    for (amp, distances) in sets {
         let (mut before, mut after) = (Vec::new(), Vec::new());
-        for (c, &d) in set.captures.iter().zip(&distances) {
-            rows.push_str(&format!("{amp}\t{}\t{d:.3}\n", c.name));
+        for (name, d) in distances {
+            rows.push_str(&format!("{amp}\t{}\t{d:.3}\n", name));
             let was = old
                 .iter()
-                .find(|o| o.0 == amp && o.1 == c.name)
+                .find(|o| o.0 == *amp && o.1 == *name)
                 .map(|o| o.2);
             match was {
                 Some(w) => {
-                    println!("{amp:>8} {:<12} {w:7.2} -> {d:7.2}", c.name);
+                    println!("{amp:>8} {:<12} {w:7.2} -> {d:7.2}", name);
                     before.push(w);
-                    after.push(d);
+                    after.push(*d);
                 }
-                None => println!("{amp:>8} {:<12} {d:7.2}", c.name),
+                None => println!("{amp:>8} {:<12} {d:7.2}", name),
             }
         }
         let mean = |x: &[f64]| x.iter().sum::<f64>() / x.len().max(1) as f64;
@@ -665,7 +786,11 @@ fn run_score(manifests: &[PathBuf], save: Option<&Path>, baseline: Option<&Path>
             );
             amps.push((b, a));
         } else {
-            println!("{amp:>8} {:<12} {:7.2}", "mean", mean(&distances));
+            println!(
+                "{amp:>8} {:<12} {:7.2}",
+                "mean",
+                mean(&distances.iter().map(|d| d.1).collect::<Vec<_>>())
+            );
         }
     }
     if !amps.is_empty() {
@@ -786,6 +911,9 @@ fn render(args: Args) -> Result<()> {
         output_db: args.output_db,
         speaker_load: !args.no_speaker_load,
         jumped: args.jumped,
+        resonance: args.resonance / 10.0,
+        bright: args.bright.into(),
+        low_input: args.low_input,
         overdrive: OverdriveControls {
             on: args.od,
             kind: args.od_type.into(),

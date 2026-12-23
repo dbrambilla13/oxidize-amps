@@ -2,21 +2,25 @@
 //! onto [`Controls`] and feeds blocks through.
 
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    Archetype, Controls, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
-    ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
-    ReverbControls, ReverbKind, ToneEqControls, delay, eq, filters, gate, mix, modulation,
+    Archetype, Bright, Chain, Controls, DelayControls, DelayKind, EqControls, FilterControls,
+    GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
+    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls, delay, eq,
+    filters, gate, mix, modulation,
 };
-use amp_ui::{BlockId, BlockKind, Grid};
+use amp_ui::{Binding, BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
 
 mod editor;
 
 use amp_ir as cab;
-use amp_ir::{CABS, CabShared, CabStage, LevelShared, LevelStage, RIG_BLOCK, Rig, RigControls};
+use amp_ir::{
+    CAB_STAGES, CABS, CabShared, CabStage, LevelShared, LevelStage, RIG_BLOCK, Rig, RigControls,
+    SIM_CABS,
+};
 
 pub struct AmpPlugin {
     params: Arc<AmpParams>,
@@ -24,8 +28,11 @@ pub struct AmpPlugin {
     rig: Rig,
     /// The grid the rig runs, the last one the audio thread could take.
     grid: Grid,
-    /// Each cabinet's IR, loaded off the audio thread.
-    shared: [Arc<CabShared>; CABS],
+    /// Each convolver's cabinet (in [`CAB_STAGES`]' order), loaded off the audio thread.
+    shared: [Arc<CabShared>; CAB_STAGES],
+    /// What each simulated cabinet was last computed for, and whether that is still going on.
+    sims: [SimCab; SIM_CABS],
+    sim_busy: Arc<[AtomicBool; SIM_CABS]>,
     levels: LevelStage,
     level_shared: Arc<LevelShared>,
     /// The layout has two inputs, so Input channel chooses between them.
@@ -293,6 +300,30 @@ impl From<ReverbType> for ReverbKind {
     }
 }
 
+/// The Bright switch, as the host shows it. Ids are saved in hosts' projects.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+pub(crate) enum BrightSwitch {
+    #[id = "off"]
+    #[name = "Off"]
+    Off,
+    #[id = "mild"]
+    #[name = "Mild"]
+    Mild,
+    #[id = "full"]
+    #[name = "Full"]
+    Full,
+}
+
+impl From<BrightSwitch> for Bright {
+    fn from(b: BrightSwitch) -> Self {
+        match b {
+            BrightSwitch::Off => Bright::Off,
+            BrightSwitch::Mild => Bright::Mild,
+            BrightSwitch::Full => Bright::Full,
+        }
+    }
+}
+
 impl From<Style> for Archetype {
     fn from(style: Style) -> Self {
         match style {
@@ -326,13 +357,37 @@ struct AmpKnobs {
     master: FloatParam,
     #[id = "output"]
     output_db: FloatParam,
+    /// Resonance, Depth or Thump. This and the two switches are hidden from the host on the
+    /// amps without them.
+    #[id = "resonance"]
+    resonance: FloatParam,
+    #[id = "bright"]
+    bright: EnumParam<BrightSwitch>,
+    #[id = "low_input"]
+    low_input: BoolParam,
 }
 
 impl AmpKnobs {
     /// `prefix` names the amp's copy ("" for the first, "Amp 2 " for the second).
-    fn new(prefix: &str) -> Self {
+    fn new(prefix: &str, style: Style) -> Self {
         let name = |n: &str| format!("{prefix}{n}");
+        let chain = Chain::for_archetype(style.into());
+        let mut resonance = knob_at(&name("Resonance"), 0.0);
+        if chain.power.depth.is_none() {
+            resonance = resonance.hide();
+        }
+        let mut bright = EnumParam::new(name("Bright"), BrightSwitch::Off);
+        if chain.bright.is_none() {
+            bright = bright.hide();
+        }
+        let mut low_input = BoolParam::new(name("Low input"), false);
+        if !chain.low_input {
+            low_input = low_input.hide();
+        }
         Self {
+            resonance,
+            bright,
+            low_input,
             gain: knob(&name("Gain")),
             bass: knob(&name("Bass")),
             mid: knob(&name("Mid")),
@@ -393,14 +448,14 @@ impl AmpBlock {
         let name = |n: &str| format!("{prefix}{n}");
         Self {
             style: EnumParam::new(name("Style"), Style::Clean),
-            clean: AmpKnobs::new(prefix),
-            crunch: AmpKnobs::new(prefix),
-            chime: AmpKnobs::new(prefix),
-            lead: AmpKnobs::new(prefix),
-            boutique: AmpKnobs::new(prefix),
-            modern: AmpKnobs::new(prefix),
-            american_lead: AmpKnobs::new(prefix),
-            boutique_lead: AmpKnobs::new(prefix),
+            clean: AmpKnobs::new(prefix, Style::Clean),
+            crunch: AmpKnobs::new(prefix, Style::Crunch),
+            chime: AmpKnobs::new(prefix, Style::Chime),
+            lead: AmpKnobs::new(prefix, Style::Lead),
+            boutique: AmpKnobs::new(prefix, Style::Boutique),
+            modern: AmpKnobs::new(prefix, Style::Modern),
+            american_lead: AmpKnobs::new(prefix, Style::AmericanLead),
+            boutique_lead: AmpKnobs::new(prefix, Style::BoutiqueLead),
             jumped: BoolParam::new(name("Jumped inputs"), false),
             amp_on: BoolParam::new(name("Amp"), true),
         }
@@ -500,7 +555,7 @@ impl DelayParams {
     }
 }
 
-/// A cabinet's own high-pass and low-pass, after its IR. Off by default.
+/// An IR's or a simulated cabinet's own high-pass and low-pass, after its IR. Off by default.
 #[derive(Params)]
 struct CabFilterParams {
     #[id = "cab_hpf_on"]
@@ -514,7 +569,7 @@ struct CabFilterParams {
 }
 
 impl CabFilterParams {
-    /// `name` is the copy's: "Cab", "Cab 2".
+    /// `name` is the block's: "IR", "Cab 2".
     fn new(name: &str) -> Self {
         Self {
             high_pass_on: BoolParam::new(format!("{name} high-pass"), false),
@@ -529,6 +584,145 @@ impl CabFilterParams {
                 filters::DEFAULT_LOW_PASS_HZ,
                 filters::LOW_PASS_HZ_RANGE,
             ),
+        }
+    }
+}
+
+/// Places in each of the simulated cabinet's menus as the host sees them, taken or not. Hosts store
+/// automation as position / (count - 1), so this must never change once released.
+const SIM_MENU_SLOTS: usize = 16;
+
+/// A simulated cabinet (the Cab block) and its own filters.
+#[derive(Params)]
+struct SimCabParams {
+    #[id = "sim_on"]
+    on: BoolParam,
+    #[id = "sim_box"]
+    cab_box: FloatParam,
+    #[id = "sim_vol"]
+    volume: FloatParam,
+    #[id = "sim_back"]
+    back: FloatParam,
+    #[id = "sim_spk"]
+    speaker: FloatParam,
+    #[id = "sim_mic"]
+    mic: FloatParam,
+    #[id = "sim_dist"]
+    distance: FloatParam,
+    #[id = "sim_pos"]
+    position: FloatParam,
+    #[id = "sim_ang"]
+    angle: FloatParam,
+    #[id = "sim_mic2"]
+    mic2: FloatParam,
+    #[id = "sim_dist2"]
+    distance2: FloatParam,
+    #[id = "sim_pos2"]
+    position2: FloatParam,
+    #[id = "sim_ang2"]
+    angle2: FloatParam,
+    #[id = "sim_blend"]
+    blend: FloatParam,
+    // A stepped float like the menus: the block's values are one list.
+    #[id = "sim_drive_on"]
+    drive_on: FloatParam,
+    #[id = "sim_drive"]
+    drive: FloatParam,
+    #[id = "sim_body_on"]
+    body_on: FloatParam,
+    #[id = "sim_wood"]
+    wood: FloatParam,
+    #[id = "sim_floor"]
+    floor: FloatParam,
+    #[nested(id_prefix = "sim")]
+    filters: CabFilterParams,
+}
+
+impl SimCabParams {
+    /// `name` is the copy's: "Cab", "Cab 2".
+    fn new(name: &str) -> Self {
+        let param = |label: &str, control: SimControl| {
+            let scale = Binding::SimCab(control).scale();
+            let (min, max) = match control.names() {
+                Some(_) => (0.0, (SIM_MENU_SLOTS - 1) as f32),
+                None => control.range(),
+            };
+            let range = if matches!(control, SimControl::Distance | SimControl::Distance2) {
+                FloatRange::Skewed {
+                    min,
+                    max,
+                    factor: FloatRange::skew_factor(-2.0),
+                }
+            } else {
+                FloatRange::Linear { min, max }
+            };
+            let param = FloatParam::new(format!("{name} {label}"), control.default_value(), range)
+                .with_value_to_string(Arc::new(move |v| match control.names() {
+                    // A place kept for later plays as the last choice there is.
+                    Some(names) if v as usize >= names.len() => {
+                        format!("Reserved {}", v as usize + 1)
+                    }
+                    _ => scale.format(scale.travel(v)),
+                }));
+            if control.names().is_some()
+                || matches!(control, SimControl::DriveOn | SimControl::BodyOn)
+            {
+                param.with_step_size(1.0)
+            } else {
+                param
+            }
+        };
+        Self {
+            on: BoolParam::new(name, true),
+            cab_box: param("box", SimControl::Box),
+            volume: param("box volume", SimControl::Volume),
+            back: param("back", SimControl::Back),
+            speaker: param("speaker", SimControl::Speaker),
+            mic: param("microphone", SimControl::Mic),
+            distance: param("distance", SimControl::Distance),
+            position: param("position", SimControl::Position),
+            angle: param("angle", SimControl::Angle),
+            mic2: param("microphone 2", SimControl::Mic2),
+            distance2: param("distance 2", SimControl::Distance2),
+            position2: param("position 2", SimControl::Position2),
+            angle2: param("angle 2", SimControl::Angle2),
+            blend: param("microphone blend", SimControl::Blend),
+            drive_on: param("speaker drive on", SimControl::DriveOn),
+            drive: param("speaker drive", SimControl::Drive),
+            body_on: param("wood and floor on", SimControl::BodyOn),
+            wood: param("wood", SimControl::Wood),
+            floor: param("floor", SimControl::Floor),
+            filters: CabFilterParams::new(name),
+        }
+    }
+
+    fn param(&self, control: SimControl) -> &FloatParam {
+        match control {
+            SimControl::Box => &self.cab_box,
+            SimControl::Volume => &self.volume,
+            SimControl::Back => &self.back,
+            SimControl::Speaker => &self.speaker,
+            SimControl::Mic => &self.mic,
+            SimControl::Distance => &self.distance,
+            SimControl::Position => &self.position,
+            SimControl::Angle => &self.angle,
+            SimControl::Mic2 => &self.mic2,
+            SimControl::Distance2 => &self.distance2,
+            SimControl::Position2 => &self.position2,
+            SimControl::Angle2 => &self.angle2,
+            SimControl::Blend => &self.blend,
+            SimControl::DriveOn => &self.drive_on,
+            SimControl::Drive => &self.drive,
+            SimControl::BodyOn => &self.body_on,
+            SimControl::Wood => &self.wood,
+            SimControl::Floor => &self.floor,
+        }
+    }
+
+    /// Real-time safe.
+    fn cab(&self) -> SimCab {
+        SimCab {
+            values: SimControl::ALL.map(|c| self.param(c).value()),
         }
     }
 }
@@ -783,10 +977,14 @@ struct AmpParams {
     cab: BoolParam,
     #[id = "cab2"]
     cab2: BoolParam,
-    #[nested(group = "Cab filters")]
+    #[nested(group = "IR filters")]
     cab_filters: CabFilterParams,
-    #[nested(id_prefix = "cab2", group = "Cab 2 filters")]
+    #[nested(id_prefix = "cab2", group = "IR 2 filters")]
     cab2_filters: CabFilterParams,
+    #[nested(group = "Cab")]
+    sim_cab: SimCabParams,
+    #[nested(id_prefix = "sim2", group = "Cab 2")]
+    sim_cab2: SimCabParams,
     /// The In block's noise gate.
     #[id = "gate_on"]
     gate_on: BoolParam,
@@ -884,13 +1082,13 @@ impl Blocks {
     const INPUT: u64 = 1;
     const OUTPUT: u64 = 1 << 1;
 
-    /// The bit of one copy of a block: eight per kind, after In and Out.
+    /// The bit of one copy of a block: four per kind, after In and Out.
     fn bit(id: BlockId) -> u64 {
         let kind = BlockKind::ALL
             .iter()
             .position(|&k| k == id.kind)
             .unwrap_or(0);
-        1 << (2 + 8 * kind + usize::from(id.copy))
+        1 << (2 + 4 * kind + usize::from(id.copy))
     }
 
     fn of(grid: &Grid) -> u64 {
@@ -1006,10 +1204,12 @@ impl Default for AmpParams {
             pedal2: PedalParams::new("Overdrive 2"),
             pedal3: PedalParams::new("Overdrive 3"),
             pedal4: PedalParams::new("Overdrive 4"),
-            cab: BoolParam::new("Cab", true),
-            cab2: BoolParam::new("Cab 2", true),
-            cab_filters: CabFilterParams::new("Cab"),
-            cab2_filters: CabFilterParams::new("Cab 2"),
+            cab: BoolParam::new("IR", true),
+            cab2: BoolParam::new("IR 2", true),
+            cab_filters: CabFilterParams::new("IR"),
+            cab2_filters: CabFilterParams::new("IR 2"),
+            sim_cab: SimCabParams::new("Cab"),
+            sim_cab2: SimCabParams::new("Cab 2"),
             gate_on: BoolParam::new("Gate", false),
             gate_threshold: FloatParam::new(
                 "Gate threshold",
@@ -1098,6 +1298,13 @@ impl AmpParams {
         }
     }
 
+    fn sim_cab(&self, copy: usize) -> &SimCabParams {
+        match copy {
+            0 => &self.sim_cab,
+            _ => &self.sim_cab2,
+        }
+    }
+
     fn cab_filters(&self, copy: usize) -> &CabFilterParams {
         match copy {
             0 => &self.cab_filters,
@@ -1174,6 +1381,9 @@ impl AmpParams {
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
             jumped: amp.jumped.value(),
+            resonance: knob(&k.resonance),
+            bright: k.bright.value().into(),
+            low_input: k.low_input.value(),
             overdrive: OverdriveControls::default(),
             amp_on: amp.amp_on.value() && self.has_block(BlockKind::Amp, copy),
             gate: self.gate(),
@@ -1310,8 +1520,12 @@ impl AmpParams {
         }
     }
 
-    fn cab_filter_controls(&self, copy: usize) -> FilterControls {
-        let f = self.cab_filters(copy);
+    /// For one of the rig's convolvers ([`CAB_STAGES`]).
+    fn cab_filter_controls(&self, stage: usize) -> FilterControls {
+        let f = match stage.checked_sub(CABS) {
+            None => self.cab_filters(stage),
+            Some(copy) => &self.sim_cab(copy).filters,
+        };
         FilterControls {
             high_pass: f.high_pass_on.value(),
             high_pass_hz: f.high_pass_hz.value(),
@@ -1340,8 +1554,9 @@ impl AmpParams {
             input_db: self.input_db.value(),
             pedals: std::array::from_fn(|i| self.pedal_controls(i)),
             amps: std::array::from_fn(|i| self.amp_controls(i)),
-            cabs_on: std::array::from_fn(|i| {
-                self.cab_on(i).value() && self.has_block(BlockKind::Cab, i)
+            cabs_on: std::array::from_fn(|i| match i.checked_sub(CABS) {
+                None => self.cab_on(i).value() && self.has_block(BlockKind::Cab, i),
+                Some(i) => self.sim_cab(i).on.value() && self.has_block(BlockKind::SimCab, i),
             }),
             cab_filters: std::array::from_fn(|i| self.cab_filter_controls(i)),
             delays: std::array::from_fn(|i| self.delay_controls(i)),
@@ -1368,6 +1583,8 @@ impl Default for AmpPlugin {
             rig: Rig::new(48_000.0),
             grid: Grid::default(),
             shared: std::array::from_fn(|_| Arc::new(CabShared::default())),
+            sims: [SimCab::default(); SIM_CABS],
+            sim_busy: Arc::default(),
             levels: LevelStage::new(48_000.0),
             level_shared: Arc::new(LevelShared::default()),
             stereo_in: false,
@@ -1407,10 +1624,20 @@ impl Plugin for AmpPlugin {
 
     type Editor = editor::Editor;
     type SysExMessage = ();
-    type BackgroundTask = ();
+    /// Compute this simulated cabinet: its controls have changed.
+    type BackgroundTask = usize;
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
+    }
+
+    fn task_executor(&mut self) -> TaskExecutor<Self> {
+        let (params, shared) = (self.params.clone(), self.shared.clone());
+        let busy = self.sim_busy.clone();
+        Box::new(move |copy| {
+            shared[CABS + copy].select_sim(&params.sim_cab(copy).cab());
+            busy[copy].store(false, Ordering::Release);
+        })
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
@@ -1435,9 +1662,9 @@ impl Plugin for AmpPlugin {
         self.grid = self.params.grid();
         *self.params.route.lock().unwrap_or_else(|e| e.into_inner()) = self.grid;
         self.rig.set_sample_rate(buffer_config.sample_rate);
-        for copy in 0..CABS {
-            self.rig.cabs[copy] = CabStage::new(buffer_config.sample_rate, RIG_BLOCK);
-            self.load_cab(copy, buffer_config.sample_rate as u32);
+        for stage in 0..CAB_STAGES {
+            self.rig.cabs[stage] = CabStage::new(buffer_config.sample_rate, RIG_BLOCK);
+            self.load_cab(stage, buffer_config.sample_rate as u32);
         }
         self.rig.set_controls(&self.params.rig());
         self.rig.reset();
@@ -1453,11 +1680,20 @@ impl Plugin for AmpPlugin {
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         self.rig.set_controls(&self.params.rig());
         for (cab, shared) in self.rig.cabs.iter_mut().zip(&self.shared) {
             cab.take_new(shared);
+        }
+        // A knob, a preset or automation moved the simulation: one computation at a time, and
+        // the last value always gets its own.
+        for copy in 0..SIM_CABS {
+            let sim = self.params.sim_cab(copy).cab();
+            if sim != self.sims[copy] && !self.sim_busy[copy].swap(true, Ordering::AcqRel) {
+                self.sims[copy] = sim;
+                context.execute_background(copy);
+            }
         }
         if let Ok(grid) = self.params.route.try_lock() {
             self.grid = *grid;
@@ -1489,19 +1725,11 @@ impl Plugin for AmpPlugin {
 }
 
 impl AmpPlugin {
-    /// Load cabinet `copy`'s saved IR (or, the first time, the first one in the folder) for
-    /// `sample_rate`. Runs in `activate`, off the audio thread.
-    fn load_cab(&mut self, copy: usize, sample_rate: u32) {
-        let shared = &self.shared[copy];
+    /// Load convolver `stage` for `sample_rate`: its simulated cabinet, or its saved IR (the
+    /// first time, the first one in the folder). Runs in `activate`, off the audio thread.
+    fn load_cab(&mut self, stage: usize, sample_rate: u32) {
+        let shared = &self.shared[stage];
         shared.sample_rate.store(sample_rate, Ordering::Relaxed);
-        let dir = cab::ir_dir();
-        let mut name = self.params.cab_ir(copy);
-        if name.is_empty()
-            && let Some(first) = cab::list_irs(&dir).into_iter().next()
-        {
-            name = first;
-            self.params.set_cab_ir(copy, &name);
-        }
         // A load from the window that the audio thread has not taken yet is superseded.
         let pending = {
             let mut slot = shared.slot.lock().unwrap_or_else(|e| e.into_inner());
@@ -1509,8 +1737,22 @@ impl AmpPlugin {
             slot.cab.take()
         };
         drop(pending);
-        let stage = &mut self.rig.cabs[copy];
-        stage.set(None);
+        let cabinet = &mut self.rig.cabs[stage];
+        cabinet.set(None);
+        if let Some(copy) = stage.checked_sub(CABS) {
+            let sim = self.params.sim_cab(copy).cab();
+            self.sims[copy] = sim;
+            cabinet.set(Some(Box::new(sim.cabinet(sample_rate))));
+            return;
+        }
+        let dir = cab::ir_dir();
+        let mut name = self.params.cab_ir(stage);
+        if name.is_empty()
+            && let Some(first) = cab::list_irs(&dir).into_iter().next()
+        {
+            name = first;
+            self.params.set_cab_ir(stage, &name);
+        }
         if name.is_empty() {
             shared.set_status(String::new());
             return;
@@ -1518,7 +1760,7 @@ impl AmpPlugin {
         match cab::load(&dir, &name, sample_rate) {
             Ok(cab) => {
                 shared.set_status(cab::describe(&cab, sample_rate));
-                stage.set(Some(Box::new(cab)));
+                cabinet.set(Some(Box::new(cab)));
             }
             Err(err) => shared.set_status(format!("{name}: {err}")),
         }
@@ -1580,13 +1822,37 @@ mod tests {
     }
 
     #[test]
+    fn the_cab_menus_have_their_final_length_and_reserved_places_play_safely() {
+        let params = AmpParams::default();
+        for control in SimControl::ALL {
+            let Some(names) = control.names() else {
+                continue;
+            };
+            assert!(names.len() <= SIM_MENU_SLOTS);
+            let param = params.sim_cab(0).param(control);
+            for (i, name) in names.iter().enumerate() {
+                assert_eq!(param.preview_plain(i as f32 / 15.0), i as f32);
+                assert_eq!(
+                    param.normalized_value_to_string(i as f32 / 15.0, false),
+                    *name
+                );
+            }
+            assert_eq!(param.normalized_value_to_string(1.0, false), "Reserved 16");
+            let mut cab = SimCab::default();
+            cab.set(control, param.preview_plain(1.0));
+            assert_eq!(cab.get(control), (names.len() - 1) as f32);
+        }
+    }
+
+    #[test]
     fn defaults_are_noon() {
         let c = AmpParams::default().amp_controls(0);
         assert_eq!(c.archetype, Archetype::AmericanClean);
         assert_eq!(c.gain, 0.5);
         assert_eq!(c.input_db, DEFAULT_INPUT_DB);
         assert!(c.speaker_load);
-        assert!(!c.jumped);
+        assert!(!c.jumped && !c.low_input);
+        assert_eq!((c.resonance, c.bright), (0.0, Bright::Off));
     }
 
     #[test]
@@ -1630,6 +1896,12 @@ mod tests {
         for id in [
             "style",
             "jumped",
+            "resonance",
+            "bright",
+            "low_input",
+            "modern_resonance",
+            "boutique_bright",
+            "amp2_lead_low_input",
             "amp_on",
             "od_on",
             "od_drive",
@@ -1651,6 +1923,28 @@ mod tests {
             "cab_lpf_hz",
             "cab2_cab_hpf_on",
             "cab2_cab_lpf_hz",
+            "sim_on",
+            "sim_box",
+            "sim_vol",
+            "sim_back",
+            "sim_spk",
+            "sim_mic",
+            "sim_dist",
+            "sim_pos",
+            "sim_ang",
+            "sim_mic2",
+            "sim_dist2",
+            "sim_pos2",
+            "sim_ang2",
+            "sim_blend",
+            "sim_drive_on",
+            "sim_drive",
+            "sim_body_on",
+            "sim_wood",
+            "sim_floor",
+            "sim_cab_hpf_on",
+            "sim2_sim_on",
+            "sim2_sim_cab_lpf_hz",
             "hpf_on",
             "hpf_hz",
             "lpf_on",

@@ -4,7 +4,7 @@ members = ["amp-core", "amp-ir", "amp-ui", "amp-ui-egui", "amp-cli", "amp-plugin
 default-members = ["amp-core", "amp-ir", "amp-ui", "amp-ui-egui", "amp-cli", "amp-plugin", "amp-app"]
 
 [workspace.package]
-version = "0.4.0-beta.3"
+version = "0.5.0-beta.1"
 edition = "2024"
 rust-version = "1.95"
 publish = false

@@ -3,7 +3,7 @@
 //! has only the controls its original has: the others stay in the model, held at noon
 //! ([`amp_core::Controls::without_absent_knobs`]).
 
-use amp_core::{Archetype, ModulationKind, OverdriveKind};
+use amp_core::{Archetype, ModulationKind, OverdriveKind, SimControl};
 
 use crate::face::{
     AmpControl::*, Binding, Control, ControlKind, Face, Ink, PEDAL_KINDS, Rect, Shape, TextSize, pt,
@@ -21,9 +21,14 @@ const ROW_X1: f32 = 476.0;
 const ROW_Y: f32 = 180.0;
 const R: f32 = 20.0;
 
-/// Centre of item `i` of `n` in the knob row.
+/// Centre of item `i` of `n` in the knob row. Seven spread wider, for their names.
 const fn row_x(i: usize, n: usize) -> f32 {
-    ROW_X0 + i as f32 * (ROW_X1 - ROW_X0) / (n - 1) as f32
+    let (x0, x1) = if n > 6 {
+        (ROW_X0 - 14.0, ROW_X1 + 4.0)
+    } else {
+        (ROW_X0, ROW_X1)
+    };
+    x0 + i as f32 * (x1 - x0) / (n - 1) as f32
 }
 
 const fn head_knob(
@@ -47,7 +52,26 @@ const POWER: Control = Control::widget(
     Rect::new(524.0, 174.0, 536.0, 186.0),
 );
 
-static HEAD_DRAWING: [Shape; 9] = [
+/// The high and low inputs, over the jack.
+const INPUTS: Control = Control::widget(
+    ControlKind::Choice,
+    "Input",
+    Rect::new(30.0, 148.0, 70.0, 163.0),
+)
+.bound(Binding::LowInput);
+
+/// A switch at place `i` of `n` in the knob row.
+const fn head_toggle(label: &'static str, i: usize, n: usize, binding: Binding) -> Control {
+    let x = row_x(i, n);
+    Control::widget(
+        ControlKind::Toggle,
+        label,
+        Rect::new(x - 14.0, ROW_Y - 20.0, x + 14.0, ROW_Y + 20.0),
+    )
+    .bound(binding)
+}
+
+const HEAD: [Shape; 9] = [
     // Handle and cabinet.
     Shape::Rect {
         rect: Rect::new(230.0, 6.0, 370.0, 20.0),
@@ -100,10 +124,29 @@ static HEAD_DRAWING: [Shape; 9] = [
     },
 ];
 
+static HEAD_DRAWING: [Shape; 9] = HEAD;
+/// With the name of the Wreck's three-position Bright switch.
+static BRIGHT_HEAD_DRAWING: [Shape; 10] = {
+    let name = Shape::Text {
+        at: pt(row_x(0, 6), 212.0),
+        text: "BRIGHT",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    };
+    let mut drawing = [name; 10];
+    let mut i = 0;
+    while i < HEAD.len() {
+        drawing[i] = HEAD[i];
+        i += 1;
+    }
+    drawing
+};
+
 /// Reference: AC30 Top Boost (Volume, Treble, Bass, Cut); the Cut is Presence turned round. The
 /// original has no Mid (the 10k is fixed) and no master: the model holds both at noon.
-static CHIME: [Control; 6] = [
+static CHIME: [Control; 7] = [
     MODEL,
+    INPUTS,
     head_knob("Volume", 0, 4, Gain),
     head_knob("Treble", 1, 4, Treble),
     head_knob("Bass", 2, 4, Bass),
@@ -111,43 +154,37 @@ static CHIME: [Control; 6] = [
     POWER,
 ];
 
-/// Reference: Twin Reverb, Vibrato channel (Volume, Treble, Middle, Bass). The original has
-/// neither Presence nor a master: the model holds both at noon. Reverb and vibrato are not
-/// modelled.
-static CLEAN: [Control; 6] = [
+/// Reference: Twin Reverb, Vibrato channel (Bright, Volume, Treble, Middle, Bass). The
+/// original has neither Presence nor a master: the model holds both at noon. Reverb and vibrato
+/// are not modelled.
+static CLEAN: [Control; 8] = [
     MODEL,
-    head_knob("Volume", 0, 4, Gain),
-    head_knob("Treble", 1, 4, Treble),
-    head_knob("Middle", 2, 4, Mid),
-    head_knob("Bass", 3, 4, Bass),
+    INPUTS,
+    head_toggle("Bright", 0, 5, Binding::Bright),
+    head_knob("Volume", 1, 5, Gain),
+    head_knob("Treble", 2, 5, Treble),
+    head_knob("Middle", 3, 5, Mid),
+    head_knob("Bass", 4, 5, Bass),
     POWER,
 ];
 
 /// Reference: 1959 Super Lead (Presence, Bass, Middle, Treble, Volume I); the jumper cable
 /// feeds the normal channel too. The original has no master: the model holds it at noon.
 /// Volume II comes later.
-static CRUNCH: [Control; 8] = [
+static CRUNCH: [Control; 9] = [
     MODEL,
+    INPUTS,
     head_knob("Presence", 0, 6, Presence),
     head_knob("Bass", 1, 6, Bass),
     head_knob("Middle", 2, 6, Mid),
     head_knob("Treble", 3, 6, Treble),
     head_knob("Volume I", 4, 6, Gain),
-    Control::widget(
-        ControlKind::Toggle,
-        "Jumper",
-        Rect::new(
-            row_x(5, 6) - 14.0,
-            ROW_Y - 20.0,
-            row_x(5, 6) + 14.0,
-            ROW_Y + 20.0,
-        ),
-    )
-    .bound(Binding::Jumped),
+    head_toggle("Jumper", 5, 6, Binding::Jumped),
     POWER,
 ];
 
-/// Reference: JCM800 2203 (Presence, Bass, Middle, Treble, Master, Pre-amp).
+/// Reference: JCM800 2203 (Presence, Bass, Middle, Treble, Master, Pre-amp). High input only:
+/// the low one skips a whole tube, too quiet to be useful.
 static LEAD: [Control; 8] = [
     MODEL,
     head_knob("Presence", 0, 6, Presence),
@@ -159,54 +196,70 @@ static LEAD: [Control; 8] = [
     POWER,
 ];
 
-/// Reference: Trainwreck Express (Volume, Treble, Middle, Bass, Presence). The original has no
+/// Reference: Trainwreck Express (Bright, Volume, Treble, Middle, Bass, Presence). Bright
+/// has three positions: off in the middle, 100 or 500 pF at the ends. The original has no
 /// master: the model holds it at noon.
-static BOUTIQUE: [Control; 7] = [
+static BOUTIQUE: [Control; 8] = [
     MODEL,
-    head_knob("Volume", 0, 5, Gain),
-    head_knob("Treble", 1, 5, Treble),
-    head_knob("Middle", 2, 5, Mid),
-    head_knob("Bass", 3, 5, Bass),
-    head_knob("Presence", 4, 5, Presence),
+    Control::widget(
+        ControlKind::Choice,
+        "Bright",
+        Rect::new(
+            row_x(0, 6) - 40.0,
+            ROW_Y - 9.0,
+            row_x(0, 6) + 40.0,
+            ROW_Y + 9.0,
+        ),
+    )
+    .bound(Binding::Bright),
+    head_knob("Volume", 1, 6, Gain),
+    head_knob("Treble", 2, 6, Treble),
+    head_knob("Middle", 3, 6, Mid),
+    head_knob("Bass", 4, 6, Bass),
+    head_knob("Presence", 5, 6, Presence),
     POWER,
 ];
 
-/// Reference: 5150 lead channel (Pre Gain, Low, Mid, High, Post Gain, Presence). Resonance is
-/// not modelled.
-static MODERN: [Control; 8] = [
+/// Reference: 5150 lead channel (Pre Gain, Low, Mid, High, Post Gain, Resonance,
+/// Presence). The high input is the high-gain one.
+static MODERN: [Control; 10] = [
     MODEL,
-    head_knob("Pre Gain", 0, 6, Gain),
-    head_knob("Low", 1, 6, Bass),
-    head_knob("Mid", 2, 6, Mid),
-    head_knob("High", 3, 6, Treble),
-    head_knob("Post Gain", 4, 6, Master),
-    head_knob("Presence", 5, 6, Presence),
+    INPUTS,
+    head_knob("Pre Gain", 0, 7, Gain),
+    head_knob("Low", 1, 7, Bass),
+    head_knob("Mid", 2, 7, Mid),
+    head_knob("High", 3, 7, Treble),
+    head_knob("Post Gain", 4, 7, Master),
+    head_knob("Resonance", 5, 7, Resonance),
+    head_knob("Presence", 6, 7, Presence),
     POWER,
 ];
 
 /// Reference: SLO-100, overdrive channel (Preamp, Bass, Middle, Treble, Master, Presence).
-/// Depth is not modelled.
-static AMERICAN_LEAD: [Control; 8] = [
+/// Depth is on the back.
+static AMERICAN_LEAD: [Control; 9] = [
     MODEL,
-    head_knob("Preamp", 0, 6, Gain),
-    head_knob("Bass", 1, 6, Bass),
-    head_knob("Middle", 2, 6, Mid),
-    head_knob("Treble", 3, 6, Treble),
-    head_knob("Master", 4, 6, Master),
-    head_knob("Presence", 5, 6, Presence),
+    head_knob("Preamp", 0, 7, Gain),
+    head_knob("Bass", 1, 7, Bass),
+    head_knob("Middle", 2, 7, Mid),
+    head_knob("Treble", 3, 7, Treble),
+    head_knob("Master", 4, 7, Master),
+    head_knob("Presence", 5, 7, Presence),
+    head_knob("Depth", 6, 7, Resonance),
     POWER,
 ];
 
-/// Reference: Small Box, channel 2 (Presence, Bass, Middle, Treble, Volume, Gain). Thump and
-/// the bright switch are not modelled.
-static BOUTIQUE_LEAD: [Control; 8] = [
+/// Reference: Small Box, channel 2 (Presence, Bass, Middle, Treble, Volume, Gain). Thump comes
+/// last; the Bright switch belongs to channel 1.
+static BOUTIQUE_LEAD: [Control; 9] = [
     MODEL,
-    head_knob("Presence", 0, 6, Presence),
-    head_knob("Bass", 1, 6, Bass),
-    head_knob("Middle", 2, 6, Mid),
-    head_knob("Treble", 3, 6, Treble),
-    head_knob("Volume", 4, 6, Master),
-    head_knob("Gain", 5, 6, Gain),
+    head_knob("Presence", 0, 7, Presence),
+    head_knob("Bass", 1, 7, Bass),
+    head_knob("Middle", 2, 7, Mid),
+    head_knob("Treble", 3, 7, Treble),
+    head_knob("Volume", 4, 7, Master),
+    head_knob("Gain", 5, 7, Gain),
+    head_knob("Thump", 6, 7, Resonance),
     POWER,
 ];
 
@@ -225,7 +278,10 @@ pub fn amp(archetype: Archetype) -> Face {
     Face {
         width: HEAD_W,
         height: HEAD_H,
-        drawing: &HEAD_DRAWING,
+        drawing: match archetype {
+            Archetype::BoutiqueCrunch => &BRIGHT_HEAD_DRAWING,
+            _ => &HEAD_DRAWING,
+        },
         controls,
         power: Some(Binding::AmpOn),
     }
@@ -805,6 +861,122 @@ static CAB: [Control; 9] = [
     .bound(Binding::CabLowPassOn),
 ];
 
+/// The simulated cabinet: the box from the front and from the side with its microphones, what it
+/// is beside them, the two microphones on the right, its filters under all.
+const SIM_W: f32 = 1200.0;
+const SIM_H: f32 = 588.0;
+/// The middle column's edges, and its two halves'.
+const SIDE_X: (f32, f32) = (454.0, 844.0);
+const HALF_X: (f32, f32) = (642.0, 656.0);
+
+const fn small_text(x: f32, y: f32, text: &'static str) -> Shape {
+    Shape::Text {
+        at: pt(x, y),
+        text,
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    }
+}
+
+static SIM_CAB_DRAWING: [Shape; 15] = [
+    // The block's outline: what is inside it hides the chain behind.
+    Shape::Rect {
+        rect: Rect::new(4.0, 4.0, SIM_W - 4.0, SIM_H - 4.0),
+        radius: 12.0,
+        ink: Ink::Primary,
+    },
+    small_text(548.0, 296.0, "CABINET"),
+    small_text(750.0, 296.0, "BACK"),
+    small_text(548.0, 364.0, "SPEAKER"),
+    Shape::Line(pt(868.0, 72.0), pt(868.0, 456.0), Ink::Secondary),
+    small_text(MIC_X.1, 88.0, "MICROPHONE 1"),
+    small_text(MIC_X.1, 324.0, "MICROPHONE 2"),
+    // The speaker being pushed, the box and the floor, and the cabinet's filters.
+    Shape::Line(pt(24.0, 480.0), pt(SIM_W - 24.0, 480.0), Ink::Secondary),
+    Shape::Line(pt(290.0, 492.0), pt(290.0, 568.0), Ink::Secondary),
+    Shape::Line(pt(630.0, 492.0), pt(630.0, 568.0), Ink::Secondary),
+    Shape::Line(pt(910.0, 492.0), pt(910.0, 568.0), Ink::Secondary),
+    small_text(150.0, 498.0, "SPEAKER DRIVE"),
+    small_text(460.0, 498.0, "WOOD AND FLOOR"),
+    small_text(770.0, 498.0, "HIGH-PASS"),
+    small_text(1050.0, 498.0, "LOW-PASS"),
+];
+
+static SIM_CAB: [Control; 25] = [
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(1142.0, 20.0, 1170.0, 58.0),
+    )
+    .bound(Binding::SimCabOn),
+    Control::widget(
+        ControlKind::CabFront,
+        "Microphone",
+        Rect::new(24.0, 46.0, 424.0, 446.0),
+    )
+    .bound(Binding::SimCab(SimControl::Position)),
+    Control::widget(
+        ControlKind::CabSide,
+        "Microphone distance",
+        Rect::new(SIDE_X.0, 84.0, SIDE_X.1, 270.0),
+    )
+    .bound(Binding::SimCab(SimControl::Distance)),
+    sim_menu("Cabinet", SIDE_X.0, HALF_X.0, 304.0, SimControl::Box),
+    sim_menu("Back", HALF_X.1, SIDE_X.1, 304.0, SimControl::Back),
+    sim_menu("Speaker", SIDE_X.0, HALF_X.0, 372.0, SimControl::Speaker),
+    sim_knob("Box volume", 750.0, 385.0, SimControl::Volume),
+    sim_menu("Microphone 1", 892.0, 1176.0, 96.0, SimControl::Mic),
+    sim_knob("Distance", MIC_X.0, 164.0, SimControl::Distance),
+    sim_knob("Position", MIC_X.1, 164.0, SimControl::Position),
+    sim_knob("Angle", MIC_X.2, 164.0, SimControl::Angle),
+    sim_knob("Mic 1 / 2", MIC_X.1, 254.0, SimControl::Blend),
+    sim_menu("Microphone 2", 892.0, 1176.0, 332.0, SimControl::Mic2),
+    sim_knob("Distance", MIC_X.0, 400.0, SimControl::Distance2),
+    sim_knob("Position", MIC_X.1, 400.0, SimControl::Position2),
+    sim_knob("Angle", MIC_X.2, 400.0, SimControl::Angle2),
+    sim_knob("Drive", 115.0, 530.0, SimControl::Drive),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(167.0, 514.0, 195.0, 550.0),
+    )
+    .bound(Binding::SimCab(SimControl::DriveOn)),
+    sim_knob("Wood", 390.0, 530.0, SimControl::Wood),
+    sim_knob("Floor", 470.0, 530.0, SimControl::Floor),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(522.0, 514.0, 550.0, 550.0),
+    )
+    .bound(Binding::SimCab(SimControl::BodyOn)),
+    Control::knob("Frequency", 735.0, 530.0, 20.0, Binding::SimCabHighPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(787.0, 514.0, 815.0, 550.0),
+    )
+    .bound(Binding::SimCabHighPassOn),
+    Control::knob("Frequency", 1015.0, 530.0, 20.0, Binding::SimCabLowPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(1067.0, 514.0, 1095.0, 550.0),
+    )
+    .bound(Binding::SimCabLowPassOn),
+];
+
+/// The microphones' column: its three knobs across.
+const MIC_X: (f32, f32, f32) = (934.0, 1034.0, 1134.0);
+
+const fn sim_menu(label: &'static str, x0: f32, x1: f32, y: f32, control: SimControl) -> Control {
+    Control::widget(ControlKind::Menu, label, Rect::new(x0, y, x1, y + 26.0))
+        .bound(Binding::SimCab(control))
+}
+
+const fn sim_knob(label: &'static str, x: f32, y: f32, control: SimControl) -> Control {
+    Control::knob(label, x, y, 20.0, Binding::SimCab(control))
+}
+
 /// The In block: the guitar's jack and the noise gate.
 const END_W: f32 = 300.0;
 const END_H: f32 = 260.0;
@@ -1020,6 +1192,13 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             controls: &CAB,
             power: Some(Binding::CabOn),
         },
+        BlockKind::SimCab => Face {
+            width: SIM_W,
+            height: SIM_H,
+            drawing: &SIM_CAB_DRAWING,
+            controls: &SIM_CAB,
+            power: Some(Binding::SimCabOn),
+        },
         BlockKind::Delay => Face {
             width: PEDAL_W,
             height: PEDAL_H,
@@ -1165,8 +1344,18 @@ mod tests {
         );
         assert_eq!(
             labels(Archetype::ModernHighGain),
-            ["Pre Gain", "Low", "Mid", "High", "Post Gain", "Presence"]
+            [
+                "Pre Gain",
+                "Low",
+                "Mid",
+                "High",
+                "Post Gain",
+                "Resonance",
+                "Presence"
+            ]
         );
+        assert_eq!(labels(Archetype::AmericanLead).last(), Some(&"Depth"));
+        assert_eq!(labels(Archetype::BoutiqueLead).last(), Some(&"Thump"));
     }
 
     #[test]
@@ -1281,6 +1470,23 @@ mod tests {
                 let expected = if drawn { 0.9 } else { 0.5 };
                 assert_eq!(value, expected, "{archetype:?} {control:?}");
             }
+        }
+    }
+
+    /// A panel has the low-end knob, the Bright switch and the two inputs exactly where the
+    /// amp's circuit does.
+    #[test]
+    fn switches_are_drawn_where_the_circuit_has_them() {
+        for archetype in Archetype::ALL {
+            let chain = amp_core::Chain::for_archetype(archetype);
+            let drawn = |b| amp(archetype).controls.iter().any(|c| c.binding == Some(b));
+            assert_eq!(
+                drawn(Binding::Amp(Resonance)),
+                chain.power.depth.is_some(),
+                "{archetype:?}"
+            );
+            assert_eq!(drawn(Binding::Bright), chain.bright.is_some());
+            assert_eq!(drawn(Binding::LowInput), chain.low_input);
         }
     }
 

@@ -18,8 +18,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use amp_core::{Archetype, Calibration};
-use amp_ir::{CABS, CalibrationState};
+use amp_core::{Archetype, Calibration, SimCab};
+use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use eframe::egui::{self, RichText};
@@ -105,6 +105,7 @@ struct Selected {
     pedal: usize,
     amp: usize,
     cab: usize,
+    sim_cab: usize,
     delay: usize,
     reverb: usize,
     modulation: usize,
@@ -182,11 +183,25 @@ impl App {
             }
             Err(err) => self.engine_error = Some(err),
         }
-        for (copy, cab) in self.shared.cabs.iter().enumerate() {
-            cab.select(&self.ir_dir, self.settings.amp.cab(copy).1);
+        self.load_irs();
+        for copy in 0..SIM_CABS {
+            self.load_sim(copy);
         }
         self.applied = self.settings.clone();
         self.settings.save();
+    }
+
+    /// Offer every IR block's file to the audio thread.
+    fn load_irs(&self) {
+        for (copy, cab) in self.shared.cabs.iter().take(CABS).enumerate() {
+            cab.select(&self.ir_dir, self.settings.amp.cab(copy).1);
+        }
+    }
+
+    /// Compute simulated cabinet `copy` as it is set and offer it to the audio thread.
+    fn load_sim(&self, copy: usize) {
+        let values = self.settings.amp.sim_cabs[copy].values;
+        self.shared.cabs[CABS + copy].select_sim(&SimCab { values });
     }
 
     /// Stop the running streams now and schedule reopening them after `RESTART_DELAY`,
@@ -214,10 +229,16 @@ impl App {
         if self.settings == self.applied {
             return;
         }
-        for (copy, cab) in self.shared.cabs.iter().enumerate() {
+        for (copy, cab) in self.shared.cabs.iter().take(CABS).enumerate() {
             let ir = self.settings.amp.cab(copy).1;
             if ir != self.applied.amp.cab(copy).1 {
                 cab.select(&self.ir_dir, ir);
+            }
+        }
+        for copy in 0..SIM_CABS {
+            let sims = [&self.settings, &self.applied].map(|s| &s.amp.sim_cabs[copy].values);
+            if sims[0] != sims[1] {
+                self.load_sim(copy);
             }
         }
         if let Ok(mut c) = self.shared.controls.lock() {
@@ -488,6 +509,7 @@ impl Host for App {
         let delay = amp.delay(sel.delay);
         let reverb = amp.reverb(sel.reverb);
         let modulation = amp.modulation(sel.modulation);
+        let sim = &amp.sim_cabs[sel.sim_cab];
         match binding {
             Binding::Amp(control) => match control {
                 AmpControl::Gain => k.gain / 10.0,
@@ -496,10 +518,13 @@ impl Host for App {
                 AmpControl::Treble => k.treble / 10.0,
                 AmpControl::Presence => k.presence / 10.0,
                 AmpControl::Master => k.master / 10.0,
+                AmpControl::Resonance => k.resonance / 10.0,
             },
             Binding::Output => binding.scale().travel(k.output_db),
             Binding::SpeakerLoad => f32::from(u8::from(amp.speaker_load)),
             Binding::Jumped => f32::from(u8::from(model.jumped)),
+            Binding::Bright => binding.scale().travel(f32::from(k.bright)),
+            Binding::LowInput => f32::from(u8::from(k.low_input)),
             Binding::PedalOn => f32::from(u8::from(pedal.on)),
             Binding::PedalType => binding.scale().travel(pedal.kind.index() as f32),
             Binding::PedalDrive => pedal.drive / 10.0,
@@ -521,6 +546,12 @@ impl Host for App {
                 .travel(amp.cab_filters[sel.cab].high_pass_hz),
             Binding::CabLowPassOn => f32::from(u8::from(amp.cab_filters[sel.cab].low_pass)),
             Binding::CabLowPassHz => binding.scale().travel(amp.cab_filters[sel.cab].low_pass_hz),
+            Binding::SimCabOn => f32::from(u8::from(sim.on)),
+            Binding::SimCab(c) => binding.scale().travel(sim.values[c as usize]),
+            Binding::SimCabHighPassOn => f32::from(u8::from(sim.filters.high_pass)),
+            Binding::SimCabHighPassHz => binding.scale().travel(sim.filters.high_pass_hz),
+            Binding::SimCabLowPassOn => f32::from(u8::from(sim.filters.low_pass)),
+            Binding::SimCabLowPassHz => binding.scale().travel(sim.filters.low_pass_hz),
             Binding::OutEqOn => f32::from(u8::from(amp.eq.on)),
             Binding::OutEqBand(i) => binding.scale().travel(amp.eq.bands_db[eq_band(i)]),
             Binding::OutEqLevel => binding.scale().travel(amp.eq.level_db),
@@ -587,6 +618,7 @@ impl Host for App {
                     AmpControl::Treble => k.treble = knob,
                     AmpControl::Presence => k.presence = knob,
                     AmpControl::Master => k.master = knob,
+                    AmpControl::Resonance => k.resonance = knob,
                 }
             }
             Binding::Output => {
@@ -594,6 +626,10 @@ impl Host for App {
             }
             Binding::SpeakerLoad => amp.speaker_load = on,
             Binding::Jumped => amp.model_mut(sel.amp).jumped = on,
+            Binding::Bright => {
+                amp.model_mut(sel.amp).knobs_mut().bright = binding.scale().plain(value) as u8
+            }
+            Binding::LowInput => amp.model_mut(sel.amp).knobs_mut().low_input = on,
             Binding::PedalOn => amp.pedal_mut(sel.pedal).on = on,
             Binding::PedalType => {
                 amp.pedal_mut(sel.pedal).kind =
@@ -619,6 +655,18 @@ impl Host for App {
             Binding::CabLowPassOn => amp.cab_filters[sel.cab].low_pass = on,
             Binding::CabLowPassHz => {
                 amp.cab_filters[sel.cab].low_pass_hz = binding.scale().plain(value)
+            }
+            Binding::SimCabOn => amp.sim_cabs[sel.sim_cab].on = on,
+            Binding::SimCab(c) => {
+                amp.sim_cabs[sel.sim_cab].values[c as usize] = binding.scale().plain(value)
+            }
+            Binding::SimCabHighPassOn => amp.sim_cabs[sel.sim_cab].filters.high_pass = on,
+            Binding::SimCabHighPassHz => {
+                amp.sim_cabs[sel.sim_cab].filters.high_pass_hz = binding.scale().plain(value)
+            }
+            Binding::SimCabLowPassOn => amp.sim_cabs[sel.sim_cab].filters.low_pass = on,
+            Binding::SimCabLowPassHz => {
+                amp.sim_cabs[sel.sim_cab].filters.low_pass_hz = binding.scale().plain(value)
             }
             Binding::OutEqOn => amp.eq.on = on,
             Binding::OutEqBand(i) => amp.eq.bands_db[eq_band(i)] = binding.scale().plain(value),
@@ -684,6 +732,7 @@ impl Host for App {
             BlockKind::Overdrive => self.selected.pedal = copy,
             BlockKind::Amp => self.selected.amp = copy,
             BlockKind::Cab => self.selected.cab = copy,
+            BlockKind::SimCab => self.selected.sim_cab = copy,
             BlockKind::Delay => self.selected.delay = copy,
             BlockKind::Modulation => self.selected.modulation = copy,
             BlockKind::Eq => self.selected.eq = copy,
@@ -723,9 +772,7 @@ impl Host for App {
     fn rescan_irs(&mut self) {
         self.irs = amp_ir::list_irs(&self.ir_dir);
         // A file that was missing may be there now.
-        for (copy, cab) in self.shared.cabs.iter().enumerate() {
-            cab.select(&self.ir_dir, self.settings.amp.cab(copy).1);
-        }
+        self.load_irs();
     }
 
     fn open_ir_folder(&self) {
@@ -963,6 +1010,7 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use amp_core::SimControl;
     use settings::Style;
 
     fn test_app() -> App {
@@ -1091,6 +1139,14 @@ mod tests {
         assert!(amp.more_pedals[2].on && !amp.pedal.on);
         assert_eq!(amp.cab2_ir, "cab.wav");
         assert!(!amp.cab2 && amp.cab);
+
+        // The Cab block is one of its own: the IR blocks keep their switch.
+        app.select(BlockId::new(BlockKind::SimCab, 1));
+        app.set(Binding::SimCab(SimControl::Back), 1.0);
+        app.set(Binding::SimCabOn, 0.0);
+        let amp = &app.settings.amp;
+        assert_eq!(amp.sim_cabs[1].values[SimControl::Back as usize], 2.0);
+        assert!(!amp.sim_cabs[1].on && amp.sim_cabs[0].on && amp.cab);
 
         app.select(BlockId::new(BlockKind::Amp, 0));
         assert_eq!(app.archetype(), Archetype::AmericanClean);

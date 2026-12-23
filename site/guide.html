@@ -45,7 +45,7 @@
     <ol>
       <li>Install it (see <a href="./#install">Install</a>) and open the app, or add <b>VST3: Oxidize Amps</b> to a track with your guitar as its input.</li>
       <li>Press <b>Auto</b> next to <b>Input</b> and strum as hard as you play for six seconds: the input is now set for your guitar and interface.</li>
-      <li>Pick an amp with the <b>Model</b> selector on the head, and an impulse response in the cabinet. Without a cabinet the sound is harsh.</li>
+      <li>Pick an amp with the <b>Model</b> selector on the head, and an impulse response in the IR block (or put a Cab block in its place). Without a cabinet the sound is harsh.</li>
       <li>Every knob starts at noon, which sounds typical of that amp, and all amps play at the same loudness there, so you can switch between them freely.</li>
     </ol>
 
@@ -57,10 +57,10 @@
       <li>The window is a grid of blocks between <b>In</b> and <b>Out</b>; the signal flows left to right.</li>
       <li><b>Click</b> a block to open its panel; click the blurred chain around it to go back.</li>
       <li><b>Drag</b> a block to another cell to change the order. The <b>+</b> of an empty cell adds a block: pick a category, then a model. <b>×</b> takes it out.</li>
-      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cabinet, delay, modulation, reverb) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
+      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cab, IR, delay, modulation, reverb) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. Add or remove columns and branches with <b>+</b> and <b>−</b>.</li>
-      <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabinets, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
+      <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabs, 2 IRs, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
       <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default.</li>
     </ul>
 
@@ -83,17 +83,17 @@
     <div class="card">
       <h3>Top Boost 30 <small>EL84</small></h3>
       <p>A 1960s British combo with EL84 power tubes and no negative feedback: bright, jangly, with a chime that breaks up early and stays articulate. <b>Cut</b> works backwards from Presence: turning it up darkens the power amp's highs.</p>
-      <p class="knobs">Volume · Treble · Bass · Cut</p>
+      <p class="knobs">Input Hi/Lo · Volume · Treble · Bass · Cut</p>
     </div>
     <div class="card">
       <h3>Blackface Twin <small>6L6</small></h3>
-      <p>A 1960s American combo with four 6L6s and negative feedback: lots of clean headroom, deep lows, scooped mids, sparkling highs. The pedal platform.</p>
-      <p class="knobs">Volume · Treble · Middle · Bass</p>
+      <p>A 1960s American combo with four 6L6s and negative feedback: lots of clean headroom, deep lows, scooped mids, sparkling highs. The pedal platform. <b>Bright</b> adds sparkle, the more the lower the volume; at 10 it does nothing.</p>
+      <p class="knobs">Input Hi/Lo · Bright · Volume · Treble · Middle · Bass</p>
     </div>
     <div class="card">
       <h3>Plexi 59 <small>EL34</small></h3>
       <p>A late-1960s British 100 W head without a master volume: two cascaded preamp stages and EL34s, the classic rock crunch that grows with your picking. <b>Jumper</b> feeds the guitar to both channels, as with the two inputs linked by a cable: fuller and louder.</p>
-      <p class="knobs">Presence · Bass · Middle · Treble · Volume I · Jumper</p>
+      <p class="knobs">Input Hi/Lo · Presence · Bass · Middle · Treble · Volume I · Jumper</p>
     </div>
     <div class="card">
       <h3>Brit 800 <small>EL34</small></h3>
@@ -102,25 +102,25 @@
     </div>
     <div class="card">
       <h3>Wreck Express <small>EL34</small></h3>
-      <p>A hand-built boutique head of the 1980s, from country rock to classic rock: the tone stack comes right after the first tube, so <b>Treble</b> also decides how hard the next stages are driven. Very touch-sensitive, it cleans up with the guitar's volume.</p>
-      <p class="knobs">Volume · Treble · Middle · Bass · Presence</p>
+      <p>A hand-built boutique head of the 1980s, from country rock to classic rock: the tone stack comes right after the first tube, so <b>Treble</b> also decides how hard the next stages are driven. Very touch-sensitive, it cleans up with the guitar's volume. <b>Bright</b> has three positions: <b>Mild</b> lifts only the very top, <b>Full</b> reaches down into the upper mids. Both do less as Volume goes up.</p>
+      <p class="knobs">Bright · Volume · Treble · Middle · Bass · Presence</p>
     </div>
     <div class="card">
       <h3>Lead 6160 <small>6L6</small></h3>
-      <p>The lead channel of a 1990s American high-gain head: four cascaded preamp stages and four 6L6s, tight lows and a lot of saturation for modern metal. <b>Pre Gain</b> sets the distortion, <b>Post Gain</b> drives the power amp.</p>
-      <p class="knobs">Pre Gain · Low · Mid · High · Post Gain · Presence</p>
+      <p>The lead channel of a 1990s American high-gain head: four cascaded preamp stages and four 6L6s, tight lows and a lot of saturation for modern metal. <b>Pre Gain</b> sets the distortion, <b>Post Gain</b> drives the power amp, <b>Resonance</b> brings up its low end.</p>
+      <p class="knobs">Input Hi/Lo · Pre Gain · Low · Mid · High · Post Gain · Resonance · Presence</p>
     </div>
     <div class="card">
       <h3>Solo 100 <small>6L6</small></h3>
-      <p>The overdrive channel of a hand-built Californian high-gain head of the 1980s: four preamp stages with a cold clipper and four 6L6s with heavy feedback. A smooth, singing lead sound with a lot of sustain.</p>
-      <p class="knobs">Preamp · Bass · Middle · Treble · Master · Presence</p>
+      <p>The overdrive channel of a hand-built Californian high-gain head of the 1980s: four preamp stages with a cold clipper and four 6L6s with heavy feedback. A smooth, singing lead sound with a lot of sustain. <b>Depth</b> brings up the power amp's low end.</p>
+      <p class="knobs">Preamp · Bass · Middle · Treble · Master · Presence · Depth</p>
     </div>
     <div class="card">
       <h3>Little Box <small>EL34</small></h3>
-      <p>A modern hot-rodded British 50 W: a tight, aggressive three-stage cascade and two EL34s. The British crunch pushed into modern rock, with more gain and focus.</p>
-      <p class="knobs">Presence · Bass · Middle · Treble · Volume · Gain</p>
+      <p>A modern hot-rodded British 50 W: a tight, aggressive three-stage cascade and two EL34s. The British crunch pushed into modern rock, with more gain and focus. <b>Thump</b> brings up the power amp's low end.</p>
+      <p class="knobs">Presence · Bass · Middle · Treble · Volume · Gain · Thump</p>
     </div>
-    <p>Each amp shows only the controls its original has. All amps run into a simulated speaker load, so the power amp reacts to the speaker as it would in a real cabinet. Leave <b>Speaker load</b> on (in the app it is in the bottom bar, in the plugin among the host parameters); switch it off only when a real cabinet follows the amp.</p>
+    <p>Each amp shows only the controls its original has. <b>Hi</b> and <b>Lo</b>, over the jack of some amps, are the two inputs: <b>Lo</b> halves the guitar, for hot pickups or more clean room. All amps run into a simulated speaker load, so the power amp reacts to the speaker as it would in a real cabinet. Leave <b>Speaker load</b> on (in the app it is in the bottom bar, in the plugin among the host parameters); switch it off only when a real cabinet follows the amp.</p>
 
   </section>
 
@@ -145,7 +145,11 @@
       </ul>
     </div>
     <div class="card">
-      <h3>Cabinet</h3>
+      <h3>Cab</h3>
+      <p>A simulated cabinet, with no file to load. Choose the <b>box</b> (from 1x8 to 4x12), its <b>back</b> (closed is tight, open is airier with less low end), the <b>speaker</b> and the <b>microphone</b>. Drag the microphone in the two pictures, or use the knobs: the cone's centre is bright and its edge dark, close up there is more low end, and turning it with <b>Angle</b> softens the highs. A second microphone is off until you choose one: it goes on the speaker next to the first (or on the same one, in a box with only one), it has its own place, <b>Mic 1 / 2</b> blends the two, and they are always in phase, so moving one never hollows out the sound. <b>Speaker drive</b> is the speaker working hard: turn it up and the lows compress, the sound gets rounder and a little dirtier; switch it off for a cabinet that sounds the same soft and loud, as an IR does. <b>Wood and floor</b>, off by default, lets the box ring a little (<b>Wood</b>) and the sound bounce off the floor (<b>Floor</b>, more audible with the microphone further away). <b>Box volume</b> makes the box smaller or bigger than usual for its speakers. Use it in place of an IR, not together with one. It has its own high-pass and low-pass, off by default.</p>
+    </div>
+    <div class="card">
+      <h3>IR</h3>
       <p>Plays a measured impulse response (<code>.wav</code>) of a miked cabinet. Put IRs in <code>Music/Oxidize Amps/IR</code>, then choose one from the list (<b>Rescan</b> reads the folder again, <b>Folder</b> opens it). Under it, the cabinet has its own <b>high-pass</b> (20–400 Hz) and <b>low-pass</b> (2–20 kHz), both off by default, to trim the boom and fizz of that cabinet before the delay and reverb. They go off with the cabinet, and each cabinet has its own pair.</p>
     </div>
     <div class="card">
@@ -190,10 +194,10 @@
       <li>When you change something, the name turns amber with a dot. <b>SAVE</b> (or Ctrl/Cmd+S) writes it over the preset; if that preset was changed elsewhere in the meantime (another window, for example), it asks you for a slot instead. Double-click the name to rename it.</li>
       <li>Click the name to open the browser: eight banks (A to H) of eight presets. Click a preset to load it, or an empty slot to save the current sound there. Right-click a slot for Save here, Rename, Copy, Paste and Clear; replacing or clearing a preset asks you right in the slot. A preset keeps the chain, every knob and switch, the amp style and the cabinet's IR file name. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
       <li>If you load another preset with unsaved changes, the change is instant and for six seconds an <b>Undo</b> brings your edits back.</li>
-      <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Click a pad to switch; an empty pad starts as a copy of what you hear, and your next change makes it a scene. One <b>SAVE</b> stores the preset with all its scenes. Right-click a pad for Copy, Paste and Reset. A scene never moves blocks or changes the cabinet.</li>
+      <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Click a pad to switch; an empty pad starts as a copy of what you hear, and your next change makes it a scene. One <b>SAVE</b> stores the preset with all its scenes. Right-click a pad for Copy, Paste and Reset. A scene never moves blocks or changes the IR.</li>
       <li>The plugin and the app share the same presets, saved as text files in <code>Music/Oxidize Amps/Presets</code>, one file per bank. Copy them to share or back them up. The plugin's own state still travels with your DAW project as before.</li>
       <li>A preset made with a newer version can hold a block yours does not have. It shows as <b>Missing</b>, makes no sound and is kept when you save. Swap it with a right-click, or update to hear it.</li>
-      <li>Presets name the cabinet IR but do not include it. If the file is not on your computer the cabinet says <b>IR missing</b>: put the file in the IR folder and press <b>Rescan</b>.</li>
+      <li>Presets name the cabinet IR but do not include it. If the file is not on your computer the IR block says <b>IR missing</b>: put the file in the IR folder and press <b>Rescan</b>.</li>
       <li>Moving or changing blocks while you play fades the sound out and in for a few milliseconds, so there is no click.</li>
     </ul>
 
@@ -212,7 +216,7 @@
 </main>
 
 <footer>
-  <p><a href="./">Home</a> · <a href="https://github.com/dbrambilla13/oxidize-amps/releases">Releases</a> · <a href="https://github.com/dbrambilla13/oxidize-amps/issues">Report a problem</a> · <a href="privacy.html">Privacy</a></p>
+  <p><a href="./">Home</a> · <a href="https://github.com/dbrambilla13/oxidize-amps/releases">Releases</a> · <a href="https://www.reddit.com/r/oxidizeamps/" rel="noopener">Community on Reddit</a> · <a href="https://github.com/dbrambilla13/oxidize-amps/issues">Report a problem</a> · <a href="privacy.html">Privacy</a></p>
 </footer>
 
 </div>

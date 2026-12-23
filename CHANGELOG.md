@@ -4,11 +4,36 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
-## Unreleased
+## 0.5.0-beta.1
+
+Test version: a simulated cabinet, so you can play with no impulse response at all.
+
+- **New Cab block**: a cabinet computed from what you choose, with no file to load. Seven boxes from
+  1x8 to 4x12, box volume, closed, semi-open or open back, eight speakers and four microphones. Drag
+  the microphone in the pictures to move it from the cone's centre to its edge, or away from it.
+- **Two microphones**: the second goes on the speaker next to the first, with its own place, and a
+  knob blends the two. They are always in phase.
+- **Speaker drive**: the speaker compresses and gets a little dirtier as you push it. On by default,
+  with its own switch. **Wood and floor** adds the box's ring and the floor's bounce, off by default.
+- The Cab has its own high-pass and low-pass. Up to two in the chain, next to the two IR blocks.
+- The block that loads your impulse responses is now called **IR**. Your saved sounds keep it.
+- **Saved sounds with an IR are quieter: by 5 to 13 dB, depending on the IR.** An IR used to raise
+  the volume; now switching it on or off leaves it about where it was, like the Cab. Raise
+  **Output**, or press its **Auto**, in the projects and presets you already have.
+- Changing the IR while you play now fades from one to the next.
+
+## 0.4.0
+
+First stable version since 0.3.1. It also carries everything from the 0.4.0 test versions below:
+presets and scenes, the new pedals and the right-click menus.
 
 - **Amp panels show only the original's controls.** The grey extras are gone: the Top Boost's
   Mid and Master, the Twin's Presence and Master, the Plexi's Master and the Wreck Express's
   Master. They are held at noon, so a project that had moved one of them sounds different.
+- **New amp controls, as on the originals.** **Bright** on the Blackface Twin (on/off) and the Wreck
+  Express (three positions); the **Hi** and **Lo** inputs on the Top Boost, Twin, Plexi and
+  Lead 6160; and the power amp's low end: **Resonance** on the Lead 6160, **Depth** on the
+  Solo 100, **Thump** on the Little Box. All start off, so your sounds do not change.
 - **Tuner** in the app and the plugin (button at the top right): it listens to the guitar's input,
   reads one string at a time against the nearest string of the tuning, and mutes the output
   while it is open. Standard, half and whole step down, drop D, drop C or a custom tuning that is remembered, and A4 from 430 to 450 Hz. The output fades out and in, with no click.

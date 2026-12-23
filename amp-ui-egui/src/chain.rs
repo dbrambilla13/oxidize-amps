@@ -8,7 +8,7 @@
 //!   only thing shown; its controls work. ‹ › (or the arrow keys) go to the next block, Chain
 //!   (or Escape) back.
 
-use amp_core::Archetype;
+use amp_core::{Archetype, SimControl};
 use amp_ui::grid::END_WIDTH;
 use amp_ui::{Binding, BlockId, BlockKind, Face, Grid, Host, Span, faces};
 use egui::{
@@ -208,7 +208,8 @@ fn title(item: Item, host: &dyn Host) -> String {
                 BlockKind::Overdrive | BlockKind::Modulation => {
                     pedal_name(id.kind, host).to_uppercase()
                 }
-                BlockKind::Cab => "CAB".into(),
+                BlockKind::Cab => "IR".into(),
+                BlockKind::SimCab => "CAB".into(),
                 BlockKind::Delay => "DELAY".into(),
                 BlockKind::Reverb => "REVERB".into(),
                 BlockKind::Eq => "GRAPHIC EQ".into(),
@@ -287,6 +288,11 @@ fn detail(item: Item, host: &dyn Host) -> String {
                     ir
                 }
             }
+            BlockKind::SimCab => format!(
+                "{} {}",
+                fmt(B::SimCab(SimControl::Box)),
+                fmt(B::SimCab(SimControl::Speaker))
+            ),
             BlockKind::Reverb => fmt(B::ReverbType),
             BlockKind::Modulation => id.kind.display_name().into(),
             BlockKind::Tone => {
@@ -1016,6 +1022,7 @@ fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
         BlockKind::Cab => std::iter::once(NO_IR.to_string())
             .chain(host.irs().iter().cloned())
             .collect(),
+        BlockKind::SimCab => steps(Binding::SimCab(SimControl::Box)),
         BlockKind::Delay => steps(Binding::DelayKind),
         BlockKind::Reverb => steps(Binding::ReverbType),
         BlockKind::Modulation => steps(Binding::ModKind),
@@ -1036,6 +1043,7 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
             .iter()
             .position(|n| *n == host.ir())
             .map(|i| i + 1),
+        BlockKind::SimCab => step(Binding::SimCab(SimControl::Box)),
         BlockKind::Delay => step(Binding::DelayKind),
         BlockKind::Reverb => step(Binding::ReverbType),
         BlockKind::Modulation => step(Binding::ModKind),
@@ -1063,6 +1071,7 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
                 .map_or(String::new(), |i| host.irs()[i].clone());
             host.select_ir(&name);
         }
+        BlockKind::SimCab => step(host, Binding::SimCab(SimControl::Box)),
         BlockKind::Delay => step(host, Binding::DelayKind),
         BlockKind::Reverb => step(host, Binding::ReverbType),
         BlockKind::Modulation => step(host, Binding::ModKind),
@@ -1527,6 +1536,21 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                 for (dx, dy) in [(-9.0, -9.0), (9.0, -9.0), (-9.0, 9.0), (9.0, 9.0)] {
                     p.circle_stroke(c + vec2(dx, dy) * u, 7.0 * u, thin);
                 }
+            }
+            BlockKind::SimCab => {
+                // A cabinet with one big speaker and its microphone.
+                let body = Rect::from_center_size(c - vec2(5.0, 0.0) * u, vec2(36.0, 40.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((2.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                p.circle_stroke(body.center(), 13.0 * u, thin);
+                p.circle_stroke(body.center(), 4.0 * u, thin);
+                let mic = body.center() + vec2(8.0, 4.0) * u;
+                p.line_segment([mic, mic + vec2(18.0, 9.0) * u], line);
+                p.circle_filled(mic, 3.0 * u, ink);
             }
             BlockKind::Reverb => {
                 // A spring between its two transducers.

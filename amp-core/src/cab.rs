@@ -8,6 +8,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::cone::Cone;
 use realfft::num_complex::Complex;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 
@@ -37,8 +38,7 @@ impl fmt::Display for IrError {
 impl std::error::Error for IrError {}
 
 /// Prepare an IR for a signal at `sample_rate`: resample it if needed, cut it at
-/// [`MAX_IR_SECONDS`] and scale it to unit energy, so that the cabinet does not change the
-/// loudness of a broadband signal and IRs compare at similar levels.
+/// [`MAX_IR_SECONDS`] and scale it so that a guitar amp comes out as loud as it went in.
 pub fn prepare_ir(ir: Vec<f32>, ir_rate: u32, sample_rate: u32) -> Result<Vec<f32>, IrError> {
     if ir.is_empty() {
         return Err(IrError::Empty);
@@ -49,13 +49,49 @@ pub fn prepare_ir(ir: Vec<f32>, ir_rate: u32, sample_rate: u32) -> Result<Vec<f3
         resample(&ir, ir_rate, sample_rate)
     };
     ir.truncate(((MAX_IR_SECONDS * sample_rate as f32) as usize).max(1));
+    if to_unity(&mut ir, sample_rate) {
+        Ok(ir)
+    } else {
+        Err(IrError::Silent)
+    }
+}
+
+/// Scale the IR so that a guitar amp goes through it at unity gain ([`guitar_gain`]); `false`,
+/// and nothing done, if it is silent.
+pub(crate) fn to_unity(ir: &mut [f32], sample_rate: u32) -> bool {
     let energy: f64 = ir.iter().map(|&v| (v as f64) * (v as f64)).sum();
     if !energy.is_finite() || energy <= 0.0 {
-        return Err(IrError::Silent);
+        return false;
     }
-    let scale = (1.0 / energy.sqrt()) as f32;
+    // Next to nothing in the guitar's band (rumble, a click): never above unit energy.
+    let scale = (1.0 / guitar_gain(ir, sample_rate).max(energy.sqrt())) as f32;
     ir.iter_mut().for_each(|v| *v *= scale);
-    Ok(ir)
+    true
+}
+
+/// The gain an IR has for a guitar amp: RMS over 100 Hz to 5 kHz, each octave counting the same.
+/// On a DI the loudness then moves by +1.5 to -4 dB against no cabinet, most on a high-gain
+/// amp whose fizz a dark cabinet takes away; with unit energy it rose by 5 to 13 dB.
+pub(crate) fn guitar_gain(ir: &[f32], sample_rate: u32) -> f64 {
+    let n = ir.len().max(sample_rate as usize / 4).next_power_of_two();
+    let fft = RealFftPlanner::<f32>::new().plan_fft_forward(n);
+    let mut time = fft.make_input_vec();
+    for (t, &v) in time.iter_mut().zip(ir) {
+        *t = v;
+    }
+    let mut spectrum = fft.make_output_vec();
+    // The sizes come from the plan, so this cannot fail.
+    let _ = fft.process(&mut time, &mut spectrum);
+    let bin = sample_rate as f64 / n as f64;
+    let (mut power, mut weight) = (0.0, 0.0);
+    for (k, c) in spectrum.iter().enumerate() {
+        let hz = k as f64 * bin;
+        if (100.0..5000.0).contains(&hz) {
+            power += c.norm_sqr() as f64 / hz;
+            weight += 1.0 / hz;
+        }
+    }
+    (power / weight).sqrt()
 }
 
 /// Windowed-sinc resampling (Blackman, 64 zero crossings each side). Slow, but IRs are short and
@@ -113,6 +149,8 @@ pub struct Cabinet {
     acc: Vec<Complex<f32>>,
     scratch: Vec<Complex<f32>>,
     len: usize,
+    /// The simulated speaker being pushed, before the linear part.
+    cone: Option<Cone>,
 }
 
 impl Cabinet {
@@ -160,7 +198,13 @@ impl Cabinet {
             acc: vec![Complex::default(); bins],
             scratch,
             len: ir.len(),
+            cone: None,
         }
+    }
+
+    pub(crate) fn with_cone(mut self, cone: Option<Cone>) -> Self {
+        self.cone = cone;
+        self
     }
 
     /// IR length in samples.
@@ -179,10 +223,16 @@ impl Cabinet {
         self.fdl.iter_mut().for_each(|s| s.fill(Complex::default()));
         self.pos = 0;
         self.fdl_pos = 0;
+        if let Some(cone) = &mut self.cone {
+            cone.reset();
+        }
     }
 
     /// Convolve `block` in place. Any length.
     pub fn process(&mut self, block: &mut [f32]) {
+        if let Some(cone) = &mut self.cone {
+            cone.process(block);
+        }
         let taps = self.head_rev.len();
         for sample in block.iter_mut() {
             let i = PART + self.pos;
@@ -312,10 +362,19 @@ mod tests {
     }
 
     #[test]
-    fn ir_gets_unit_energy_and_a_length_cap() {
-        let ir = prepare_ir(vec![0.5, 0.5, 0.5, 0.5], 48_000, 48_000).unwrap();
-        let e: f32 = ir.iter().map(|v| v * v).sum();
-        assert!((e - 1.0).abs() < 1e-6);
+    fn ir_gets_unity_gain_and_a_length_cap() {
+        // The same dark cabinet recorded quiet or loud, played at two rates.
+        for (level, rate) in [(0.01, 48_000), (3.0, 48_000), (0.5, 96_000)] {
+            let ir: Vec<f32> = (0..200).map(|i| level * (-i as f32 / 12.0).exp()).collect();
+            let ir = prepare_ir(ir, 48_000, rate).unwrap();
+            let gain = guitar_gain(&ir, rate);
+            assert!((gain - 1.0).abs() < 1e-3, "{level} at {rate}: {gain}");
+        }
+        // Rumble alone is not blown up to fill the band.
+        let rumble: Vec<f32> = (0..24_000).map(|i| (i as f32 * 1e-3).sin()).collect();
+        let rumble = prepare_ir(rumble, 48_000, 48_000).unwrap();
+        let energy: f32 = rumble.iter().map(|v| v * v).sum();
+        assert!(energy < 1.001, "{energy}");
         let long = prepare_ir(vec![0.1; 48_000], 48_000, 48_000).unwrap();
         assert_eq!(long.len(), 24_000);
     }
