@@ -426,6 +426,7 @@ impl Amp {
         let bright_taper = bright_switch.map_or(1.0, |b| b.taper as f32);
         let v1_output_impedance = *v1_output_impedance;
         let skips_first_stage = *low_input_kind == Some(LowInput::SkipsFirstStage);
+        let low_makeup = 10f64.powf(low_input_kind.map_or(0.0, LowInput::makeup_db) / 20.0) - 1.0;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
@@ -514,7 +515,7 @@ impl Amp {
                     }
                     let drive = x * master.next_value() as f64 * drive_trim;
                     let out = power.process(drive, presence.next_value() as f64);
-                    out * output_scale
+                    out * output_scale * (1.0 + low * low_makeup)
                 } else {
                     0.0
                 };

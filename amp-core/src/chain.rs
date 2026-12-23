@@ -61,6 +61,17 @@ pub enum LowInput {
     SkipsFirstStage,
 }
 
+impl LowInput {
+    /// Added after the power amp with the low input in, in dB: the 2203's is about 24 dB quieter
+    /// at noon, more than is handy when switching. By choice, not from the circuit.
+    pub(crate) fn makeup_db(self) -> f64 {
+        match self {
+            Self::Halved => 0.0,
+            Self::SkipsFirstStage => 8.0,
+        }
+    }
+}
+
 /// A second channel that takes the guitar alongside the first, as on a 1959 with its inputs
 /// jumped: its own triode `v1`, then `channel` in the volume network, at the Gain knob's setting.
 #[derive(Debug, Clone, Copy, PartialEq)]

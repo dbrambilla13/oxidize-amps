@@ -343,7 +343,8 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
   (`BrightSwitch::taper`), fitted to the level of the same captures at Volume 4, 6, 8 and 10.
 - **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and
   the 5150, whose manual gives the high input twice the gain). On the 2203 it skips the first
-  triode and feeds the Pre-amp pot. The low input also loads the pickup (136k against 1M), which
+  triode and feeds the Pre-amp pot; that leaves it 24 dB quieter at noon, as on the original, so
+  by choice 8 dB come back after the power amp (`LowInput::makeup_db`). The low input also loads the pickup (136k against 1M), which
   a DI recorded into a high impedance cannot show: left out. Express, SLO and Small Box have one.
 
 ## Power amp
