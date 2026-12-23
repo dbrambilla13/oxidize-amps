@@ -264,3 +264,9 @@ The open back itself needed no change: freeing the rear wave gained nothing, the
 Fitted on one of the `twin`'s cones the Silver 50 is 2.2 dB from the other. The Alnico 15 fitted on `blue`
 alone did not come closer to the chime IR (3.2 to 3.3), so both went into the fit and the chime is no longer
 a check. The `first` clean stays at 3.1, and the Silver 50 is not nearer to it (3.5).
+
+The Cream 65 came from 5004 (`cream`, a 2x12 with one microphone at 2.5 to 60 cm) and one IR of 95971, a
+4x12. Over both, `cream` goes from 3.9 dB as a Green 25 to 3.0. It is the loosest fit of all: the 2x12
+falls below 100 Hz more steeply than the 4x12, so its lows were left out and the resonance is the datasheet's.
+Fitted on the 2x12 alone it was farther from the 4x12 (2.8) than the Green 25 is (2.2), so the 4x12
+went into the fit too. The 30 cm places, kept out, went from 3.6 to 2.7 (from 160 Hz up).

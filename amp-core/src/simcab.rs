@@ -167,11 +167,11 @@ struct Speaker {
     slope: f64,
     /// The raggedness of its paper cone in breakup.
     ripple: &'static [Bell],
-    /// Rated power (datasheets; the last two are estimates).
+    /// Rated power (datasheets; those of the two before the last are estimates).
     watts: f64,
 }
 
-const SPEAKER_NAMES: [&str; 7] = [
+const SPEAKER_NAMES: [&str; 8] = [
     "Green 25",
     "Vintage 30",
     "British 75",
@@ -179,12 +179,13 @@ const SPEAKER_NAMES: [&str; 7] = [
     "American 50",
     "Neo 50",
     "Silver 50",
+    "Cream 65",
 ];
 
 /// Reference speakers: Celestion G12M, Vintage 30, G12T-75 and Blue, Jensen C12N, a generic
 /// modern neodymium one and the Oxford 12T6 of early-70s American combos. Fitted to measured IRs,
 /// except the neodymium one (an estimate).
-const SPEAKERS: [Speaker; 7] = [
+const SPEAKERS: [Speaker; 8] = [
     Speaker {
         fs: 76.0,
         qts: 0.92,
@@ -372,6 +373,37 @@ const SPEAKERS: [Speaker; 7] = [
             (9400.0, -2.5, 0.04),
         ],
         watts: 50.0,
+    },
+    Speaker {
+        fs: 75.0,
+        qts: 1.04,
+        vas: 75.0,
+        voice: &[
+            (880.0, 5.0, 0.28),
+            (1100.0, -2.5, 0.46),
+            (2650.0, 4.5, 0.32),
+            (5125.0, 9.0, 0.45),
+            (7200.0, -12.5, 0.17),
+        ],
+        top_hz: 7250.0,
+        slope: 1.4,
+        ripple: &[
+            (880.0, 1.5, 0.055),
+            (1050.0, 2.5, 0.19),
+            (1240.0, 2.0, 0.04),
+            (1460.0, -3.5, 0.04),
+            (1710.0, 3.0, 0.04),
+            (2225.0, 3.0, 0.055),
+            (2675.0, 1.0, 0.04),
+            (2875.0, -2.5, 0.04),
+            (3375.0, 4.5, 0.1),
+            (3525.0, -2.0, 0.04),
+            (3775.0, 1.0, 0.04),
+            (5825.0, 4.0, 0.04),
+            (6650.0, 1.5, 0.04),
+            (9250.0, -3.0, 0.1),
+        ],
+        watts: 65.0,
     },
 ];
 
