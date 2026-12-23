@@ -1,5 +1,20 @@
 use crate::{Archetype, GateControls, OverdriveControls};
 
+/// A Bright switch's positions. One with two has no `Mild`: it plays as `Full`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Bright {
+    #[default]
+    Off,
+    /// The smaller capacitor: only the top end.
+    Mild,
+    /// The larger one: down into the mids.
+    Full,
+}
+
+impl Bright {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Mild, Self::Full];
+}
+
 /// The controls every archetype shares.
 ///
 /// Knobs are normalised to `0.0..=1.0` (a real amp's 0–10); each archetype maps them onto its own
@@ -26,6 +41,13 @@ pub struct Controls {
     /// Feed the guitar to both channels, as on a 1959 with its inputs jumped. Only archetypes
     /// with a second channel ([`crate::Chain::jumped`]) hear it.
     pub jumped: bool,
+    /// Low end of the power amp's feedback: Resonance, Depth or Thump. Only archetypes with the
+    /// control ([`crate::PowerValues::depth`]) hear it; 0 takes nothing away from the feedback.
+    pub resonance: f32,
+    /// The switch that puts a capacitor across the Gain pot ([`crate::Chain::bright`]).
+    pub bright: Bright,
+    /// Plug into the low-sensitivity input ([`crate::Chain::low_input`]).
+    pub low_input: bool,
     /// The overdrive pedal in front of the amp.
     pub overdrive: OverdriveControls,
     /// The amp on, or bypassed: off, the guitar (after the pedal) passes clean.
@@ -48,6 +70,9 @@ impl Default for Controls {
             output_db: 0.0,
             speaker_load: true,
             jumped: false,
+            resonance: 0.0,
+            bright: Bright::Off,
+            low_input: false,
             overdrive: OverdriveControls::default(),
             amp_on: true,
             gate: GateControls::default(),
@@ -89,6 +114,11 @@ impl Controls {
             treble: knob(self.treble),
             presence: knob(self.presence),
             master: knob(self.master),
+            resonance: if self.resonance.is_nan() {
+                0.0
+            } else {
+                self.resonance.clamp(0.0, 1.0)
+            },
             input_db: if self.input_db.is_nan() {
                 0.0
             } else {

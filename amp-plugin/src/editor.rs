@@ -17,7 +17,9 @@ use nice_plug_egui::{
     create_egui_editor, widgets::ParamSlider,
 };
 
-use crate::{AmpParams, DelayType, InputChannel, ModType, PedalType, ReverbType, Style};
+use crate::{
+    AmpParams, BrightSwitch, DelayType, InputChannel, ModType, PedalType, ReverbType, Style,
+};
 use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
@@ -113,6 +115,8 @@ enum Target<'a> {
     /// A float parameter in the binding's own unit ([`Binding::scale`]).
     Float(&'a FloatParam),
     Switch(&'a BoolParam),
+    /// The Bright switch: the binding's steps are its variants.
+    Bright(&'a EnumParam<BrightSwitch>),
     /// The delay's kind, a position of [`Binding::DelayKind`].
     DelayType(&'a EnumParam<DelayType>),
     /// The modulation's kind: the binding's steps are its variants.
@@ -155,10 +159,13 @@ impl PluginHost<'_> {
                 AmpControl::Treble => &k.treble,
                 AmpControl::Presence => &k.presence,
                 AmpControl::Master => &k.master,
+                AmpControl::Resonance => &k.resonance,
             }),
             Binding::Output => Target::Float(&k.output_db),
             Binding::SpeakerLoad => Target::Switch(&p.speaker_load),
             Binding::Jumped => Target::Switch(&amp.jumped),
+            Binding::Bright => Target::Bright(&k.bright),
+            Binding::LowInput => Target::Switch(&k.low_input),
             Binding::PedalOn => Target::Switch(&pedal.on),
             Binding::PedalType => Target::PedalType(&pedal.kind),
             Binding::PedalDrive => Target::Float(&pedal.drive),
@@ -241,6 +248,7 @@ impl Host for PluginHost<'_> {
                 .scale()
                 .travel(face::mod_kind_index(p.value().into()) as f32),
             Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
+            Target::Bright(p) => binding.scale().travel(p.value().to_index() as f32),
             Target::PedalType(p) => binding.scale().travel(pedal_step(p.value())),
         }
     }
@@ -258,6 +266,9 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => binding
                 .scale()
                 .travel(p.default_plain_value().to_index() as f32),
+            Target::Bright(p) => binding
+                .scale()
+                .travel(p.default_plain_value().to_index() as f32),
             Target::PedalType(p) => binding.scale().travel(pedal_step(p.default_plain_value())),
         }
     }
@@ -269,6 +280,7 @@ impl Host for PluginHost<'_> {
             Target::DelayType(p) => self.setter.begin_set_parameter(p),
             Target::ModType(p) => self.setter.begin_set_parameter(p),
             Target::ReverbType(p) => self.setter.begin_set_parameter(p),
+            Target::Bright(p) => self.setter.begin_set_parameter(p),
             Target::PedalType(p) => self.setter.begin_set_parameter(p),
         }
     }
@@ -277,6 +289,10 @@ impl Host for PluginHost<'_> {
         match self.target(binding) {
             Target::Float(p) => self.setter.set_parameter(p, binding.scale().plain(value)),
             Target::Switch(p) => self.setter.set_parameter(p, value > 0.5),
+            Target::Bright(p) => {
+                let i = binding.scale().plain(value) as usize;
+                self.setter.set_parameter(p, BrightSwitch::from_index(i));
+            }
             Target::ReverbType(p) => {
                 let i = binding.scale().plain(value) as usize;
                 self.setter.set_parameter(p, ReverbType::from_index(i));
@@ -303,6 +319,7 @@ impl Host for PluginHost<'_> {
             Target::DelayType(p) => self.setter.end_set_parameter(p),
             Target::ModType(p) => self.setter.end_set_parameter(p),
             Target::ReverbType(p) => self.setter.end_set_parameter(p),
+            Target::Bright(p) => self.setter.end_set_parameter(p),
             Target::PedalType(p) => self.setter.end_set_parameter(p),
         }
     }

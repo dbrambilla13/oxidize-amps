@@ -6,9 +6,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    Archetype, Controls, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
-    ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
-    ReverbControls, ReverbKind, ToneEqControls, delay, eq, filters, gate, mix, modulation,
+    Archetype, Bright, Chain, Controls, DelayControls, DelayKind, EqControls, FilterControls,
+    GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
+    PathControls, ReverbControls, ReverbKind, ToneEqControls, delay, eq, filters, gate, mix,
+    modulation,
 };
 use amp_ui::{BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -293,6 +294,30 @@ impl From<ReverbType> for ReverbKind {
     }
 }
 
+/// The Bright switch, as the host shows it. Ids are saved in hosts' projects.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+pub(crate) enum BrightSwitch {
+    #[id = "off"]
+    #[name = "Off"]
+    Off,
+    #[id = "mild"]
+    #[name = "Mild"]
+    Mild,
+    #[id = "full"]
+    #[name = "Full"]
+    Full,
+}
+
+impl From<BrightSwitch> for Bright {
+    fn from(b: BrightSwitch) -> Self {
+        match b {
+            BrightSwitch::Off => Bright::Off,
+            BrightSwitch::Mild => Bright::Mild,
+            BrightSwitch::Full => Bright::Full,
+        }
+    }
+}
+
 impl From<Style> for Archetype {
     fn from(style: Style) -> Self {
         match style {
@@ -326,13 +351,37 @@ struct AmpKnobs {
     master: FloatParam,
     #[id = "output"]
     output_db: FloatParam,
+    /// Resonance, Depth or Thump. This and the two switches are hidden from the host on the
+    /// amps without them.
+    #[id = "resonance"]
+    resonance: FloatParam,
+    #[id = "bright"]
+    bright: EnumParam<BrightSwitch>,
+    #[id = "low_input"]
+    low_input: BoolParam,
 }
 
 impl AmpKnobs {
     /// `prefix` names the amp's copy ("" for the first, "Amp 2 " for the second).
-    fn new(prefix: &str) -> Self {
+    fn new(prefix: &str, style: Style) -> Self {
         let name = |n: &str| format!("{prefix}{n}");
+        let chain = Chain::for_archetype(style.into());
+        let mut resonance = knob_at(&name("Resonance"), 0.0);
+        if chain.power.depth.is_none() {
+            resonance = resonance.hide();
+        }
+        let mut bright = EnumParam::new(name("Bright"), BrightSwitch::Off);
+        if chain.bright.is_none() {
+            bright = bright.hide();
+        }
+        let mut low_input = BoolParam::new(name("Low input"), false);
+        if !chain.low_input {
+            low_input = low_input.hide();
+        }
         Self {
+            resonance,
+            bright,
+            low_input,
             gain: knob(&name("Gain")),
             bass: knob(&name("Bass")),
             mid: knob(&name("Mid")),
@@ -393,14 +442,14 @@ impl AmpBlock {
         let name = |n: &str| format!("{prefix}{n}");
         Self {
             style: EnumParam::new(name("Style"), Style::Clean),
-            clean: AmpKnobs::new(prefix),
-            crunch: AmpKnobs::new(prefix),
-            chime: AmpKnobs::new(prefix),
-            lead: AmpKnobs::new(prefix),
-            boutique: AmpKnobs::new(prefix),
-            modern: AmpKnobs::new(prefix),
-            american_lead: AmpKnobs::new(prefix),
-            boutique_lead: AmpKnobs::new(prefix),
+            clean: AmpKnobs::new(prefix, Style::Clean),
+            crunch: AmpKnobs::new(prefix, Style::Crunch),
+            chime: AmpKnobs::new(prefix, Style::Chime),
+            lead: AmpKnobs::new(prefix, Style::Lead),
+            boutique: AmpKnobs::new(prefix, Style::Boutique),
+            modern: AmpKnobs::new(prefix, Style::Modern),
+            american_lead: AmpKnobs::new(prefix, Style::AmericanLead),
+            boutique_lead: AmpKnobs::new(prefix, Style::BoutiqueLead),
             jumped: BoolParam::new(name("Jumped inputs"), false),
             amp_on: BoolParam::new(name("Amp"), true),
         }
@@ -1174,6 +1223,9 @@ impl AmpParams {
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
             jumped: amp.jumped.value(),
+            resonance: knob(&k.resonance),
+            bright: k.bright.value().into(),
+            low_input: k.low_input.value(),
             overdrive: OverdriveControls::default(),
             amp_on: amp.amp_on.value() && self.has_block(BlockKind::Amp, copy),
             gate: self.gate(),
@@ -1586,7 +1638,8 @@ mod tests {
         assert_eq!(c.gain, 0.5);
         assert_eq!(c.input_db, DEFAULT_INPUT_DB);
         assert!(c.speaker_load);
-        assert!(!c.jumped);
+        assert!(!c.jumped && !c.low_input);
+        assert_eq!((c.resonance, c.bright), (0.0, Bright::Off));
     }
 
     #[test]
@@ -1630,6 +1683,12 @@ mod tests {
         for id in [
             "style",
             "jumped",
+            "resonance",
+            "bright",
+            "low_input",
+            "modern_resonance",
+            "boutique_bright",
+            "amp2_lead_low_input",
             "amp_on",
             "od_on",
             "od_drive",
