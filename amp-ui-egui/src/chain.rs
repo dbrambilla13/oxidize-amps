@@ -211,6 +211,8 @@ fn title(item: Item, host: &dyn Host) -> String {
                 BlockKind::Cab => "CAB".into(),
                 BlockKind::Delay => "DELAY".into(),
                 BlockKind::Reverb => "REVERB".into(),
+                BlockKind::Eq => "GRAPHIC EQ".into(),
+                BlockKind::Tone => "3-BAND EQ".into(),
             };
             // Copies after the first carry their number, but not a pedal with a name of its own.
             let own_name = pedal_name(id.kind, host) != id.kind.display_name();
@@ -262,6 +264,7 @@ fn detail(item: Item, host: &dyn Host) -> String {
             BlockKind::Overdrive => {
                 match current_model(host, id.kind).and_then(|i| amp_ui::PEDAL_KINDS.get(i)) {
                     Some(k) if k.is_booster() => "Boost".into(),
+                    Some(k) if k.is_compressor() => "Dynamics".into(),
                     Some(_) if pedal_name(id.kind, host) != id.kind.display_name() => {
                         "Overdrive".into()
                     }
@@ -286,6 +289,20 @@ fn detail(item: Item, host: &dyn Host) -> String {
             }
             BlockKind::Reverb => fmt(B::ReverbType),
             BlockKind::Modulation => id.kind.display_name().into(),
+            BlockKind::Tone => {
+                if on(B::ToneOn) {
+                    "Bass · Mid · Treble".into()
+                } else {
+                    "Off".into()
+                }
+            }
+            BlockKind::Eq => {
+                if on(B::EqOn) {
+                    "7 bands".into()
+                } else {
+                    "Off".into()
+                }
+            }
         },
     }
 }
@@ -1002,6 +1019,8 @@ fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
         BlockKind::Delay => steps(Binding::DelayKind),
         BlockKind::Reverb => steps(Binding::ReverbType),
         BlockKind::Modulation => steps(Binding::ModKind),
+        BlockKind::Eq => vec!["7 bands".into()],
+        BlockKind::Tone => vec!["Bass, Mid, Treble".into()],
     }
 }
 
@@ -1020,6 +1039,7 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
         BlockKind::Delay => step(Binding::DelayKind),
         BlockKind::Reverb => step(Binding::ReverbType),
         BlockKind::Modulation => step(Binding::ModKind),
+        BlockKind::Eq | BlockKind::Tone => Some(0),
     }
 }
 
@@ -1046,6 +1066,7 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
         BlockKind::Delay => step(host, Binding::DelayKind),
         BlockKind::Reverb => step(host, Binding::ReverbType),
         BlockKind::Modulation => step(host, Binding::ModKind),
+        BlockKind::Eq | BlockKind::Tone => {}
     }
 }
 
@@ -1068,19 +1089,48 @@ fn block_menu(
 ) -> Option<(BlockKind, usize)> {
     let mut picked = None;
     for kind in BlockKind::ALL {
+        // The two EQ pedals share one category, drawn with the graphic one.
+        if kind == BlockKind::Tone {
+            continue;
+        }
+        if kind == BlockKind::Eq {
+            let open = |k: BlockKind| here == Some(k) || grid.free_copy(k).is_some();
+            ui.menu_button("EQ", |ui| {
+                for k in [BlockKind::Eq, BlockKind::Tone] {
+                    let label = if open(k) {
+                        k.display_name().to_string()
+                    } else {
+                        format!("{}  ·  all {} copies used", k.display_name(), k.copies())
+                    };
+                    if ui
+                        .add_enabled(open(k), egui::Button::selectable(here == Some(k), label))
+                        .clicked()
+                    {
+                        picked = Some((k, 0));
+                        ui.close();
+                    }
+                }
+            });
+            continue;
+        }
         let same = here == Some(kind);
         let free = same || grid.free_copy(kind).is_some();
         let current = same.then(|| current_model(host, kind)).flatten();
         let names = models(host, kind);
-        // The boosters are models of the overdrive block, but a player looks for them apart.
+        // The boosters and the compressors are models of the overdrive block, but a player looks
+        // for them apart.
         let sections: &[(&str, std::ops::Range<usize>)] = if kind == BlockKind::Overdrive {
-            let first_booster = amp_core::OverdriveKind::ALL
-                .iter()
-                .position(|k| k.is_booster())
-                .unwrap_or(names.len());
+            let first = |f: fn(&amp_core::OverdriveKind) -> bool| {
+                amp_core::OverdriveKind::ALL
+                    .iter()
+                    .position(f)
+                    .unwrap_or(names.len())
+            };
+            let (booster, comp) = (first(|k| k.is_booster()), first(|k| k.is_compressor()));
             &[
-                (kind.display_name(), 0..first_booster),
-                ("Boost", first_booster..names.len()),
+                (kind.display_name(), 0..booster),
+                ("Boost", booster..comp),
+                ("Dynamics", comp..names.len()),
             ]
         } else {
             &[(kind.display_name(), 0..names.len())]
@@ -1090,7 +1140,7 @@ fn block_menu(
                 title.to_string()
             } else {
                 let slots = match kind {
-                    BlockKind::Overdrive => "drive and boost pedals",
+                    BlockKind::Overdrive => "drive, boost and compressor pedals",
                     BlockKind::Modulation => "pedals",
                     _ => "copies",
                 };
@@ -1407,6 +1457,42 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                         2.0 * u,
                         ink.gamma_multiply(fade),
                     );
+                }
+            }
+            BlockKind::Tone => {
+                // A pedal with three knobs in a row.
+                let body = Rect::from_center_size(c, vec2(26.0, 38.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((3.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                for dx in [-7.0, 0.0, 7.0] {
+                    p.circle_stroke(body.center() + vec2(dx, -8.0) * u, 2.6 * u, thin);
+                }
+                p.circle_stroke(body.center() + vec2(0.0, 8.0) * u, 5.0 * u, line);
+            }
+            BlockKind::Eq => {
+                // A row of faders at different heights.
+                let body = Rect::from_center_size(c, vec2(40.0, 40.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((3.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                for (i, at) in [0.3, 0.6, 0.2, 0.5, 0.75].into_iter().enumerate() {
+                    let x = body.left() + (7.0 + i as f32 * 6.5) * u;
+                    p.line_segment(
+                        [
+                            pos2(x, body.top() + 5.0 * u),
+                            pos2(x, body.bottom() - 5.0 * u),
+                        ],
+                        thin,
+                    );
+                    let y = body.top() + (5.0 + at * 30.0) * u;
+                    p.line_segment([pos2(x - 2.5 * u, y), pos2(x + 2.5 * u, y)], line);
                 }
             }
             BlockKind::Modulation => {

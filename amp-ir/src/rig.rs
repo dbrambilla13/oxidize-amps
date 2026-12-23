@@ -3,9 +3,9 @@
 //! and pan. The plugin and the app share it.
 
 use amp_core::{
-    Amp, Controls, Delay, DelayControls, Fader, FilterControls, GateControls, Modulation,
-    ModulationControls, NoiseGate, OutFilters, OverdriveControls, PathControls, Pedal, Reverb,
-    ReverbControls,
+    Amp, Controls, Delay, DelayControls, EqControls, Fader, FilterControls, GateControls,
+    GraphicEq, Modulation, ModulationControls, NoiseGate, OutFilters, OverdriveControls,
+    PathControls, Pedal, Reverb, ReverbControls, ToneEq, ToneEqControls,
 };
 use amp_ui::{BlockKind, Grid, Step, grid::MAX_ROWS};
 
@@ -25,6 +25,8 @@ pub const CABS: usize = BlockKind::Cab.copies() as usize;
 pub const DELAYS: usize = BlockKind::Delay.copies() as usize;
 pub const REVERBS: usize = BlockKind::Reverb.copies() as usize;
 pub const MODULATIONS: usize = BlockKind::Modulation.copies() as usize;
+pub const EQS: usize = BlockKind::Eq.copies() as usize;
+pub const TONES: usize = BlockKind::Tone.copies() as usize;
 
 /// Everything the rig's blocks are set to, as the audio thread needs it. Each copy of a block
 /// has its own controls, indexed by [`amp_ui::BlockId::copy`].
@@ -39,9 +41,17 @@ pub struct RigControls {
     /// Each amp's controls. Their gate, overdrive and Input are not read: the rig's own count.
     pub amps: [Controls; AMPS],
     pub cabs_on: [bool; CABS],
+    /// Each cabinet's own filters (off with the cabinet).
+    pub cab_filters: [FilterControls; CABS],
     pub delays: [DelayControls; DELAYS],
     pub reverbs: [ReverbControls; REVERBS],
     pub modulations: [ModulationControls; MODULATIONS],
+    /// The EQ blocks.
+    pub eqs: [EqControls; EQS],
+    /// The three-band tone EQ pedals.
+    pub tones: [ToneEqControls; TONES],
+    /// The Out block's equalizer, before its filters.
+    pub eq: EqControls,
     pub filters: FilterControls,
     /// Each row's level and pan where it merges (the main row's at Out).
     pub paths: [PathControls; MAX_ROWS],
@@ -55,9 +65,13 @@ impl Default for RigControls {
             pedals: [OverdriveControls::default(); PEDALS],
             amps: [Controls::default(); AMPS],
             cabs_on: [true; CABS],
+            cab_filters: [FilterControls::default(); CABS],
             delays: [DelayControls::default(); DELAYS],
             reverbs: [ReverbControls::default(); REVERBS],
             modulations: [ModulationControls::default(); MODULATIONS],
+            eqs: [EqControls::default(); EQS],
+            tones: [ToneEqControls::default(); TONES],
+            eq: EqControls::default(),
             filters: FilterControls::default(),
             paths: [PathControls::default(); MAX_ROWS],
         }
@@ -73,8 +87,11 @@ pub struct Rig {
     pub delays: [Delay; DELAYS],
     pub reverbs: [Reverb; REVERBS],
     pub modulations: [Modulation; MODULATIONS],
+    pub eqs: [GraphicEq; EQS],
+    pub tones: [ToneEq; TONES],
     cabs_on: [bool; CABS],
-    /// The Out block's filters, left and right.
+    /// The Out block's equalizer and filters, left and right.
+    out_eq: [GraphicEq; 2],
     out_filters: [OutFilters; 2],
     faders: [Fader; MAX_ROWS],
     /// Each branch's signal (row 0, the main row, runs in the caller's buffer).
@@ -104,7 +121,10 @@ impl Rig {
             delays: std::array::from_fn(|_| Delay::new(sample_rate)),
             reverbs: std::array::from_fn(|_| Reverb::new(sample_rate)),
             modulations: std::array::from_fn(|_| Modulation::new(sample_rate)),
+            eqs: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
+            tones: std::array::from_fn(|_| ToneEq::new(sample_rate)),
             cabs_on: [true; CABS],
+            out_eq: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
             branches: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
@@ -131,6 +151,9 @@ impl Rig {
             pedal.set_sample_rate(sample_rate);
             pedal.set_oversampling(factor);
         }
+        for cab in &mut self.cabs {
+            cab.set_sample_rate(sample_rate);
+        }
         for d in &mut self.delays {
             d.set_sample_rate(sample_rate);
         }
@@ -139,6 +162,15 @@ impl Rig {
         }
         for m in &mut self.modulations {
             m.set_sample_rate(sample_rate);
+        }
+        for e in &mut self.eqs {
+            e.set_sample_rate(sample_rate);
+        }
+        for t in &mut self.tones {
+            t.set_sample_rate(sample_rate);
+        }
+        for e in &mut self.out_eq {
+            e.set_sample_rate(sample_rate);
         }
         for f in &mut self.out_filters {
             f.set_sample_rate(sample_rate);
@@ -178,6 +210,13 @@ impl Rig {
             });
         }
         self.cabs_on = rig.cabs_on;
+        for ((cab, f), on) in self.cabs.iter_mut().zip(rig.cab_filters).zip(rig.cabs_on) {
+            cab.set_filters(FilterControls {
+                high_pass: f.high_pass && on,
+                low_pass: f.low_pass && on,
+                ..f
+            });
+        }
         for (d, c) in self.delays.iter_mut().zip(rig.delays) {
             d.set_controls(c);
         }
@@ -186,6 +225,15 @@ impl Rig {
         }
         for (m, c) in self.modulations.iter_mut().zip(rig.modulations) {
             m.set_controls(c);
+        }
+        for (e, c) in self.eqs.iter_mut().zip(rig.eqs) {
+            e.set_controls(c);
+        }
+        for (t, c) in self.tones.iter_mut().zip(rig.tones) {
+            t.set_controls(c);
+        }
+        for e in &mut self.out_eq {
+            e.set_controls(rig.eq);
         }
         for f in &mut self.out_filters {
             f.set_controls(rig.filters);
@@ -215,6 +263,15 @@ impl Rig {
         }
         for m in &mut self.modulations {
             m.reset();
+        }
+        for e in &mut self.eqs {
+            e.reset();
+        }
+        for t in &mut self.tones {
+            t.reset();
+        }
+        for e in &mut self.out_eq {
+            e.reset();
         }
         for f in &mut self.out_filters {
             f.reset();
@@ -289,6 +346,8 @@ impl Rig {
             delays,
             reverbs,
             modulations,
+            eqs,
+            tones,
             cabs_on,
             faders,
             branches,
@@ -323,6 +382,8 @@ impl Rig {
                     }
                     BlockKind::Reverb => reverbs[copy].process(buf),
                     BlockKind::Modulation => modulations[copy].process(buf),
+                    BlockKind::Eq => eqs[copy].process(buf),
+                    BlockKind::Tone => tones[copy].process(buf),
                 }
             }
             Step::Merge { row, at_end: true } => at_end[row] = true,
@@ -345,6 +406,7 @@ impl Rig {
                 main.copy_from_slice(out_l);
                 right.copy_from_slice(out_r);
             }
+            self.out_eq[1].process(right);
             self.out_filters[1].process(right);
         } else {
             out_l.fill(0.0);
@@ -356,6 +418,7 @@ impl Rig {
             }
             main.copy_from_slice(out_l);
         }
+        self.out_eq[0].process(main);
         self.out_filters[0].process(main);
     }
 }
@@ -406,6 +469,113 @@ mod tests {
             step(&y[20_000..])
         );
         assert!(y.iter().all(|v| v.abs() <= peak * 1.5));
+    }
+
+    /// The cabinet's filters and the Out equalizer act where they stand and, left off, leave the
+    /// sound as it was.
+    #[test]
+    fn cab_filters_and_the_out_eq_only_act_when_on() {
+        let run = |c: RigControls| {
+            let mut rig = Rig::new(48_000.0);
+            rig.set_controls(&c);
+            let grid = Grid::default();
+            let mut y: Vec<f32> = (0..48_000).map(|i| 0.1 * (i as f32 * 0.8).sin()).collect();
+            for chunk in y.chunks_mut(480) {
+                rig.process(&grid, chunk, None);
+            }
+            y
+        };
+        let base = run(controls());
+        let lp = FilterControls {
+            low_pass: true,
+            low_pass_hz: 2_000.0,
+            ..FilterControls::default()
+        };
+        // Off, and a cabinet that is itself off, leave everything alone.
+        assert_eq!(
+            base,
+            run(RigControls {
+                cab_filters: [lp; CABS],
+                cabs_on: [false; CABS],
+                ..controls()
+            })
+        );
+        assert_eq!(
+            base,
+            run(RigControls {
+                eq: EqControls {
+                    gains_db: [9.0; 7],
+                    ..EqControls::default()
+                },
+                ..controls()
+            })
+        );
+        // On, they change it.
+        let energy = |y: &[f32]| y[24_000..].iter().map(|v| v * v).sum::<f32>();
+        let cut = run(RigControls {
+            cab_filters: [lp; CABS],
+            ..controls()
+        });
+        assert!(energy(&cut) < energy(&base) * 0.5);
+        let boost = run(RigControls {
+            eq: EqControls {
+                on: true,
+                gains_db: [12.0; 7],
+                level_db: 0.0,
+            },
+            ..controls()
+        });
+        assert!(energy(&boost) > energy(&base) * 2.0);
+    }
+
+    /// An EQ block shapes the signal where it stands, and does nothing when it is off.
+    #[test]
+    fn an_eq_block_acts_only_when_on() {
+        let mut grid = Grid::default();
+        assert!(grid.place(BlockId::new(BlockKind::Eq, 0), 0, 3));
+        let run = |on: bool| {
+            let mut rig = Rig::new(48_000.0);
+            let eq = EqControls {
+                on,
+                gains_db: [12.0; 7],
+                level_db: 0.0,
+            };
+            rig.set_controls(&RigControls {
+                eqs: [eq; EQS],
+                ..controls()
+            });
+            let mut y: Vec<f32> = (0..48_000).map(|i| 0.1 * (i as f32 * 0.2).sin()).collect();
+            for chunk in y.chunks_mut(480) {
+                rig.process(&grid, chunk, None);
+            }
+            y[24_000..].iter().map(|v| v * v).sum::<f32>()
+        };
+        assert!(run(true) > run(false) * 2.0);
+    }
+
+    /// The three-band tone EQ acts only when on.
+    #[test]
+    fn a_tone_eq_acts_only_when_on() {
+        let mut grid = Grid::default();
+        assert!(grid.place(BlockId::new(BlockKind::Tone, 0), 0, 3));
+        let run = |on: bool| {
+            let mut rig = Rig::new(48_000.0);
+            let tone = ToneEqControls {
+                on,
+                gains_db: [0.0, 0.0, 12.0],
+                level_db: 0.0,
+            };
+            rig.set_controls(&RigControls {
+                tones: [tone; TONES],
+                ..controls()
+            });
+            let mut y: Vec<f32> = (0..48_000).map(|i| 0.1 * (i as f32 * 0.8).sin()).collect();
+            for chunk in y.chunks_mut(480) {
+                rig.process(&grid, chunk, None);
+            }
+            y[24_000..].iter().map(|v| v * v).sum::<f32>()
+        };
+        assert!(run(true) > run(false) * 2.0);
     }
 
     /// A preset that changes an amp's style rebuilds its stages: the fade must hide it.

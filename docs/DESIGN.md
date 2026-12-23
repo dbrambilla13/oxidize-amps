@@ -54,17 +54,16 @@ configuration, plus an optional third stage in the chain and a variant of the Ga
 | Gain | preamp saturation | |
 | Bass, Mid, Treble | the archetype's tone stack | the Top Boost has no Mid: in place of the fixed 10k there is a 20k linear pot, worth 10k at noon |
 | Presence | highs in the power amp | on the British Chime it replaces the Cut, inverted; on the Twin (which has no Presence) it acts on the feedback as on the others |
-| Master | how hard the power amp is pushed | the Plexi has no master: at 10 it behaves like the Plexi at full volume |
+| Master | how hard the power amp is pushed | the Chime, Clean, Crunch and Boutique Crunch have none: held at noon, the sound they were voiced at (10 would be the original's full power amp; tried and dropped by ear) |
 | Output | output level | does not change the sound |
 | Speaker load | simulated speaker load | on by default |
 
 Knobs go from 0 to 10. For each archetype the mapping is calibrated so that with everything
 at noon it sounds **typical** of that amplifier.
 
-In the plugin every amp has all six controls (see "Interface"): the original panel's, with
-their names and in their order; those the original lacks are drawn in grey, where they would
-sit on a panel of the same family. They work like the others: saved projects sound as
-before. The engine is the same for all.
+In the plugin every amp keeps all six host parameters, but its panel shows only the original's
+controls, with their names and in their order (see "Interface"); the ones the original lacks are
+held at noon. The engine is the same for all.
 
 ## Touch feel
 
@@ -568,7 +567,8 @@ the amp.
 
 In front of the amp there is a drive or boost pedal, off by default: **Overdrive** (with a
 menu for **Scream 808** and **Super Drive**), **Gold Horse**, **Red Pre** and the boosters
-**Clean Lift**, **Range Booster**, **Mid Booster** and **Tape Pre**, names that recall the
+**Clean Lift**, **Range Booster**, **Mid Booster** and **Tape Pre**, and the compressors
+**Comp 72**, **Grey Comp** and **Sustainer 81** (below, "Compressors"), names that recall the
 originals without their trademarks (below, "Other types").
 
 **One pedal, one set of controls.** Each pedal shows its original's controls, with their names,
@@ -577,8 +577,8 @@ category (overdrive, boost, a modulation) *and* have exactly the same controls; 
 is a pedal of its own, listed under its category in the block menus. This holds for every block
 with types.
 
-Inside, the eight are still types of one block (`BlockKind::Overdrive`, `od_type`, four copies):
-a chain holds four drive and boost pedals in all, saved sounds need no migration, and a pedal
+Inside, the eleven are still types of one block (`BlockKind::Overdrive`, `od_type`, four copies):
+a chain holds four drive, boost and compressor pedals in all, saved sounds need no migration, and a pedal
 does not cost a set of host parameters times four. `faces::pedal_name` says which types are one
 pedal and `faces::face` gives each its face. A knob the original lacks is hidden and stays
 where its circuit has it fixed (`OverdriveControls::as_built`), whatever the host's parameter
@@ -632,6 +632,9 @@ names the knobs are the same four: Drive, Tone (the Treble, where there is one),
 | Range Booster | Boost (Level) | Drive 10, Tone 5 |
 | Mid Booster | Spectrum (Tone), Balance (Drive) | Level 5, unity |
 | Tape Pre | Boost (Drive); switches +3 dB (Level) and Bright (Tone) | |
+| Comp 72 | Output (Level), Sensitivity (Drive) | |
+| Grey Comp | Sustain (Drive), Volume (Level) | |
+| Sustainer 81 | Level, Attack (Bass), Sustain (Drive) | |
 
 | Type | Reference | What changes from the Scream 808 |
 | --- | --- | --- |
@@ -659,10 +662,43 @@ Changing type with the pedal on fades it out (about 140 ms), swaps the circuit a
 back in.
 
 In the plugin the type is the `od_type` parameter (ids `green`, `yellow`, `gold`, `blue`,
-`clean`, `treble`, `mid`, `tape`, in menu order; the copies have `od2_od_type` and so on), `green` by
+`clean`, `treble`, `mid`, `tape`, `dyna`, `ross`, `sustain`, in menu order; the copies have `od2_od_type` and so on), `green` by
 default. Hosts save the id, but store automation as position / (count − 1), so the list has 16
 slots from the start: a new pedal takes the first reserved one. Presets save the position / 3,
 the scale of the first four pedals, so they too keep their pedal as the list grows.
+
+### Compressors
+
+Comp 72 (reference: MXR Dyna Comp), Grey Comp (Ross Compressor) and Sustainer 81 (Boss CS-2)
+are types of the pedal block that run `amp-core/src/compressor.rs` instead of the overdrive
+circuit (`OverdriveKind::compressor`), in the same oversampled loop. It is one circuit with
+each pedal's values (`CompressorValues`): an OTA whose gain is its bias current, taken from a
+10 µF capacitor. Two transistors empty the capacitor when either half of the output passes
+0.6 V; a resistor from the supply refills it slowly. At rest the gain is at its highest, so
+quiet notes and tails come up, and the first instant of a note after a pause clips on the
+supply before the gain falls: the click these pedals are known for.
+
+| What | Value | Where it comes from |
+| --- | --- | --- |
+| Highest gain and deepest reduction | 36 dB; Sustainer 81 38 dB | Dunlop's M102 manual ("max compression"); Roland's CS-2 specifications |
+| Attack | 5 ms to empty the capacitor | Dunlop's manual |
+| Release | 1.5 s time constant | 150k × 10 µF (parts lists; LTspice analysis by Cushychicken); Dunlop states 1 s |
+| Sensitivity, Sustain | gain 25.8 dB lower at 0 | 27k + 500k linear pot in series with the bias current |
+| Threshold | 0.5 V peak at the output, fixed | ElectroSmash: "around 1 Vpp" |
+| Distortion | 0.2% at −20 dBV, sets the input divider | Dunlop's manual |
+| Sustainer 81's Attack | refill 1.6 s (0) to 0.1 s (10) | Roland: clockwise makes each attack "clearer, even when picking fast"; two builders' sources say the knob sets the release. The range is that of the same control added to a Ross (10k + 150k, Aion FX), not read from a CS-2 |
+| Clipping | ±2.25 V | estimate: a 9 V phase splitter |
+
+- **Grey Comp sounds the same as Comp 72**, on purpose. Aion FX's parts list gives both pedals:
+  the Ross splits two bias resistors (1M into 470k + 470k, 470k into 220k + 220k) with a
+  capacitor in the middle, which filters supply noise the model does not have, and adds 220 pF
+  at the input, above the audio band. The names and the order of the knobs differ.
+- Output, Volume and Level are an audio pot, silent at 0. Its top is ours: with every knob at
+  noon the pedal is as loud as when it is off, on the test DI.
+
+The schematics themselves were not read (the hosts are closed to our sessions): the values come
+from the texts and lists above, and nothing is fitted to captures. The pedal takes about 1% of
+the 64-sample, 96 kHz budget (the Scream 808, 3%).
 
 ## Delay
 
@@ -976,7 +1012,7 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 
 | Rule | Why |
 | --- | --- |
-| up to 4 pedals, 2 amps, 2 cabinets, 4 delays and 4 reverbs | each copy has its own host parameters, which must be fixed |
+| up to 4 pedals, 2 amps, 2 cabinets, 4 delays, 4 reverbs, 2 graphic EQs and 2 3-band EQs | each copy has its own host parameters, which must be fixed |
 | parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; only the reverb at the end of the main row after all branches have merged is stereo, the other blocks are mono |
 | any block can be removed, the amp too | a block outside the grid is bypassed; its parameters remain |
 
@@ -1007,18 +1043,18 @@ the model, panel with input, a row of knobs and a light), the cabinet a square 4
 square grid (the cones are as far from each other as from the edge, horizontally and
 vertically) and below it the IR choice, folder, rescan and switch. In has the guitar jack
 and the noise gate, Out the two filters with their lights and the output jack. Controls
-follow the original: the panel's names and order. Controls the original lacks remain, in
-grey and where they would sit on a panel of the same family (the Chime's Mid in the tone
-stack, the Crunch's Master before the volume as on the 2203), because they act on the sound
-as always: removing them (fixing them at noon) changed the sound of projects already saved.
+follow the original: the panel's names and order. A control the original lacks is not drawn
+(DBR-259): the plugin and the app hold its knob at noon (`Controls::without_absent_knobs`), so it
+keeps its host parameter, and projects that moved it sound different. `Amp` itself does not pin,
+so the calibration tools still move them.
 
-| Amp | Original panel | Model only (in grey) |
+| Amp | Original panel | Model only (held at noon) |
 | --- | --- | --- |
-| British Chime | Volume, Treble, Bass, Cut, Master (Cut is Presence in reverse) | Mid, between Treble and Bass |
-| American Clean | Volume, Treble, Middle, Bass | Presence and Master, after Bass |
-| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master, before Volume I |
+| British Chime | Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
+| American Clean | Volume, Treble, Middle, Bass | Presence and Master |
+| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
 | British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
-| Boutique Crunch | Volume, Treble, Middle, Bass, Presence, Master | |
+| Boutique Crunch | Volume, Treble, Middle, Bass, Presence | Master |
 | Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
 | American Lead | Preamp, Bass, Middle, Treble, Master, Presence | |
 | Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain | |
@@ -1039,7 +1075,7 @@ the Out.
 | rows | up to 4: the main one and 3 branches |
 | columns | up to 8, In and Out excluded |
 | block width (height always 1) | In and Out ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
-| copies per type | pedal 4, amp 2, cabinet 2, delay 4, reverb 4, each with its own parameters (host parameters must be fixed) |
+| copies per type | pedal 4, amp 2, cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, each with its own parameters (host parameters must be fixed) |
 | block off | always bypass, the amp too: the signal passes clean |
 | branch merge | level and pan per branch |
 
@@ -1151,11 +1187,19 @@ gate**, off by default: a peak follower on the guitar, before every block, opens
 the threshold (−90…−20 dBFS, default −60) and closes it 6 dB below, after 40 ms; opening
 takes half a millisecond, closing the Release (5–500 ms, default 80). The Out block has a
 **high-pass** (20–400 Hz, default 80) and a **low-pass** (2–20 kHz, default 8k),
-12 dB/octave (Butterworth), off by default and after the cabinet: state-variable filters in
-TPT form, which stay stable while the frequency turns. Every block that is off is a
+12 dB/octave (Butterworth), off by default and at the very end, after delay, reverb and the
+merge of every path: state-variable filters in TPT form, which stay stable while the frequency
+turns. Before them sits the Out **equalizer** (`amp_core::eq::GraphicEq`), seven peaking bands an
+octave apart (100 Hz to 6.4 kHz, about one octave wide, ±15 dB) and a Level of ±15 dB; flat and
+off by default. Gains are smoothed and the coefficients follow every 16 samples; switching off
+glides every band and the level to 0 dB, and once flat the module returns the signal untouched
+(bit for bit). The same module is the **EQ block** (`BlockKind::Eq`, grid code `e`, width 1, up to 2 copies, anywhere in the chain; host ids `eq_on`, `eq_b0`…`eq_b6`, `eq_level`, `eq2_eq_…` for the second; preset kind `eq` with keys `on`, `band0`…`band6`, `level`). The **3-band EQ pedal** (`amp_core::eq::ToneEq`, `BlockKind::Tone`, grid code `t`, width 1, up to 2 copies) is its own pedal, not a type of the graphic EQ, because its controls differ: Bass, Mid, Treble, Level as knobs 0–10 with 5 flat, (knob − 5) × 3 dB, so ±15 dB. A low shelf at 100 Hz (Q 0.71), a bell at 800 Hz (Q 0.8) and a high shelf at 4 kHz (Q 0.71), RBJ biquads smoothed like the graphic EQ; flat gives bit-for-bit passthrough. Host ids `tone_on`, `tone_bass`, `tone_mid`, `tone_treble`, `tone_level`, `tone2_tone_…`; preset kind `tone` with the same keys. It is a generic tone control, not a model of one unit. Out's panel is
+seven faders (`ControlKind::Slider`, double click: 0 dB), the equalizer's switch, then the two
+filters and the jack. Every block that is off is a
 **bypass**, with a short fade: the amp when off passes what it receives at input level,
 whatever the trim, and is not computed. New host parameters: `amp_on`, `gate_on`,
-`gate_thr`, `gate_rel`, `hpf_on`, `hpf_hz`, `lpf_on`, `lpf_hz`.
+`gate_thr`, `gate_rel`, `hpf_on`, `hpf_hz`, `lpf_on`, `lpf_hz`; the equalizer's
+`out_eq_on`, `out_eq_b0`…`out_eq_b6` (dB) and `out_eq_level` (dB).
 
 **Design system.** The look's values live in one place, `amp_ui::theme`, with no graphics
 libraries; `amp_ui_egui::theme` turns them into egui colours. Nothing is drawn in a colour
@@ -1232,6 +1276,16 @@ and scaled to unit energy (`amp_core::prepare_ir`, the same as `amp-cli`).
   first time, without a saved choice, the plugin takes the folder's first file.
 - **Cab** (id `cab`) switches the cabinet in or out with a 10 ms fade; when out, the
   convolution does not run.
+- **Cabinet filters**: each cabinet has its own high-pass (20–400 Hz, default 80) and low-pass
+  (2–20 kHz, default 8k), the same filters as Out's (`OutFilters`), off by default, right after
+  the convolution, so they trim the cabinet's sound before the delay, reverb and modulation
+  that follow it. They are part of the cabinet: when it is bypassed (switched off, or out of
+  the grid) they are too, and they work with no IR loaded. Host ids `cab_hpf_on`, `cab_hpf_hz`,
+  `cab_lpf_on`, `cab_lpf_hz` (`cab2_cab_…` for the second); in a preset, the cab block's
+  `high_pass_on`, `high_pass_hz`, `low_pass_on`, `low_pass_hz`. The Out filters keep their
+  ids and keys and their place at the end: the new controls are additions, so nothing saved
+  sounds different. A file from before them, or without the equalizer's keys, loads with them
+  at their defaults (off, flat) instead of keeping what the last preset left.
 - The file is read and prepared off the audio thread: in the window, or in `activate`
   (opening the project, sample rate change). The audio thread takes the new cabinet with
   `try_lock` and leaves the old one in the slot, which the window frees: it does not block

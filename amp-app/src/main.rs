@@ -108,6 +108,8 @@ struct Selected {
     delay: usize,
     reverb: usize,
     modulation: usize,
+    eq: usize,
+    tone: usize,
 }
 
 impl App {
@@ -471,6 +473,11 @@ impl App {
     }
 }
 
+/// The band a face's slider stands for, kept inside the equalizer's seven.
+fn eq_band(i: u8) -> usize {
+    usize::from(i).min(amp_core::eq::BANDS - 1)
+}
+
 impl Host for App {
     fn value(&self, binding: Binding) -> f32 {
         let amp = &self.settings.amp;
@@ -508,6 +515,23 @@ impl Host for App {
             Binding::HighPassHz => binding.scale().travel(amp.filters.high_pass_hz),
             Binding::LowPassOn => f32::from(u8::from(amp.filters.low_pass)),
             Binding::LowPassHz => binding.scale().travel(amp.filters.low_pass_hz),
+            Binding::CabHighPassOn => f32::from(u8::from(amp.cab_filters[sel.cab].high_pass)),
+            Binding::CabHighPassHz => binding
+                .scale()
+                .travel(amp.cab_filters[sel.cab].high_pass_hz),
+            Binding::CabLowPassOn => f32::from(u8::from(amp.cab_filters[sel.cab].low_pass)),
+            Binding::CabLowPassHz => binding.scale().travel(amp.cab_filters[sel.cab].low_pass_hz),
+            Binding::OutEqOn => f32::from(u8::from(amp.eq.on)),
+            Binding::OutEqBand(i) => binding.scale().travel(amp.eq.bands_db[eq_band(i)]),
+            Binding::OutEqLevel => binding.scale().travel(amp.eq.level_db),
+            Binding::EqOn => f32::from(u8::from(amp.eqs[sel.eq].on)),
+            Binding::EqBand(i) => binding.scale().travel(amp.eqs[sel.eq].bands_db[eq_band(i)]),
+            Binding::EqLevel => binding.scale().travel(amp.eqs[sel.eq].level_db),
+            Binding::ToneOn => f32::from(u8::from(amp.tones[sel.tone].on)),
+            Binding::ToneBass => amp.tones[sel.tone].bass / 10.0,
+            Binding::ToneMid => amp.tones[sel.tone].mid / 10.0,
+            Binding::ToneTreble => amp.tones[sel.tone].treble / 10.0,
+            Binding::ToneLevel => amp.tones[sel.tone].level / 10.0,
             Binding::DelayOn => f32::from(u8::from(delay.on)),
             Binding::DelayKind => binding
                 .scale()
@@ -588,6 +612,27 @@ impl Host for App {
             Binding::HighPassHz => amp.filters.high_pass_hz = binding.scale().plain(value),
             Binding::LowPassOn => amp.filters.low_pass = on,
             Binding::LowPassHz => amp.filters.low_pass_hz = binding.scale().plain(value),
+            Binding::CabHighPassOn => amp.cab_filters[sel.cab].high_pass = on,
+            Binding::CabHighPassHz => {
+                amp.cab_filters[sel.cab].high_pass_hz = binding.scale().plain(value)
+            }
+            Binding::CabLowPassOn => amp.cab_filters[sel.cab].low_pass = on,
+            Binding::CabLowPassHz => {
+                amp.cab_filters[sel.cab].low_pass_hz = binding.scale().plain(value)
+            }
+            Binding::OutEqOn => amp.eq.on = on,
+            Binding::OutEqBand(i) => amp.eq.bands_db[eq_band(i)] = binding.scale().plain(value),
+            Binding::OutEqLevel => amp.eq.level_db = binding.scale().plain(value),
+            Binding::EqOn => amp.eqs[sel.eq].on = on,
+            Binding::EqBand(i) => {
+                amp.eqs[sel.eq].bands_db[eq_band(i)] = binding.scale().plain(value)
+            }
+            Binding::EqLevel => amp.eqs[sel.eq].level_db = binding.scale().plain(value),
+            Binding::ToneOn => amp.tones[sel.tone].on = on,
+            Binding::ToneBass => amp.tones[sel.tone].bass = knob,
+            Binding::ToneMid => amp.tones[sel.tone].mid = knob,
+            Binding::ToneTreble => amp.tones[sel.tone].treble = knob,
+            Binding::ToneLevel => amp.tones[sel.tone].level = knob,
             Binding::DelayOn => amp.delay_mut(sel.delay).on = on,
             Binding::DelayKind => {
                 amp.delay_mut(sel.delay).kind =
@@ -641,6 +686,8 @@ impl Host for App {
             BlockKind::Cab => self.selected.cab = copy,
             BlockKind::Delay => self.selected.delay = copy,
             BlockKind::Modulation => self.selected.modulation = copy,
+            BlockKind::Eq => self.selected.eq = copy,
+            BlockKind::Tone => self.selected.tone = copy,
             BlockKind::Reverb => self.selected.reverb = copy,
         }
     }

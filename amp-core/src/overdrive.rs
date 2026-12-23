@@ -22,6 +22,8 @@
 
 use std::f64::consts::TAU;
 
+use crate::compressor::CompressorValues;
+
 /// Thermal voltage at room temperature.
 const VT: f64 = 0.02585;
 const MAX_ITER: usize = 16;
@@ -320,10 +322,18 @@ pub enum OverdriveKind {
     Mid,
     /// Reference: Xotic EP Booster, a FET preamp boost.
     Tape,
+    /// Reference: MXR Dyna Comp, an OTA compressor. The three compressors are not overdrives:
+    /// [`crate::Pedal`] runs [`crate::Compressor`] for them (Drive is Sensitivity or Sustain,
+    /// Level is Output or Level, Bass is Attack).
+    Dyna,
+    /// Reference: Ross Compressor.
+    Ross,
+    /// Reference: Boss CS-2 Compression Sustainer.
+    Sustain,
 }
 
 impl OverdriveKind {
-    pub const ALL: [OverdriveKind; 8] = [
+    pub const ALL: [OverdriveKind; 11] = [
         OverdriveKind::Green,
         OverdriveKind::Yellow,
         OverdriveKind::Gold,
@@ -332,9 +342,27 @@ impl OverdriveKind {
         OverdriveKind::Treble,
         OverdriveKind::Mid,
         OverdriveKind::Tape,
+        OverdriveKind::Dyna,
+        OverdriveKind::Ross,
+        OverdriveKind::Sustain,
     ];
 
-    /// The boosters come last in [`Self::ALL`]: the block menu lists them apart.
+    /// The compressors come last in [`Self::ALL`], after the boosters: the block menu lists each
+    /// group apart.
+    pub fn is_compressor(self) -> bool {
+        self.compressor().is_some()
+    }
+
+    /// The values [`crate::Pedal`] runs a compressor with.
+    pub fn compressor(self) -> Option<CompressorValues> {
+        match self {
+            OverdriveKind::Dyna => Some(CompressorValues::DYNA),
+            OverdriveKind::Ross => Some(CompressorValues::ROSS),
+            OverdriveKind::Sustain => Some(CompressorValues::CS2),
+            _ => None,
+        }
+    }
+
     pub fn is_booster(self) -> bool {
         matches!(
             self,
@@ -352,6 +380,9 @@ impl OverdriveKind {
             OverdriveKind::Treble => "Range Booster",
             OverdriveKind::Mid => "Mid Booster",
             OverdriveKind::Tape => "Tape Pre",
+            OverdriveKind::Dyna => "Comp 72",
+            OverdriveKind::Ross => "Grey Comp",
+            OverdriveKind::Sustain => "Sustainer 81",
         }
     }
 
@@ -365,6 +396,10 @@ impl OverdriveKind {
             OverdriveKind::Treble => OverdriveValues::TREBLE,
             OverdriveKind::Mid => OverdriveValues::MID,
             OverdriveKind::Tape => OverdriveValues::TAPE,
+            // Never run: the pedal swaps in the compressor.
+            OverdriveKind::Dyna | OverdriveKind::Ross | OverdriveKind::Sustain => {
+                OverdriveValues::TS808
+            }
         }
     }
 }
@@ -954,8 +989,11 @@ mod tests {
     }
 
     #[test]
-    fn the_boosters_come_last() {
-        assert!(OverdriveKind::ALL.is_sorted_by_key(|k| k.is_booster()));
+    fn overdrives_then_boosters_then_compressors() {
+        assert!(
+            OverdriveKind::ALL
+                .is_sorted_by_key(|k| u8::from(k.is_booster()) + 2 * u8::from(k.is_compressor()))
+        );
     }
 
     #[test]

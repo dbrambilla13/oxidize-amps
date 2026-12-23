@@ -56,6 +56,29 @@ impl Default for Controls {
 }
 
 impl Controls {
+    /// The same controls with the knobs the original panel lacks held at noon, so the panel can
+    /// leave them out. Applied by the plugin and the app, not by [`crate::Amp`]: the
+    /// calibration tools still move them.
+    pub fn without_absent_knobs(self) -> Self {
+        match self.archetype {
+            Archetype::BritishChime => Self {
+                mid: 0.5,
+                master: 0.5,
+                ..self
+            },
+            Archetype::AmericanClean => Self {
+                presence: 0.5,
+                master: 0.5,
+                ..self
+            },
+            Archetype::BritishCrunch | Archetype::BoutiqueCrunch => Self {
+                master: 0.5,
+                ..self
+            },
+            _ => self,
+        }
+    }
+
     /// The same controls with every knob clamped to its range.
     pub fn clamped(self) -> Self {
         let knob = |v: f32| if v.is_nan() { 0.5 } else { v.clamp(0.0, 1.0) };

@@ -1,7 +1,7 @@
 //! Every module's face. Amp faces carry the original panel's controls, in its order and with its
 //! names (references in comments only: the user-facing names are the archetypes'); every amp
-//! keeps all six shared controls, and one the original lacks sits where a panel of the same
-//! family would put it, marked as added.
+//! has only the controls its original has: the others stay in the model, held at noon
+//! ([`amp_core::Controls::without_absent_knobs`]).
 
 use amp_core::{Archetype, ModulationKind, OverdriveKind};
 
@@ -100,51 +100,46 @@ static HEAD_DRAWING: [Shape; 9] = [
     },
 ];
 
-/// Reference: AC30 Top Boost (Volume, Treble, Bass, Cut, Master); the Cut is Presence turned
-/// round. The original has no Mid (the 10k is fixed): it sits in the tone stack's place.
-static CHIME: [Control; 8] = [
+/// Reference: AC30 Top Boost (Volume, Treble, Bass, Cut); the Cut is Presence turned round. The
+/// original has no Mid (the 10k is fixed) and no master: the model holds both at noon.
+static CHIME: [Control; 6] = [
     MODEL,
-    head_knob("Volume", 0, 6, Gain),
-    head_knob("Treble", 1, 6, Treble),
-    head_knob("Mid", 2, 6, Mid).added(),
-    head_knob("Bass", 3, 6, Bass),
-    head_knob("Cut", 4, 6, Presence).inverted(),
-    head_knob("Master", 5, 6, Master),
+    head_knob("Volume", 0, 4, Gain),
+    head_knob("Treble", 1, 4, Treble),
+    head_knob("Bass", 2, 4, Bass),
+    head_knob("Cut", 3, 4, Presence).inverted(),
     POWER,
 ];
 
 /// Reference: Twin Reverb, Vibrato channel (Volume, Treble, Middle, Bass). The original has
-/// neither Presence nor a master: they follow the tone stack, as on later Fender-style panels.
-/// Reverb and vibrato are not modelled.
-static CLEAN: [Control; 8] = [
+/// neither Presence nor a master: the model holds both at noon. Reverb and vibrato are not
+/// modelled.
+static CLEAN: [Control; 6] = [
     MODEL,
-    head_knob("Volume", 0, 6, Gain),
-    head_knob("Treble", 1, 6, Treble),
-    head_knob("Middle", 2, 6, Mid),
-    head_knob("Bass", 3, 6, Bass),
-    head_knob("Presence", 4, 6, Presence).added(),
-    head_knob("Master", 5, 6, Master).added(),
+    head_knob("Volume", 0, 4, Gain),
+    head_knob("Treble", 1, 4, Treble),
+    head_knob("Middle", 2, 4, Mid),
+    head_knob("Bass", 3, 4, Bass),
     POWER,
 ];
 
 /// Reference: 1959 Super Lead (Presence, Bass, Middle, Treble, Volume I); the jumper cable
-/// feeds the normal channel too. The original has no master: it sits where the 2203 has it,
-/// before the volume. Volume II comes later.
-static CRUNCH: [Control; 9] = [
+/// feeds the normal channel too. The original has no master: the model holds it at noon.
+/// Volume II comes later.
+static CRUNCH: [Control; 8] = [
     MODEL,
-    head_knob("Presence", 0, 7, Presence),
-    head_knob("Bass", 1, 7, Bass),
-    head_knob("Middle", 2, 7, Mid),
-    head_knob("Treble", 3, 7, Treble),
-    head_knob("Master", 4, 7, Master).added(),
-    head_knob("Volume I", 5, 7, Gain),
+    head_knob("Presence", 0, 6, Presence),
+    head_knob("Bass", 1, 6, Bass),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Treble", 3, 6, Treble),
+    head_knob("Volume I", 4, 6, Gain),
     Control::widget(
         ControlKind::Toggle,
         "Jumper",
         Rect::new(
-            row_x(6, 7) - 14.0,
+            row_x(5, 6) - 14.0,
             ROW_Y - 20.0,
-            row_x(6, 7) + 14.0,
+            row_x(5, 6) + 14.0,
             ROW_Y + 20.0,
         ),
     )
@@ -164,15 +159,15 @@ static LEAD: [Control; 8] = [
     POWER,
 ];
 
-/// Reference: Trainwreck Express (Volume, Treble, Middle, Bass, Presence, Master).
-static BOUTIQUE: [Control; 8] = [
+/// Reference: Trainwreck Express (Volume, Treble, Middle, Bass, Presence). The original has no
+/// master: the model holds it at noon.
+static BOUTIQUE: [Control; 7] = [
     MODEL,
-    head_knob("Volume", 0, 6, Gain),
-    head_knob("Treble", 1, 6, Treble),
-    head_knob("Middle", 2, 6, Mid),
-    head_knob("Bass", 3, 6, Bass),
-    head_knob("Presence", 4, 6, Presence),
-    head_knob("Master", 5, 6, Master),
+    head_knob("Volume", 0, 5, Gain),
+    head_knob("Treble", 1, 5, Treble),
+    head_knob("Middle", 2, 5, Mid),
+    head_knob("Bass", 3, 5, Bass),
+    head_knob("Presence", 4, 5, Presence),
     POWER,
 ];
 
@@ -352,6 +347,29 @@ static TAPE: [Control; 5] = [
     PEDAL_SWITCH,
 ];
 
+/// Reference: MXR Dyna Comp.
+static DYNA: [Control; 4] = [
+    CHECK,
+    Control::knob("Output", 54.0, 112.0, 22.0, Binding::PedalLevel),
+    Control::knob("Sensitivity", 122.0, 112.0, 22.0, Binding::PedalDrive),
+    PEDAL_SWITCH,
+];
+/// Reference: Ross Compressor.
+static ROSS: [Control; 4] = [
+    CHECK,
+    Control::knob("Sustain", 54.0, 112.0, 22.0, Binding::PedalDrive),
+    Control::knob("Volume", 122.0, 112.0, 22.0, Binding::PedalLevel),
+    PEDAL_SWITCH,
+];
+/// Reference: Boss CS-2 Compression Sustainer. Attack is the Bass binding.
+static CS2: [Control; 5] = [
+    CHECK,
+    Control::knob("Level", 54.0, 84.0, 20.0, Binding::PedalLevel),
+    Control::knob("Attack", 122.0, 84.0, 20.0, Binding::PedalBass),
+    Control::knob("Sustain", 88.0, 156.0, 20.0, Binding::PedalDrive),
+    PEDAL_SWITCH,
+];
+
 static OVERDRIVE_DRAWING: [Shape; 3] = pedal_drawing("OVERDRIVE");
 static GOLD_DRAWING: [Shape; 3] = pedal_drawing("GOLD HORSE");
 static RED_DRAWING: [Shape; 3] = pedal_drawing("RED PRE");
@@ -359,6 +377,9 @@ static CLEAN_DRAWING: [Shape; 3] = pedal_drawing("CLEAN LIFT");
 static RANGE_DRAWING: [Shape; 3] = pedal_drawing("RANGE BOOSTER");
 static MID_DRAWING: [Shape; 3] = pedal_drawing("MID BOOSTER");
 static TAPE_DRAWING: [Shape; 3] = pedal_drawing("TAPE PRE");
+static DYNA_DRAWING: [Shape; 3] = pedal_drawing("COMP 72");
+static ROSS_DRAWING: [Shape; 3] = pedal_drawing("GREY COMP");
+static CS2_DRAWING: [Shape; 3] = pedal_drawing("SUSTAINER 81");
 
 fn pedal(kind: OverdriveKind) -> Face {
     use OverdriveKind::*;
@@ -370,6 +391,9 @@ fn pedal(kind: OverdriveKind) -> Face {
         OverdriveKind::Treble => (&RANGE_DRAWING, &RANGE),
         OverdriveKind::Mid => (&MID_DRAWING, &SPECTRUM),
         Tape => (&TAPE_DRAWING, &TAPE),
+        Dyna => (&DYNA_DRAWING, &DYNA),
+        Ross => (&ROSS_DRAWING, &ROSS),
+        Sustain => (&CS2_DRAWING, &CS2),
     };
     Face {
         width: PEDAL_W,
@@ -569,6 +593,92 @@ static REVERB: [Control; 6] = [
     .bound(Binding::ReverbOn),
 ];
 
+/// The EQ pedal: seven faders an octave apart and a level, one footswitch.
+const EQ_W: f32 = 360.0;
+const EQ_H: f32 = 330.0;
+const fn eq_band_x(band: usize) -> f32 {
+    44.0 + 38.0 * band as f32
+}
+
+static EQ_DRAWING: [Shape; 4] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, EQ_W - 10.0, EQ_H - 6.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(EQ_W / 2.0, 36.0),
+        text: "GRAPHIC EQ",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+    Shape::Line(pt(296.0, 62.0), pt(296.0, 222.0), Ink::Secondary),
+    // Where the faders rest at 0 dB.
+    Shape::Line(pt(30.0, 138.0), pt(EQ_W - 30.0, 138.0), Ink::Faint),
+];
+
+const fn eq_band(label: &'static str, i: u8) -> Control {
+    let x = eq_band_x(i as usize);
+    Control::widget(
+        ControlKind::Slider,
+        label,
+        Rect::new(x - 8.0, 70.0, x + 8.0, 206.0),
+    )
+    .bound(Binding::EqBand(i))
+}
+
+static EQ: [Control; 9] = [
+    eq_band("100", 0),
+    eq_band("200", 1),
+    eq_band("400", 2),
+    eq_band("800", 3),
+    eq_band("1.6k", 4),
+    eq_band("3.2k", 5),
+    eq_band("6.4k", 6),
+    Control::widget(
+        ControlKind::Slider,
+        "Level",
+        Rect::new(318.0 - 8.0, 70.0, 318.0 + 8.0, 206.0),
+    )
+    .bound(Binding::EqLevel),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(EQ_W / 2.0 - 22.0, 256.0, EQ_W / 2.0 + 22.0, 300.0),
+    )
+    .bound(Binding::EqOn),
+];
+
+/// The three-band tone EQ: a pedal with Bass, Mid and Treble in a row, Level under them.
+static TONE_DRAWING: [Shape; 2] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(88.0, 236.0),
+        text: "3-BAND EQ",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+];
+
+static TONE: [Control; 6] = [
+    Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
+        .bound(Binding::ToneOn),
+    Control::knob("Bass", 40.0, 90.0, 17.0, Binding::ToneBass),
+    Control::knob("Mid", 88.0, 90.0, 17.0, Binding::ToneMid),
+    Control::knob("Treble", 136.0, 90.0, 17.0, Binding::ToneTreble),
+    Control::knob("Level", 88.0, 165.0, 20.0, Binding::ToneLevel),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(66.0, 278.0, 110.0, 322.0),
+    )
+    .bound(Binding::ToneOn),
+];
+
 /// A square 4x12 with a square grille: the speakers as far from each other as from the grille's
 /// edge, the same across and down. The IR loader sits under the cabinet.
 const CAB_W: f32 = 420.0;
@@ -591,7 +701,8 @@ const SPEAKER_Y: [f32; 2] = [
 /// Under the cabinet: the IR row and the status line.
 const IR_Y0: f32 = 436.0;
 const IR_Y1: f32 = 462.0;
-const CAB_H: f32 = 492.0;
+/// Under the IR row: the cabinet's own high-pass and low-pass.
+const CAB_H: f32 = 600.0;
 
 const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     Shape::Circle {
@@ -601,7 +712,7 @@ const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     }
 }
 
-static CAB_DRAWING: [Shape; 18] = [
+static CAB_DRAWING: [Shape; 22] = [
     // Cabinet and grille cloth.
     Shape::Rect {
         rect: BOX,
@@ -630,9 +741,28 @@ static CAB_DRAWING: [Shape; 18] = [
     speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 12.0, Ink::Secondary),
     speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 42.0, Ink::Secondary),
     speaker(SPEAKER_X[1], SPEAKER_Y[1], 17.0, Ink::Primary),
+    // The cabinet's filters.
+    Shape::Line(pt(10.0, 502.0), pt(CAB_W - 10.0, 502.0), Ink::Secondary),
+    Shape::Line(
+        pt(CAB_W / 2.0, 514.0),
+        pt(CAB_W / 2.0, 590.0),
+        Ink::Secondary,
+    ),
+    Shape::Text {
+        at: pt(105.0, 522.0),
+        text: "HIGH-PASS",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Text {
+        at: pt(315.0, 522.0),
+        text: "LOW-PASS",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
 ];
 
-static CAB: [Control; 5] = [
+static CAB: [Control; 9] = [
     Control::widget(
         ControlKind::IrSelect,
         "Impulse response",
@@ -659,6 +789,20 @@ static CAB: [Control; 5] = [
         "",
         Rect::new(10.0, 472.0, CAB_W - 10.0, 486.0),
     ),
+    Control::knob("Frequency", 70.0, 552.0, 20.0, Binding::CabHighPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(122.0, 536.0, 150.0, 572.0),
+    )
+    .bound(Binding::CabHighPassOn),
+    Control::knob("Frequency", 280.0, 552.0, 20.0, Binding::CabLowPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(332.0, 536.0, 360.0, 572.0),
+    )
+    .bound(Binding::CabLowPassOn),
 ];
 
 /// The In block: the guitar's jack and the noise gate.
@@ -720,77 +864,108 @@ static INPUT: [Control; 4] = [
     .bound(Binding::GateOn),
 ];
 
-/// The Out block: the two filters and the output jack.
-static OUTPUT_DRAWING: [Shape; 9] = [
+/// The Out block: a seven-band equalizer, the two filters and the output jack.
+const OUT_W: f32 = 580.0;
+const OUT_H: f32 = 336.0;
+/// The bands' faders, an octave apart, and the level's after them.
+const fn eq_x(band: usize) -> f32 {
+    52.0 + 44.0 * band as f32
+}
+const EQ_LEVEL_X: f32 = 366.0;
+
+static OUTPUT_DRAWING: [Shape; 10] = [
     Shape::Rect {
-        rect: Rect::new(10.0, 10.0, END_W - 10.0, END_H - 10.0),
+        rect: Rect::new(10.0, 10.0, OUT_W - 10.0, OUT_H - 10.0),
         radius: 10.0,
         ink: Ink::Primary,
     },
     Shape::Text {
-        at: pt(END_W / 2.0, 36.0),
+        at: pt(OUT_W / 2.0, 36.0),
         text: "OUTPUT",
         size: TextSize::Title,
         ink: Ink::Primary,
     },
     Shape::Text {
-        at: pt(84.0, 70.0),
+        at: pt(190.0, 70.0),
+        text: "EQUALIZER",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Line(pt(342.0, 80.0), pt(342.0, 226.0), Ink::Secondary),
+    Shape::Line(pt(400.0, 62.0), pt(400.0, 316.0), Ink::Secondary),
+    Shape::Text {
+        at: pt(450.0, 70.0),
         text: "HIGH-PASS",
         size: TextSize::Small,
         ink: Ink::Secondary,
     },
     Shape::Text {
-        at: pt(174.0, 70.0),
+        at: pt(520.0, 70.0),
         text: "LOW-PASS",
         size: TextSize::Small,
         ink: Ink::Secondary,
     },
-    Shape::Line(pt(138.0, 62.0), pt(138.0, 230.0), Ink::Secondary),
     // The jack.
     Shape::Circle {
-        center: pt(252.0, 130.0),
+        center: pt(485.0, 280.0),
         radius: 14.0,
         ink: Ink::Primary,
     },
     Shape::Circle {
-        center: pt(252.0, 130.0),
+        center: pt(485.0, 280.0),
         radius: 5.0,
         ink: Ink::Primary,
     },
     Shape::Text {
-        at: pt(252.0, 162.0),
+        at: pt(485.0, 308.0),
         text: "OUT",
         size: TextSize::Small,
         ink: Ink::Secondary,
     },
-    Shape::Line(pt(222.0, 62.0), pt(222.0, 230.0), Ink::Secondary),
 ];
 
-static OUTPUT: [Control; 6] = [
+const fn band(label: &'static str, i: u8) -> Control {
+    let x = eq_x(i as usize);
     Control::widget(
-        ControlKind::Led,
-        "High-pass",
-        Rect::new(118.0, 65.0, 128.0, 75.0),
+        ControlKind::Slider,
+        label,
+        Rect::new(x - 8.0, 88.0, x + 8.0, 208.0),
     )
-    .bound(Binding::HighPassOn),
+    .bound(Binding::OutEqBand(i))
+}
+
+static OUTPUT: [Control; 13] = [
+    band("100", 0),
+    band("200", 1),
+    band("400", 2),
+    band("800", 3),
+    band("1.6k", 4),
+    band("3.2k", 5),
+    band("6.4k", 6),
     Control::widget(
-        ControlKind::Led,
-        "Low-pass",
-        Rect::new(202.0, 65.0, 212.0, 75.0),
+        ControlKind::Slider,
+        "Level",
+        Rect::new(EQ_LEVEL_X - 8.0, 88.0, EQ_LEVEL_X + 8.0, 208.0),
     )
-    .bound(Binding::LowPassOn),
-    Control::knob("Frequency", 90.0, 130.0, 22.0, Binding::HighPassHz),
+    .bound(Binding::OutEqLevel),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(76.0, 190.0, 104.0, 226.0),
+        Rect::new(176.0, 244.0, 204.0, 280.0),
     )
-    .bound(Binding::HighPassOn),
-    Control::knob("Frequency", 180.0, 130.0, 22.0, Binding::LowPassHz),
+    .bound(Binding::OutEqOn),
+    Control::knob("Frequency", 450.0, 130.0, 22.0, Binding::HighPassHz),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(166.0, 190.0, 194.0, 226.0),
+        Rect::new(436.0, 190.0, 464.0, 226.0),
+    )
+    .bound(Binding::HighPassOn),
+    Control::knob("Frequency", 520.0, 130.0, 22.0, Binding::LowPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(506.0, 190.0, 534.0, 226.0),
     )
     .bound(Binding::LowPassOn),
 ];
@@ -809,8 +984,8 @@ pub fn input() -> Face {
 /// The Out block's face.
 pub fn output() -> Face {
     Face {
-        width: END_W,
-        height: END_H,
+        width: OUT_W,
+        height: OUT_H,
         drawing: &OUTPUT_DRAWING,
         controls: &OUTPUT,
         power: None,
@@ -860,6 +1035,20 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             power: Some(Binding::ReverbOn),
         },
         BlockKind::Modulation => modulation(crate::face::mod_kind_at(model as f32)),
+        BlockKind::Tone => Face {
+            width: PEDAL_W,
+            height: PEDAL_H,
+            drawing: &TONE_DRAWING,
+            controls: &TONE,
+            power: Some(Binding::ToneOn),
+        },
+        BlockKind::Eq => Face {
+            width: EQ_W,
+            height: EQ_H,
+            drawing: &EQ_DRAWING,
+            controls: &EQ,
+            power: Some(Binding::EqOn),
+        },
     }
 }
 
@@ -867,6 +1056,7 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
 mod tests {
     use super::*;
     use crate::face::{AmpControl, Scale};
+    use amp_core::Controls;
 
     fn all_faces() -> Vec<Face> {
         let mut faces: Vec<Face> = Archetype::ALL.into_iter().map(amp).collect();
@@ -937,7 +1127,7 @@ mod tests {
     }
 
     #[test]
-    fn every_amp_has_each_control_once() {
+    fn no_amp_has_a_control_twice() {
         for archetype in Archetype::ALL {
             let face = amp(archetype);
             for control in AmpControl::ALL {
@@ -946,7 +1136,7 @@ mod tests {
                     .iter()
                     .filter(|c| c.binding == Some(Binding::Amp(control)))
                     .count();
-                assert_eq!(n, 1, "{archetype:?} {control:?}");
+                assert!(n <= 1, "{archetype:?} {control:?}");
             }
         }
     }
@@ -963,15 +1153,15 @@ mod tests {
         };
         assert_eq!(
             labels(Archetype::BritishChime),
-            ["Volume", "Treble", "Mid", "Bass", "Cut", "Master"]
+            ["Volume", "Treble", "Bass", "Cut"]
         );
         assert_eq!(
             labels(Archetype::AmericanClean),
-            ["Volume", "Treble", "Middle", "Bass", "Presence", "Master"]
+            ["Volume", "Treble", "Middle", "Bass"]
         );
         assert_eq!(
             labels(Archetype::BritishCrunch),
-            ["Presence", "Bass", "Middle", "Treble", "Master", "Volume I"]
+            ["Presence", "Bass", "Middle", "Treble", "Volume I"]
         );
         assert_eq!(
             labels(Archetype::ModernHighGain),
@@ -997,6 +1187,9 @@ mod tests {
             (OverdriveKind::Treble, &["Boost"]),
             (OverdriveKind::Mid, &["Spectrum", "Balance"]),
             (Tape, &["Boost", "+3 dB", "Bright"]),
+            (Dyna, &["Output", "Sensitivity"]),
+            (Ross, &["Sustain", "Volume"]),
+            (Sustain, &["Level", "Attack", "Sustain"]),
         ] {
             assert_eq!(labels(kind), want);
         }
@@ -1058,27 +1251,36 @@ mod tests {
         }
     }
 
+    /// A knob is either on the panel and heard, or off it and held at noon.
     #[test]
-    fn controls_the_originals_lack_are_marked() {
-        let added = |a| -> Vec<&str> {
-            amp(a)
-                .controls
-                .iter()
-                .filter(|c| c.added)
-                .map(|c| c.label)
-                .collect()
-        };
-        assert_eq!(added(Archetype::BritishChime), ["Mid"]);
-        assert_eq!(added(Archetype::AmericanClean), ["Presence", "Master"]);
-        assert_eq!(added(Archetype::BritishCrunch), ["Master"]);
-        for a in [
-            Archetype::BritishLead,
-            Archetype::BoutiqueCrunch,
-            Archetype::ModernHighGain,
-            Archetype::AmericanLead,
-            Archetype::BoutiqueLead,
-        ] {
-            assert!(added(a).is_empty(), "{a:?}");
+    fn knobs_off_the_panel_are_held_at_noon() {
+        for archetype in Archetype::ALL {
+            let c = Controls {
+                archetype,
+                gain: 0.9,
+                bass: 0.9,
+                mid: 0.9,
+                treble: 0.9,
+                presence: 0.9,
+                master: 0.9,
+                ..Controls::default()
+            }
+            .without_absent_knobs();
+            for (control, value) in [
+                (Gain, c.gain),
+                (Bass, c.bass),
+                (Mid, c.mid),
+                (Treble, c.treble),
+                (Presence, c.presence),
+                (Master, c.master),
+            ] {
+                let drawn = amp(archetype)
+                    .controls
+                    .iter()
+                    .any(|k| k.binding == Some(Binding::Amp(control)));
+                let expected = if drawn { 0.9 } else { 0.5 };
+                assert_eq!(value, expected, "{archetype:?} {control:?}");
+            }
         }
     }
 

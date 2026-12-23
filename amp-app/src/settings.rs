@@ -6,11 +6,11 @@
 use std::path::PathBuf;
 
 use amp_core::{
-    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls,
+    Archetype, Controls, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
-    ReverbControls, ReverbKind,
+    ReverbControls, ReverbKind, ToneEqControls,
 };
-use amp_ir::{DELAYS, MODULATIONS, PEDALS, REVERBS, RigControls};
+use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, TONES};
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
@@ -259,8 +259,16 @@ pub struct Amp {
     pub reverb: ReverbSettings,
     /// The other reverbs: copies 1, 2 and 3.
     pub more_reverbs: [ReverbSettings; REVERBS - 1],
+    /// The Out block's equalizer, before its filters.
+    pub eq: EqSettings,
+    /// Each EQ block.
+    pub eqs: [EqSettings; EQS],
+    /// Each three-band tone EQ pedal.
+    pub tones: [ToneSettings; TONES],
     /// The Out block's filters.
     pub filters: Filters,
+    /// Each cabinet's own filters.
+    pub cab_filters: [Filters; CABS],
     /// Each row's level and pan where it merges: the main row first, then the branches.
     pub paths: [PathMix; MAX_ROWS],
 }
@@ -434,11 +442,14 @@ pub enum PedalType {
     Treble,
     Mid,
     Tape,
+    Dyna,
+    Ross,
+    Sustain,
 }
 
 impl PedalType {
     /// In the order of the window's choice ([`amp_ui::PEDAL_KINDS`]).
-    const ALL: [PedalType; 8] = [
+    const ALL: [PedalType; 11] = [
         PedalType::Green,
         PedalType::Yellow,
         PedalType::Gold,
@@ -447,6 +458,9 @@ impl PedalType {
         PedalType::Treble,
         PedalType::Mid,
         PedalType::Tape,
+        PedalType::Dyna,
+        PedalType::Ross,
+        PedalType::Sustain,
     ];
 
     pub fn index(self) -> usize {
@@ -469,6 +483,9 @@ impl From<PedalType> for OverdriveKind {
             PedalType::Treble => OverdriveKind::Treble,
             PedalType::Mid => OverdriveKind::Mid,
             PedalType::Tape => OverdriveKind::Tape,
+            PedalType::Dyna => OverdriveKind::Dyna,
+            PedalType::Ross => OverdriveKind::Ross,
+            PedalType::Sustain => OverdriveKind::Sustain,
         }
     }
 }
@@ -568,6 +585,60 @@ pub struct Filters {
     pub low_pass_hz: f32,
 }
 
+/// A three-band tone EQ pedal's knobs, 0 to 10, 5 flat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToneSettings {
+    pub on: bool,
+    pub bass: f32,
+    pub mid: f32,
+    pub treble: f32,
+    pub level: f32,
+}
+
+impl Default for ToneSettings {
+    fn default() -> Self {
+        Self {
+            on: false,
+            bass: 5.0,
+            mid: 5.0,
+            treble: 5.0,
+            level: 5.0,
+        }
+    }
+}
+
+/// An equalizer's settings: the Out block's, or an EQ block's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EqSettings {
+    pub on: bool,
+    pub bands_db: [f32; amp_core::eq::BANDS],
+    pub level_db: f32,
+}
+
+impl From<&Filters> for FilterControls {
+    fn from(f: &Filters) -> Self {
+        Self {
+            high_pass: f.high_pass,
+            high_pass_hz: f.high_pass_hz,
+            low_pass: f.low_pass,
+            low_pass_hz: f.low_pass_hz,
+        }
+    }
+}
+
+impl Default for EqSettings {
+    fn default() -> Self {
+        let e = EqControls::default();
+        Self {
+            on: e.on,
+            bands_db: e.gains_db,
+            level_db: e.level_db,
+        }
+    }
+}
+
 impl Default for Filters {
     fn default() -> Self {
         let f = FilterControls::default();
@@ -602,7 +673,11 @@ impl Default for Amp {
             more_modulations: Default::default(),
             reverb: ReverbSettings::default(),
             more_reverbs: Default::default(),
+            eq: EqSettings::default(),
+            eqs: Default::default(),
+            tones: Default::default(),
             filters: Filters::default(),
+            cab_filters: Default::default(),
             paths: [PathMix::default(); MAX_ROWS],
         }
     }
@@ -736,6 +811,7 @@ impl Amp {
             amp_on: m.amp_on && grid.contains(BlockId::new(BlockKind::Amp, copy as u8)),
             gate: self.gate(&grid),
         }
+        .without_absent_knobs()
     }
 
     fn gate(&self, grid: &Grid) -> GateControls {
@@ -797,6 +873,29 @@ impl Amp {
                     ..r.controls()
                 }
             }),
+            cab_filters: std::array::from_fn(|i| FilterControls::from(&self.cab_filters[i])),
+            tones: std::array::from_fn(|i| {
+                let t = &self.tones[i];
+                let db = |knob: f32| (knob - 5.0) * 3.0;
+                ToneEqControls {
+                    on: t.on && has(BlockKind::Tone, i),
+                    gains_db: [db(t.bass), db(t.mid), db(t.treble)],
+                    level_db: db(t.level),
+                }
+            }),
+            eqs: std::array::from_fn(|i| {
+                let e = &self.eqs[i];
+                EqControls {
+                    on: e.on && has(BlockKind::Eq, i),
+                    gains_db: e.bands_db,
+                    level_db: e.level_db,
+                }
+            }),
+            eq: EqControls {
+                on: self.eq.on && grid.has_output(),
+                gains_db: self.eq.bands_db,
+                level_db: self.eq.level_db,
+            },
             filters: FilterControls {
                 high_pass: self.filters.high_pass && grid.has_output(),
                 high_pass_hz: self.filters.high_pass_hz,

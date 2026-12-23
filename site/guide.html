@@ -61,7 +61,7 @@
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. Add or remove columns and branches with <b>+</b> and <b>−</b>.</li>
       <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabinets, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
-      <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default. A knob drawn fainter is not on the original amp's panel: it was added so every amp has the same set of controls.</li>
+      <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default.</li>
     </ul>
 
   </section>
@@ -72,7 +72,7 @@
       <li><b>Input</b> brings your interface's level to the level of a real guitar at a real amp's input. It decides how hard the amp is driven, like your picking hand: set it once with <b>Auto</b> and leave it.</li>
       <li><b>Output</b> only changes the volume, never the sound. Its <b>Auto</b> listens for a few seconds and brings the result to a common level.</li>
       <li>The <b>IN</b> and <b>OUT</b> meters turn red when the signal clips.</li>
-      <li><b>Gain</b> (or Volume, Pre-amp, Preamp, depending on the amp) sets the preamp's distortion; <b>Master</b> drives the power amp, where compression and supply sag come from.</li>
+      <li><b>Gain</b> (or Volume, Pre-amp, Preamp, depending on the amp) sets the preamp's distortion; <b>Master</b>, on the amps that have one, drives the power amp, where compression and supply sag come from.</li>
     </ul>
 
   </section>
@@ -83,17 +83,17 @@
     <div class="card">
       <h3>Top Boost 30 <small>EL84</small></h3>
       <p>A 1960s British combo with EL84 power tubes and no negative feedback: bright, jangly, with a chime that breaks up early and stays articulate. <b>Cut</b> works backwards from Presence: turning it up darkens the power amp's highs.</p>
-      <p class="knobs">Volume · Treble · Mid* · Bass · Cut · Master</p>
+      <p class="knobs">Volume · Treble · Bass · Cut</p>
     </div>
     <div class="card">
       <h3>Blackface Twin <small>6L6</small></h3>
       <p>A 1960s American combo with four 6L6s and negative feedback: lots of clean headroom, deep lows, scooped mids, sparkling highs. The pedal platform.</p>
-      <p class="knobs">Volume · Treble · Middle · Bass · Presence* · Master*</p>
+      <p class="knobs">Volume · Treble · Middle · Bass</p>
     </div>
     <div class="card">
       <h3>Plexi 59 <small>EL34</small></h3>
       <p>A late-1960s British 100 W head without a master volume: two cascaded preamp stages and EL34s, the classic rock crunch that grows with your picking. <b>Jumper</b> feeds the guitar to both channels, as with the two inputs linked by a cable: fuller and louder.</p>
-      <p class="knobs">Presence · Bass · Middle · Treble · Master* · Volume I · Jumper</p>
+      <p class="knobs">Presence · Bass · Middle · Treble · Volume I · Jumper</p>
     </div>
     <div class="card">
       <h3>Brit 800 <small>EL34</small></h3>
@@ -103,7 +103,7 @@
     <div class="card">
       <h3>Wreck Express <small>EL34</small></h3>
       <p>A hand-built boutique head of the 1980s, from country rock to classic rock: the tone stack comes right after the first tube, so <b>Treble</b> also decides how hard the next stages are driven. Very touch-sensitive, it cleans up with the guitar's volume.</p>
-      <p class="knobs">Volume · Treble · Middle · Bass · Presence · Master</p>
+      <p class="knobs">Volume · Treble · Middle · Bass · Presence</p>
     </div>
     <div class="card">
       <h3>Lead 6160 <small>6L6</small></h3>
@@ -120,7 +120,7 @@
       <p>A modern hot-rodded British 50 W: a tight, aggressive three-stage cascade and two EL34s. The British crunch pushed into modern rock, with more gain and focus.</p>
       <p class="knobs">Presence · Bass · Middle · Treble · Volume · Gain</p>
     </div>
-    <p>* added control, not on the original panel (drawn fainter). All amps run into a simulated speaker load, so the power amp reacts to the speaker as it would in a real cabinet. Leave <b>Speaker load</b> on (in the app it is in the bottom bar, in the plugin among the host parameters); switch it off only when a real cabinet follows the amp.</p>
+    <p>Each amp shows only the controls its original has. All amps run into a simulated speaker load, so the power amp reacts to the speaker as it would in a real cabinet. Leave <b>Speaker load</b> on (in the app it is in the bottom bar, in the plugin among the host parameters); switch it off only when a real cabinet follows the amp.</p>
 
   </section>
 
@@ -131,8 +131,8 @@
       <p>A <b>noise gate</b>, off by default: it mutes the hiss between notes. <b>Threshold</b> sets the level below which it closes, <b>Release</b> how fast.</p>
     </div>
     <div class="card">
-      <h3>Overdrive and boost pedals</h3>
-      <p>Pedals to put in front of the amp, up to four in a chain. Add one from the <b>+</b> of an empty cell, or right-click a pedal to swap it: they are under <b>Overdrive</b> and <b>Boost</b>. Each has the controls of the pedal that inspired it. At noon the overdrives play at the same level; the boosters add level instead, so put them before an overdrive or the amp to push it.</p>
+      <h3>Overdrive, boost and compressor pedals</h3>
+      <p>Pedals to put in front of the amp, up to four in a chain. Add one from the <b>+</b> of an empty cell, or right-click a pedal to swap it: they are under <b>Overdrive</b>, <b>Boost</b> and <b>Dynamics</b>. Each has the controls of the pedal that inspired it. At noon the overdrives play at the same level; the boosters add level instead, so put them before an overdrive or the amp to push it.</p>
       <ul>
         <li><b>Overdrive</b> (<b>Drive</b>, <b>Tone</b>, <b>Level</b>), with two types in its menu. <b>Scream 808</b>: the classic green mid-boost overdrive of the early 1980s. It adds clipped mids on top of your clean signal and tightens the lows of the amp behind it. Try Drive low and Level high to push an amp that is already crunchy. <b>Super Drive</b>: the yellow Japanese overdrive of the same years, with asymmetric clipping that adds even harmonics: a little brighter and grittier.</li>
         <li><b>Gold Horse</b> (<b>Gain</b>, <b>Treble</b>, <b>Output</b>): the gold "transparent" boutique overdrive of the 1990s: a clean boost blended with soft clipping, so it keeps your guitar's character. Treble is an active control.</li>
@@ -141,11 +141,12 @@
         <li><b>Range Booster</b> (<b>Boost</b>): a germanium treble booster of the 1960s. It cuts the lows, lifts the highs a lot and clips early and unevenly, so a crunchy amp cuts and sings. It always runs at full gain: its one knob is how hard it hits the amp.</li>
         <li><b>Mid Booster</b> (<b>Spectrum</b>, <b>Balance</b>): a single-band boost, like the spectrum pedals of the late 1970s. Spectrum sweeps its centre from 440 Hz to 4.8 kHz (800 Hz at noon), Balance sets how much, up to 15 dB. At Balance 0 nothing changes. Put it before an amp or an overdrive to make a solo sing.</li>
         <li><b>Tape Pre</b> (<b>Boost</b> and two switches): a warm preamp boost in the spirit of the tape-echo preamps of the 1960s, from +3 dB to +20 dB. It softens the very top and thickens the note as you push it. <b>+3 dB</b> off lowers it by 3 dB, so Boost starts from your own level; <b>Bright</b> off is the dark, vintage voice.</li>
+        <li><b>Comp 72</b>, <b>Grey Comp</b> and <b>Sustainer 81</b> (<b>Dynamics</b>): three compressors. They hold loud notes at one level and bring quiet ones and tails up to it, so notes last longer and chords even out; the noise of the guitar comes up too. <b>Comp 72</b> (<b>Output</b>, <b>Sensitivity</b>) is the red box of the 1970s: low Sensitivity only tames the peaks, high Sensitivity gives long sustain, and a note after a pause starts with a click. <b>Grey Comp</b> (<b>Sustain</b>, <b>Volume</b>) is the grey one that copied its circuit: the same sound with its own knobs. <b>Sustainer 81</b> (<b>Level</b>, <b>Attack</b>, <b>Sustain</b>) is the Japanese one of the 1980s: turn <b>Attack</b> up and each note starts clearly even when you pick fast, down for a smoother line. With the knobs at noon the volume stays about the same. Put one first in the chain, before the overdrives and the amp.</li>
       </ul>
     </div>
     <div class="card">
       <h3>Cabinet</h3>
-      <p>Plays a measured impulse response (<code>.wav</code>) of a miked cabinet. Put IRs in <code>Music/Oxidize Amps/IR</code>, then choose one from the list (<b>Rescan</b> reads the folder again, <b>Folder</b> opens it).</p>
+      <p>Plays a measured impulse response (<code>.wav</code>) of a miked cabinet. Put IRs in <code>Music/Oxidize Amps/IR</code>, then choose one from the list (<b>Rescan</b> reads the folder again, <b>Folder</b> opens it). Under it, the cabinet has its own <b>high-pass</b> (20–400 Hz) and <b>low-pass</b> (2–20 kHz), both off by default, to trim the boom and fizz of that cabinet before the delay and reverb. They go off with the cabinet, and each cabinet has its own pair.</p>
     </div>
     <div class="card">
       <h3>Delay</h3>
@@ -169,8 +170,16 @@
       <p>Four types: <b>Spring</b> (the tube-driven spring tank of a 1960s American amp, with its drip and splash), <b>Room</b>, <b>Plate</b> and <b>Hall</b>. <b>Decay</b>, <b>Tone</b>, <b>Mix</b>. A reverb at the end of the main row, after every branch has merged, is stereo; anywhere else it is mono, like a reverb pedal.</p>
     </div>
     <div class="card">
+      <h3>Graphic EQ</h3>
+      <p>A seven-band graphic equalizer as a block of its own, up to two in the chain: before the amp to shape what hits it (a mid push into a drive), or after it to fix the sound. Bands at 100 Hz, 200, 400, 800, 1.6 kHz, 3.2 and 6.4 kHz, each ±15 dB, and a <b>Level</b> of ±15 dB. Drag a fader; double-click it to bring it back to 0 dB. It starts off and flat, and switching it off glides back to flat without a click. It is the same equalizer as the one in Out.</p>
+    </div>
+    <div class="card">
+      <h3>3-Band EQ</h3>
+      <p>A tone-control pedal, up to two in the chain. <b>Bass</b> is a shelf at 100 Hz, <b>Mid</b> a broad bell at 800 Hz and <b>Treble</b> a shelf at 4 kHz, each ±15 dB around noon (3 dB per knob step), and <b>Level</b> sets the output, also ±15 dB. Before the amp it shapes what the drive sees; after it, it fixes the sound. It starts off and flat.</p>
+    </div>
+    <div class="card">
       <h3>Out</h3>
-      <p>A <b>high-pass</b> (20–400 Hz) and a <b>low-pass</b> (2–20 kHz) filter, both off by default, to trim the rumble and fizz a miked cabinet would not carry.</p>
+      <p>The last stop, after the delay and reverb. A seven-band <b>equalizer</b> (100 Hz, 200, 400, 800, 1.6 kHz, 3.2, 6.4, each ±15 dB, with a <b>Level</b> of ±15 dB), off and flat by default: drag a fader, double-click it to bring it back to 0 dB. After it, a <b>high-pass</b> (20–400 Hz) and a <b>low-pass</b> (2–20 kHz), both off by default, to trim the rumble and fizz of the whole mix. Switching the equalizer off glides every band back to flat, so there is no click.</p>
     </div>
   </section>
 

@@ -310,6 +310,9 @@ enum OdType {
     Treble,
     Mid,
     Tape,
+    Dyna,
+    Ross,
+    Sustain,
 }
 
 impl From<OdType> for OverdriveKind {
@@ -323,6 +326,9 @@ impl From<OdType> for OverdriveKind {
             OdType::Treble => OverdriveKind::Treble,
             OdType::Mid => OverdriveKind::Mid,
             OdType::Tape => OverdriveKind::Tape,
+            OdType::Dyna => OverdriveKind::Dyna,
+            OdType::Ross => OverdriveKind::Ross,
+            OdType::Sustain => OverdriveKind::Sustain,
         }
     }
 }

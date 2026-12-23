@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls,
+    Archetype, Controls, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, PathControls,
-    ReverbControls, ReverbKind, delay, filters, gate, mix, modulation,
+    ReverbControls, ReverbKind, ToneEqControls, delay, eq, filters, gate, mix, modulation,
 };
 use amp_ui::{BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -217,18 +217,18 @@ pub(crate) enum PedalType {
     #[id = "tape"]
     #[name = "Tape Pre"]
     Tape,
+    #[id = "dyna"]
+    #[name = "Comp 72"]
+    Dyna,
+    #[id = "ross"]
+    #[name = "Grey Comp"]
+    Ross,
+    #[id = "sustain"]
+    #[name = "Sustainer 81"]
+    Sustain,
     // Slots kept for later pedals: hosts store an enum's automation as position / (count - 1),
     // so the list must not grow once released. Never offered by the panel; if a host sets one,
     // it plays as the default pedal. A new pedal takes the first free slot and keeps its id.
-    #[id = "reserved9"]
-    #[name = "Reserved 9"]
-    Reserved9,
-    #[id = "reserved10"]
-    #[name = "Reserved 10"]
-    Reserved10,
-    #[id = "reserved11"]
-    #[name = "Reserved 11"]
-    Reserved11,
     #[id = "reserved12"]
     #[name = "Reserved 12"]
     Reserved12,
@@ -257,6 +257,9 @@ impl From<PedalType> for OverdriveKind {
             PedalType::Treble => OverdriveKind::Treble,
             PedalType::Mid => OverdriveKind::Mid,
             PedalType::Tape => OverdriveKind::Tape,
+            PedalType::Dyna => OverdriveKind::Dyna,
+            PedalType::Ross => OverdriveKind::Ross,
+            PedalType::Sustain => OverdriveKind::Sustain,
             _ => OverdriveKind::default(),
         }
     }
@@ -497,6 +500,177 @@ impl DelayParams {
     }
 }
 
+/// A cabinet's own high-pass and low-pass, after its IR. Off by default.
+#[derive(Params)]
+struct CabFilterParams {
+    #[id = "cab_hpf_on"]
+    high_pass_on: BoolParam,
+    #[id = "cab_hpf_hz"]
+    high_pass_hz: FloatParam,
+    #[id = "cab_lpf_on"]
+    low_pass_on: BoolParam,
+    #[id = "cab_lpf_hz"]
+    low_pass_hz: FloatParam,
+}
+
+impl CabFilterParams {
+    /// `name` is the copy's: "Cab", "Cab 2".
+    fn new(name: &str) -> Self {
+        Self {
+            high_pass_on: BoolParam::new(format!("{name} high-pass"), false),
+            high_pass_hz: frequency(
+                &format!("{name} high-pass frequency"),
+                filters::DEFAULT_HIGH_PASS_HZ,
+                filters::HIGH_PASS_HZ_RANGE,
+            ),
+            low_pass_on: BoolParam::new(format!("{name} low-pass"), false),
+            low_pass_hz: frequency(
+                &format!("{name} low-pass frequency"),
+                filters::DEFAULT_LOW_PASS_HZ,
+                filters::LOW_PASS_HZ_RANGE,
+            ),
+        }
+    }
+}
+
+/// The Out block's equalizer: seven bands and a level, flat and off by default.
+#[derive(Params)]
+struct OutEqParams {
+    #[id = "out_eq_on"]
+    on: BoolParam,
+    #[id = "out_eq_b0"]
+    b0: FloatParam,
+    #[id = "out_eq_b1"]
+    b1: FloatParam,
+    #[id = "out_eq_b2"]
+    b2: FloatParam,
+    #[id = "out_eq_b3"]
+    b3: FloatParam,
+    #[id = "out_eq_b4"]
+    b4: FloatParam,
+    #[id = "out_eq_b5"]
+    b5: FloatParam,
+    #[id = "out_eq_b6"]
+    b6: FloatParam,
+    #[id = "out_eq_level"]
+    level: FloatParam,
+}
+
+/// A band or level slider, in dB.
+fn eq_gain(name: String) -> FloatParam {
+    FloatParam::new(
+        name,
+        0.0,
+        FloatRange::Linear {
+            min: eq::GAIN_DB_RANGE.0,
+            max: eq::GAIN_DB_RANGE.1,
+        },
+    )
+    .with_unit(" dB")
+    .with_step_size(0.1)
+    .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+
+impl OutEqParams {
+    fn new() -> Self {
+        let band = |hz: f32| eq_gain(format!("EQ {hz} Hz"));
+        let [h0, h1, h2, h3, h4, h5, h6] = eq::BAND_HZ;
+        Self {
+            on: BoolParam::new("EQ", false),
+            b0: band(h0),
+            b1: band(h1),
+            b2: band(h2),
+            b3: band(h3),
+            b4: band(h4),
+            b5: band(h5),
+            b6: band(h6),
+            level: eq_gain("EQ level".into()),
+        }
+    }
+
+    fn band(&self, i: u8) -> &FloatParam {
+        [
+            &self.b0, &self.b1, &self.b2, &self.b3, &self.b4, &self.b5, &self.b6,
+        ][usize::from(i).min(eq::BANDS - 1)]
+    }
+}
+
+/// One three-band tone EQ pedal: Bass, Mid, Treble and Level, 5 flat. Off by default.
+#[derive(Params)]
+struct ToneParams {
+    #[id = "tone_on"]
+    on: BoolParam,
+    #[id = "tone_bass"]
+    bass: FloatParam,
+    #[id = "tone_mid"]
+    mid: FloatParam,
+    #[id = "tone_treble"]
+    treble: FloatParam,
+    #[id = "tone_level"]
+    level: FloatParam,
+}
+
+impl ToneParams {
+    /// `name` is the copy's: "3-Band EQ", "3-Band EQ 2".
+    fn new(name: &str) -> Self {
+        Self {
+            on: BoolParam::new(name, false),
+            bass: knob(&format!("{name} bass")),
+            mid: knob(&format!("{name} mid")),
+            treble: knob(&format!("{name} treble")),
+            level: knob(&format!("{name} level")),
+        }
+    }
+}
+
+/// One EQ block: seven bands and a level, flat and off by default.
+#[derive(Params)]
+struct EqParams {
+    #[id = "eq_on"]
+    on: BoolParam,
+    #[id = "eq_b0"]
+    b0: FloatParam,
+    #[id = "eq_b1"]
+    b1: FloatParam,
+    #[id = "eq_b2"]
+    b2: FloatParam,
+    #[id = "eq_b3"]
+    b3: FloatParam,
+    #[id = "eq_b4"]
+    b4: FloatParam,
+    #[id = "eq_b5"]
+    b5: FloatParam,
+    #[id = "eq_b6"]
+    b6: FloatParam,
+    #[id = "eq_level"]
+    level: FloatParam,
+}
+
+impl EqParams {
+    /// `name` is the copy's: "EQ", "EQ 2".
+    fn new(name: &str) -> Self {
+        let band = |hz: f32| eq_gain(format!("{name} {hz} Hz"));
+        let [h0, h1, h2, h3, h4, h5, h6] = eq::BAND_HZ;
+        Self {
+            on: BoolParam::new(name, false),
+            b0: band(h0),
+            b1: band(h1),
+            b2: band(h2),
+            b3: band(h3),
+            b4: band(h4),
+            b5: band(h5),
+            b6: band(h6),
+            level: eq_gain(format!("{name} level")),
+        }
+    }
+
+    fn band(&self, i: u8) -> &FloatParam {
+        [
+            &self.b0, &self.b1, &self.b2, &self.b3, &self.b4, &self.b5, &self.b6,
+        ][usize::from(i).min(eq::BANDS - 1)]
+    }
+}
+
 /// One modulation pedal. Off by default.
 #[derive(Params)]
 struct ModParams {
@@ -609,6 +783,10 @@ struct AmpParams {
     cab: BoolParam,
     #[id = "cab2"]
     cab2: BoolParam,
+    #[nested(group = "Cab filters")]
+    cab_filters: CabFilterParams,
+    #[nested(id_prefix = "cab2", group = "Cab 2 filters")]
+    cab2_filters: CabFilterParams,
     /// The In block's noise gate.
     #[id = "gate_on"]
     gate_on: BoolParam,
@@ -625,6 +803,9 @@ struct AmpParams {
     low_pass_on: BoolParam,
     #[id = "lpf_hz"]
     low_pass_hz: FloatParam,
+    /// The Out block's equalizer, before the filters.
+    #[nested(group = "Out EQ")]
+    out_eq: OutEqParams,
     #[nested]
     delay: DelayParams,
     #[nested(id_prefix = "dly2", group = "Delay 2")]
@@ -633,6 +814,14 @@ struct AmpParams {
     delay3: DelayParams,
     #[nested(id_prefix = "dly4", group = "Delay 4")]
     delay4: DelayParams,
+    #[nested(group = "3-Band EQ")]
+    tone: ToneParams,
+    #[nested(id_prefix = "tone2", group = "3-Band EQ 2")]
+    tone2: ToneParams,
+    #[nested(group = "EQ")]
+    eq: EqParams,
+    #[nested(id_prefix = "eq2", group = "EQ 2")]
+    eq2: EqParams,
     #[nested]
     modulation: ModParams,
     #[nested(id_prefix = "mod2", group = "Modulation 2")]
@@ -819,6 +1008,8 @@ impl Default for AmpParams {
             pedal4: PedalParams::new("Overdrive 4"),
             cab: BoolParam::new("Cab", true),
             cab2: BoolParam::new("Cab 2", true),
+            cab_filters: CabFilterParams::new("Cab"),
+            cab2_filters: CabFilterParams::new("Cab 2"),
             gate_on: BoolParam::new("Gate", false),
             gate_threshold: FloatParam::new(
                 "Gate threshold",
@@ -854,10 +1045,15 @@ impl Default for AmpParams {
                 filters::DEFAULT_LOW_PASS_HZ,
                 filters::LOW_PASS_HZ_RANGE,
             ),
+            out_eq: OutEqParams::new(),
             delay: DelayParams::new("Delay"),
             delay2: DelayParams::new("Delay 2"),
             delay3: DelayParams::new("Delay 3"),
             delay4: DelayParams::new("Delay 4"),
+            tone: ToneParams::new("3-Band EQ"),
+            tone2: ToneParams::new("3-Band EQ 2"),
+            eq: EqParams::new("EQ"),
+            eq2: EqParams::new("EQ 2"),
             modulation: ModParams::new("Modulation"),
             modulation2: ModParams::new("Modulation 2"),
             modulation3: ModParams::new("Modulation 3"),
@@ -899,6 +1095,13 @@ impl AmpParams {
             1 => &self.pedal2,
             2 => &self.pedal3,
             _ => &self.pedal4,
+        }
+    }
+
+    fn cab_filters(&self, copy: usize) -> &CabFilterParams {
+        match copy {
+            0 => &self.cab_filters,
+            _ => &self.cab2_filters,
         }
     }
 
@@ -975,6 +1178,7 @@ impl AmpParams {
             amp_on: amp.amp_on.value() && self.has_block(BlockKind::Amp, copy),
             gate: self.gate(),
         }
+        .without_absent_knobs()
     }
 
     fn pedal_controls(&self, copy: usize) -> OverdriveControls {
@@ -1072,6 +1276,59 @@ impl AmpParams {
         }
     }
 
+    fn eq_params(&self, copy: usize) -> &EqParams {
+        match copy {
+            0 => &self.eq,
+            _ => &self.eq2,
+        }
+    }
+
+    fn tone_params(&self, copy: usize) -> &ToneParams {
+        match copy {
+            0 => &self.tone,
+            _ => &self.tone2,
+        }
+    }
+
+    /// Knobs at 5 are flat; each turn of the knob is 3 dB, so 0 and 10 are -15 and +15.
+    fn tone_controls(&self, copy: usize) -> ToneEqControls {
+        let t = self.tone_params(copy);
+        let db = |p: &FloatParam| (p.value() - 5.0) * 3.0;
+        ToneEqControls {
+            on: t.on.value() && self.has_block(BlockKind::Tone, copy),
+            gains_db: [db(&t.bass), db(&t.mid), db(&t.treble)],
+            level_db: db(&t.level),
+        }
+    }
+
+    fn eq_block_controls(&self, copy: usize) -> EqControls {
+        let e = self.eq_params(copy);
+        EqControls {
+            on: e.on.value() && self.has_block(BlockKind::Eq, copy),
+            gains_db: std::array::from_fn(|i| e.band(i as u8).value()),
+            level_db: e.level.value(),
+        }
+    }
+
+    fn cab_filter_controls(&self, copy: usize) -> FilterControls {
+        let f = self.cab_filters(copy);
+        FilterControls {
+            high_pass: f.high_pass_on.value(),
+            high_pass_hz: f.high_pass_hz.value(),
+            low_pass: f.low_pass_on.value(),
+            low_pass_hz: f.low_pass_hz.value(),
+        }
+    }
+
+    fn eq(&self) -> EqControls {
+        let e = &self.out_eq;
+        EqControls {
+            on: e.on.value() && self.has(Blocks::OUTPUT),
+            gains_db: std::array::from_fn(|i| e.band(i as u8).value()),
+            level_db: e.level.value(),
+        }
+    }
+
     /// Everything the rig needs, read from the parameters. Real-time safe.
     fn rig(&self) -> RigControls {
         let path = |level: &FloatParam, pan: &FloatParam| PathControls {
@@ -1086,9 +1343,13 @@ impl AmpParams {
             cabs_on: std::array::from_fn(|i| {
                 self.cab_on(i).value() && self.has_block(BlockKind::Cab, i)
             }),
+            cab_filters: std::array::from_fn(|i| self.cab_filter_controls(i)),
             delays: std::array::from_fn(|i| self.delay_controls(i)),
             reverbs: std::array::from_fn(|i| self.reverb_controls(i)),
             modulations: std::array::from_fn(|i| self.modulation_controls(i)),
+            eqs: std::array::from_fn(|i| self.eq_block_controls(i)),
+            tones: std::array::from_fn(|i| self.tone_controls(i)),
+            eq: self.eq(),
             filters: self.filters(),
             paths: [
                 path(&self.row0_level, &self.row0_pan),
@@ -1386,6 +1647,18 @@ mod tests {
             "od2_od_on",
             "od4_od_level",
             "cab2",
+            "cab_hpf_on",
+            "cab_lpf_hz",
+            "cab2_cab_hpf_on",
+            "cab2_cab_lpf_hz",
+            "hpf_on",
+            "hpf_hz",
+            "lpf_on",
+            "lpf_hz",
+            "out_eq_on",
+            "out_eq_b0",
+            "out_eq_b6",
+            "out_eq_level",
             "dly_on",
             "dly_type",
             "dly_time",
@@ -1410,6 +1683,15 @@ mod tests {
             "mod_switch",
             "mod_volume",
             "mod2_mod_on",
+            "eq_on",
+            "eq_b6",
+            "eq_level",
+            "eq2_eq_on",
+            "eq2_eq_level",
+            "tone_on",
+            "tone_bass",
+            "tone_level",
+            "tone2_tone_on",
             "mod4_mod_mix",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} missing");
