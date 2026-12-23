@@ -205,7 +205,7 @@ impl CabShared {
     pub fn select_sim(&self, sim: &SimCab) {
         let rate = self.sample_rate.load(Ordering::Relaxed);
         self.set_status(String::new());
-        self.offer((rate != 0).then(|| Box::new(Cabinet::new(&sim.ir(rate)))));
+        self.offer((rate != 0).then(|| Box::new(sim.cabinet(rate))));
     }
 
     fn offer(&self, cab: Option<Box<Cabinet>>) {

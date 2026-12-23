@@ -8,6 +8,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::cone::Cone;
 use realfft::num_complex::Complex;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 
@@ -148,6 +149,8 @@ pub struct Cabinet {
     acc: Vec<Complex<f32>>,
     scratch: Vec<Complex<f32>>,
     len: usize,
+    /// The simulated speaker being pushed, before the linear part.
+    cone: Option<Cone>,
 }
 
 impl Cabinet {
@@ -195,7 +198,13 @@ impl Cabinet {
             acc: vec![Complex::default(); bins],
             scratch,
             len: ir.len(),
+            cone: None,
         }
+    }
+
+    pub(crate) fn with_cone(mut self, cone: Option<Cone>) -> Self {
+        self.cone = cone;
+        self
     }
 
     /// IR length in samples.
@@ -214,10 +223,16 @@ impl Cabinet {
         self.fdl.iter_mut().for_each(|s| s.fill(Complex::default()));
         self.pos = 0;
         self.fdl_pos = 0;
+        if let Some(cone) = &mut self.cone {
+            cone.reset();
+        }
     }
 
     /// Convolve `block` in place. Any length.
     pub fn process(&mut self, block: &mut [f32]) {
+        if let Some(cone) = &mut self.cone {
+            cone.process(block);
+        }
         let taps = self.head_rev.len();
         for sample in block.iter_mut() {
             let i = PART + self.pos;

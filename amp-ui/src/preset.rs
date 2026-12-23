@@ -88,6 +88,8 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("position2", Binding::SimCab(SimControl::Position2)),
             ("angle2", Binding::SimCab(SimControl::Angle2)),
             ("blend", Binding::SimCab(SimControl::Blend)),
+            ("drive_on", Binding::SimCab(SimControl::DriveOn)),
+            ("drive", Binding::SimCab(SimControl::Drive)),
             ("high_pass_on", Binding::SimCabHighPassOn),
             ("high_pass_hz", Binding::SimCabHighPassHz),
             ("low_pass_on", Binding::SimCabLowPassOn),

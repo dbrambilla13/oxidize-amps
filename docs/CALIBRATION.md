@@ -245,3 +245,8 @@ few numbers for many IRs; the four others were left out of the fit and are the c
 For scale: the four speakers of one box are 0.8 to 1.3 dB from their own average, and the four
 cabinets of `first` 3.7 to 5.5 dB from each other. In the check only the Vintage 30 gained (3.1 to
 1.9); the two open 2x12s lost 0.3 dB. Off the packs the model is a plausible cabinet, not a copy.
+
+Giving each speaker the ripple its measured cones share then took `mesa` to 1.2, `tv` to 1.6 and `sunn`
+to 2.0, with `first` unchanged. Above 5 kHz, in 1/36-octave detail, the model is 4.5 to 6.1 dB from an
+IR, and one cone 4.4 to 5.7 dB from another in the same box: little is left to gain there. Corrections by
+place on the cone fitted the packs but not the ones kept out, so there are none.

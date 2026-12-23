@@ -18,6 +18,7 @@ mod follower;
 pub mod gate;
 
 mod compressor;
+pub mod cone;
 mod inverter;
 mod levels;
 pub mod mix;

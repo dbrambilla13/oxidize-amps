@@ -1317,19 +1317,28 @@ were fitted to and are compared with.
 - **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (six),
   microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
   (0–45°). No room: the reverbs do that.
-- **Second microphone**: off by default, drawn on the speaker beside the first's when the box has one
-  (all the speakers of a box are alike, so the sound is the same), with its own type, distance, position
+- **Second microphone**: off by default, on the speaker beside the first's when the box has one,
+  which rings a little differently (`NEIGHBOUR`), with its own type, distance, position
   and angle, and a blend (0 the first alone, 10 the second, 5 equal). In phase: each response is
   minimum phase, without the delay of its distance, as two aligned tracks, so they do not comb.
-  Each is at unity gain before the blend, and the sum after it.
+  Each is at unity gain before the blend, and the sum after it. Checked on the eight Fredman pairs of
+  a measured 4x12: such a sum is within 0.8 dB (third octaves) of the two recordings added up aligned.
+- **Speaker drive** (`amp_core::cone`, on by default): the speaker being pushed, in front of the linear
+  part. The excursion (a low-pass at the resonance) weakens the force on the coil, so the lows flatten
+  and squeeze what plays on top; the band in breakup (1 to 5 kHz) is rounded; the coil heats up (0.7 s,
+  at most 3.5 dB). Harmonics are strong at the resonance and fall fast above, as measured on a
+  Vintage 30 (Yeh, Bank and Karjalainen, DAFx-08); the amounts are estimates. The automatic
+  levels hide how loud an amp really is, so **Drive** says it (24 dB from 0 to 10); fewer speakers, or
+  of less rated power, give in sooner. Level is matched at the playing level: at 5 the loudness moves by
+  under 1 dB, and at 9 the crest of three amps on a DI falls by up to 2 dB.
 - **Cone and microphone**: the cone is a few hundred small sources, each at its real distance and
   angle from the microphone. Proximity effect, the darker edge, the angle and the comb from the
   box's other speakers come out of that sum.
 - **Box**: the driver's resonance and Q rise with the air spring (`sqrt(1 + Vas/Vb)`), as a
   second-order high-pass. A closed box adds its first standing wave, front to back: a narrow dip
   near 570 Hz in a 4x12 with a shoulder on each side, found in all three measured ones. With an open back the rear wave comes round late and upside down.
-- **Voice**: bells and a slope per speaker and per microphone, and one set of narrow bells for
-  the cone's breakup, moved a little for each speaker.
+- **Voice**: bells and a slope per speaker and per microphone, and narrow bells for the raggedness
+  of each speaker's cone in breakup (`ripple`), fitted to what its measured cones and places share.
 - **Phase**: minimum, from the magnitude through the cepstrum, so there is no latency.
 - **Level**: unity gain for a guitar amp, as the IR block (`cab::to_unity`). On a DI through four amps the
   simulated cabinets come within 2.5 dB of the measured IRs, and the variants of one within 1.7 dB.
@@ -1338,16 +1347,18 @@ were fitted to and are compared with.
 | --- | --- |
 | Green 25, Vintage 30, British 75, American 50; the four microphones; the cone's geometry; the box's standing wave | fitted together on 160 measured IRs of four cabinets (`docs/CALIBRATION.md`) |
 | Alnico 15, Neo 50 | estimates, moved by the average correction the measured four needed |
-| Breakup bells | estimates: as deep as in the measured IRs, at notes of their own |
+| Ripple of the four measured speakers | fitted; on cones kept out of the fit the error from 400 Hz to 5 kHz falls from 2.8 to 2.3 dB in fine detail |
+| Ripple of the other two | estimate: as deep as the measured ones, at made-up notes |
+| Speaker drive | estimates, except the shape over frequency and the rated powers |
 | Box volumes, smaller boxes, semi-open back | estimates |
 
 Changes happen off the audio thread (the plugin's background task, the app's window); the
 convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`, `sim_box`,
 `sim_vol`, `sim_back`, `sim_spk`, `sim_mic`, `sim_dist`, `sim_pos`, `sim_ang`, `sim_mic2`, `sim_dist2`, `sim_pos2`,
-`sim_ang2`, `sim_blend` and the filters
+`sim_ang2`, `sim_blend`, `sim_drive_on`, `sim_drive` and the filters
 `sim_cab_hpf_on`… (`sim2_…` for the second); preset kind `sim_cab`, with menus stored by number.
 
-Not in it: the speaker's own distortion and compression, the cabinet's panel vibrations. Before a release, the menus need reserved places in the host parameters.
+Not in it: the cabinet's panel vibrations, the pitch-halving of a cone driven hard. Before a release, the menus need reserved places in the host parameters.
 
 **Validation**: `amp-cli score-cab` measures it against measured IRs (`docs/CALIBRATION.md`, "The
 simulated cabinet"). Peaks against the mean level on a DI come within about 1 dB of the measured IRs'. The tail

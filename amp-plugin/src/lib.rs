@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    Archetype, Bright, Cabinet, Chain, Controls, DelayControls, DelayKind, EqControls,
-    FilterControls, GateControls, ModulationControls, ModulationKind, OverdriveControls,
-    OverdriveKind, PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
-    delay, eq, filters, gate, mix, modulation,
+    Archetype, Bright, Chain, Controls, DelayControls, DelayKind, EqControls, FilterControls,
+    GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
+    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls, delay, eq,
+    filters, gate, mix, modulation,
 };
 use amp_ui::{Binding, BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -621,6 +621,11 @@ struct SimCabParams {
     angle2: FloatParam,
     #[id = "sim_blend"]
     blend: FloatParam,
+    // A stepped float like the menus: the block's values are one list.
+    #[id = "sim_drive_on"]
+    drive_on: FloatParam,
+    #[id = "sim_drive"]
+    drive: FloatParam,
     #[nested(id_prefix = "sim")]
     filters: CabFilterParams,
 }
@@ -642,9 +647,10 @@ impl SimCabParams {
             };
             let param = FloatParam::new(format!("{name} {label}"), control.default_value(), range)
                 .with_value_to_string(Arc::new(move |v| scale.format(scale.travel(v))));
-            match control.names() {
-                Some(_) => param.with_step_size(1.0),
-                None => param,
+            if control.names().is_some() || control == SimControl::DriveOn {
+                param.with_step_size(1.0)
+            } else {
+                param
             }
         };
         Self {
@@ -662,6 +668,8 @@ impl SimCabParams {
             position2: param("position 2", SimControl::Position2),
             angle2: param("angle 2", SimControl::Angle2),
             blend: param("microphone blend", SimControl::Blend),
+            drive_on: param("speaker drive on", SimControl::DriveOn),
+            drive: param("speaker drive", SimControl::Drive),
             filters: CabFilterParams::new(name),
         }
     }
@@ -681,6 +689,8 @@ impl SimCabParams {
             SimControl::Position2 => &self.position2,
             SimControl::Angle2 => &self.angle2,
             SimControl::Blend => &self.blend,
+            SimControl::DriveOn => &self.drive_on,
+            SimControl::Drive => &self.drive,
         }
     }
 
@@ -1707,7 +1717,7 @@ impl AmpPlugin {
         if let Some(copy) = stage.checked_sub(CABS) {
             let sim = self.params.sim_cab(copy).cab();
             self.sims[copy] = sim;
-            cabinet.set(Some(Box::new(Cabinet::new(&sim.ir(sample_rate)))));
+            cabinet.set(Some(Box::new(sim.cabinet(sample_rate))));
             return;
         }
         let dir = cab::ir_dir();
@@ -1879,6 +1889,8 @@ mod tests {
             "sim_pos2",
             "sim_ang2",
             "sim_blend",
+            "sim_drive_on",
+            "sim_drive",
             "sim_cab_hpf_on",
             "sim2_sim_on",
             "sim2_sim_cab_lpf_hz",

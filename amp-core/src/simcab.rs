@@ -8,15 +8,17 @@
 //! presence peak) are bells on top. `docs/DESIGN.md`, "Simulated cabinet", says which numbers
 //! have a source and which are estimates.
 //!
-//! Linear only: a speaker's own distortion is not in here. [`SimCab::ir`] allocates and takes
-//! milliseconds: never call it on the audio thread.
+//! The impulse response is linear; what the speaker adds when it is pushed is [`crate::cone`],
+//! which [`SimCab::cabinet`] puts in front. Both allocate and take milliseconds: never call them
+//! on the audio thread.
 
 use std::f64::consts::PI;
 
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
 
-use crate::cab::to_unity;
+use crate::cab::{Cabinet, to_unity};
+use crate::cone::Cone;
 
 /// Speed of sound, m/s.
 const C: f64 = 343.0;
@@ -45,18 +47,23 @@ pub enum SimControl {
     Position,
     /// Microphone off the speaker's axis, in degrees.
     Angle,
-    /// A second microphone on the same speaker, or none, with its own place.
+    /// A second microphone, or none, with its own place: on the speaker beside the first's, or on
+    /// the same one in a box with one.
     Mic2,
     Distance2,
     Position2,
     Angle2,
     /// From the first microphone alone (0) to the second alone (10).
     Blend,
+    /// Whether the speaker compresses and distorts ([`crate::cone`]): 0 or 1.
+    DriveOn,
+    /// How hard it is pushed, 0 to 10.
+    Drive,
 }
 
 impl SimControl {
     /// In the order the app saves them: new ones go at the end.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Box,
         Self::Volume,
         Self::Back,
@@ -70,6 +77,8 @@ impl SimControl {
         Self::Position2,
         Self::Angle2,
         Self::Blend,
+        Self::DriveOn,
+        Self::Drive,
     ];
 
     /// The choices of a menu; `None` for a knob.
@@ -86,7 +95,8 @@ impl SimControl {
 
     pub fn range(self) -> (f32, f32) {
         match self {
-            Self::Volume | Self::Blend => (0.0, 10.0),
+            Self::Volume | Self::Blend | Self::Drive => (0.0, 10.0),
+            Self::DriveOn => (0.0, 1.0),
             Self::Distance | Self::Distance2 => (0.5, 30.0),
             Self::Position | Self::Position2 => (0.0, 100.0),
             Self::Angle | Self::Angle2 => (0.0, 45.0),
@@ -94,14 +104,16 @@ impl SimControl {
         }
     }
 
-    /// A closed 4x12 with a dynamic microphone near the dust cap's edge; the second one is off.
+    /// A closed 4x12 with a dynamic microphone near the dust cap's edge, the speaker a little pushed; the second
+    /// microphone is off.
     pub fn default_value(self) -> f32 {
         match self {
             Self::Box => 6.0,
-            Self::Volume | Self::Blend => 5.0,
+            Self::Volume | Self::Blend | Self::Drive => 5.0,
             Self::Back => 0.0,
             Self::Speaker => 1.0,
             Self::Mic | Self::Angle | Self::Mic2 | Self::Angle2 => 0.0,
+            Self::DriveOn => 1.0,
             Self::Distance | Self::Distance2 => 3.0,
             Self::Position => 30.0,
             Self::Position2 => 60.0,
@@ -145,8 +157,10 @@ struct Speaker {
     /// Where the highs end, and how steeply (times 6 dB per octave).
     top_hz: f64,
     slope: f64,
-    /// Scales the frequencies of [`BREAKUP`], so that no two speakers ring at the same notes.
-    breakup: f64,
+    /// The raggedness of its paper cone in breakup.
+    ripple: &'static [Bell],
+    /// Rated power (datasheets; the neodymium one's an estimate).
+    watts: f64,
 }
 
 const SPEAKER_NAMES: [&str; 6] = [
@@ -174,7 +188,23 @@ const SPEAKERS: [Speaker; 6] = [
         ],
         top_hz: 9700.0,
         slope: 2.1,
-        breakup: 1.0,
+        ripple: &[
+            (1000.0, 1.5, 0.04),
+            (1080.0, -3.0, 0.04),
+            (1610.0, -1.5, 0.075),
+            (2425.0, 3.0, 0.055),
+            (2825.0, -3.0, 0.075),
+            (3325.0, 2.5, 0.055),
+            (4775.0, -2.0, 0.055),
+            (5750.0, 3.5, 0.04),
+            (6350.0, -2.5, 0.055),
+            (7050.0, 2.0, 0.04),
+            (7450.0, -3.0, 0.04),
+            (7900.0, 2.0, 0.04),
+            (8500.0, -2.0, 0.04),
+            (10_850.0, 4.0, 0.04),
+        ],
+        watts: 25.0,
     },
     Speaker {
         fs: 75.0,
@@ -189,7 +219,23 @@ const SPEAKERS: [Speaker; 6] = [
         ],
         top_hz: 5700.0,
         slope: 1.4,
-        breakup: 1.06,
+        ripple: &[
+            (1080.0, 2.0, 0.04),
+            (1140.0, -5.0, 0.04),
+            (1260.0, 2.5, 0.04),
+            (1590.0, 2.0, 0.04),
+            (1810.0, -3.5, 0.075),
+            (2175.0, 2.0, 0.055),
+            (2825.0, -2.5, 0.04),
+            (3125.0, 2.5, 0.04),
+            (6350.0, -2.5, 0.04),
+            (6850.0, 3.0, 0.04),
+            (7350.0, -4.0, 0.04),
+            (8000.0, 2.5, 0.04),
+            (8600.0, -4.5, 0.04),
+            (9400.0, 3.0, 0.04),
+        ],
+        watts: 60.0,
     },
     Speaker {
         fs: 75.0,
@@ -204,7 +250,23 @@ const SPEAKERS: [Speaker; 6] = [
         ],
         top_hz: 4400.0,
         slope: 1.7,
-        breakup: 0.95,
+        ripple: &[
+            (1000.0, 1.5, 0.04),
+            (1080.0, -3.5, 0.04),
+            (1210.0, 2.5, 0.055),
+            (1440.0, -3.0, 0.055),
+            (1810.0, 1.5, 0.04),
+            (1970.0, -3.5, 0.04),
+            (2350.0, 2.0, 0.04),
+            (3325.0, 1.5, 0.04),
+            (5825.0, -3.0, 0.04),
+            (6950.0, -2.5, 0.04),
+            (7450.0, 3.5, 0.04),
+            (8150.0, -2.0, 0.04),
+            (9400.0, -3.0, 0.04),
+            (10_400.0, 3.0, 0.04),
+        ],
+        watts: 75.0,
     },
     Speaker {
         fs: 75.0,
@@ -219,7 +281,8 @@ const SPEAKERS: [Speaker; 6] = [
         ],
         top_hz: 9000.0,
         slope: 1.7,
-        breakup: 1.11,
+        ripple: &BREAKUP,
+        watts: 15.0,
     },
     Speaker {
         fs: 107.0,
@@ -235,7 +298,23 @@ const SPEAKERS: [Speaker; 6] = [
         ],
         top_hz: 5500.0,
         slope: 1.5,
-        breakup: 1.17,
+        ripple: &[
+            (880.0, -1.0, 0.19),
+            (1340.0, 2.5, 0.04),
+            (1660.0, -3.5, 0.04),
+            (1860.0, 1.5, 0.04),
+            (2050.0, -2.0, 0.04),
+            (2450.0, 2.5, 0.055),
+            (2825.0, -4.0, 0.04),
+            (3100.0, 2.0, 0.04),
+            (4375.0, 1.5, 0.04),
+            (4700.0, -2.0, 0.04),
+            (5825.0, -3.0, 0.04),
+            (6650.0, 2.0, 0.04),
+            (9000.0, -4.0, 0.04),
+            (9950.0, 3.5, 0.055),
+        ],
+        watts: 50.0,
     },
     Speaker {
         fs: 80.0,
@@ -250,42 +329,57 @@ const SPEAKERS: [Speaker; 6] = [
         ],
         top_hz: 9700.0,
         slope: 1.7,
-        breakup: 0.9,
+        ripple: &BREAKUP,
+        watts: 50.0,
     },
 ];
 
-/// The raggedness of a paper cone in breakup (estimate, as deep as in measured IRs).
+/// [`Speaker::ripple`] where no measured cone has given one: as deep as theirs, at made-up notes.
 const BREAKUP: [Bell; 22] = [
-    (980.0, 2.0, 0.05),
-    (1090.0, -2.5, 0.05),
-    (1210.0, 2.5, 0.05),
-    (1370.0, -2.0, 0.06),
-    (1530.0, 1.5, 0.05),
-    (1700.0, -3.5, 0.05),
-    (1890.0, 2.0, 0.05),
-    (2080.0, -2.0, 0.05),
-    (2330.0, 3.0, 0.06),
-    (2700.0, -3.0, 0.06),
-    (3080.0, 2.0, 0.05),
-    (3420.0, 1.5, 0.05),
-    (3780.0, -3.0, 0.05),
-    (4200.0, 2.0, 0.05),
-    (4650.0, -2.5, 0.05),
-    (5100.0, 2.5, 0.05),
-    (5650.0, -3.5, 0.05),
-    (6300.0, 2.5, 0.05),
-    (7000.0, -3.5, 0.05),
-    (7800.0, 3.5, 0.05),
-    (8700.0, -4.0, 0.05),
-    (9700.0, 3.0, 0.05),
+    (1090.0, 2.0, 0.05),
+    (1210.0, -2.5, 0.05),
+    (1340.0, 2.5, 0.05),
+    (1520.0, -2.0, 0.06),
+    (1700.0, 1.5, 0.05),
+    (1890.0, -3.5, 0.05),
+    (2100.0, 2.0, 0.05),
+    (2310.0, -2.0, 0.05),
+    (2590.0, 3.0, 0.06),
+    (3000.0, -3.0, 0.06),
+    (3420.0, 2.0, 0.05),
+    (3800.0, 1.5, 0.05),
+    (4200.0, -3.0, 0.05),
+    (4660.0, 2.0, 0.05),
+    (5160.0, -2.5, 0.05),
+    (5660.0, 2.5, 0.05),
+    (6270.0, -3.5, 0.05),
+    (6990.0, 2.5, 0.05),
+    (7770.0, -3.5, 0.05),
+    (8660.0, 3.5, 0.05),
+    (9660.0, -4.0, 0.05),
+    (10_770.0, 3.0, 0.05),
+];
+
+/// The speaker beside another of the same model in one box: its ripple a little higher, and this on
+/// top. A little less far apart than two cones measured in three 4x12s; which way is made up.
+const NEIGHBOUR_RIPPLE: f64 = 1.03;
+const NEIGHBOUR: [Bell; 6] = [
+    (750.0, 1.5, 0.2),
+    (1500.0, -1.0, 0.15),
+    (3000.0, 2.0, 0.2),
+    (5300.0, -2.5, 0.2),
+    (7500.0, 6.0, 0.18),
+    (10_000.0, -5.5, 0.2),
 ];
 
 /// What a closed box's first standing wave does around its own frequency (1.0): the dip and its
 /// shoulders found in three measured 4x12s.
-const BOX_MODE: [Bell; 4] = [
+const BOX_MODE: [Bell; 6] = [
     (0.83, 2.2, 0.07),
     (1.0, -8.0, 0.04),
     (1.15, 4.0, 0.08),
+    (1.24, 1.5, 0.08),
+    (1.44, -2.3, 0.06),
     (2.08, 3.0, 0.06),
 ];
 
@@ -434,16 +528,33 @@ impl SimCab {
         text
     }
 
+    /// The whole cabinet, ready to play: the speaker being pushed, if it is on, then the
+    /// impulse response.
+    pub fn cabinet(&self, sample_rate: u32) -> Cabinet {
+        let cone = (self.choice(SimControl::DriveOn) == 1).then(|| {
+            let (resonance, _) = self.resonance();
+            let (count, ..) = BOXES[self.choice(SimControl::Box)];
+            let watts = count as f64 * SPEAKERS[self.choice(SimControl::Speaker)].watts;
+            Cone::new(
+                self.get(SimControl::Drive),
+                watts as f32,
+                resonance as f32,
+                sample_rate.max(8000) as f32,
+            )
+        });
+        Cabinet::new(&self.ir(sample_rate)).with_cone(cone)
+    }
+
     /// The impulse response at `sample_rate`, minimum phase (so with no delay of its own) and
     /// at the level [`crate::prepare_ir`] gives a measured one.
     ///
     /// Two microphones are in phase: neither response has the delay of its distance, as if the
     /// recordings had been aligned, so they add up without the comb of two real distances.
     pub fn ir(&self, sample_rate: u32) -> Vec<f32> {
-        let mut ir = self.one_mic_ir(sample_rate);
+        let mut ir = self.one_mic_ir(sample_rate, false);
         if let Some(second) = self.second() {
             let blend = self.get(SimControl::Blend) / 10.0;
-            for (a, b) in ir.iter_mut().zip(second.one_mic_ir(sample_rate)) {
+            for (a, b) in ir.iter_mut().zip(second.one_mic_ir(sample_rate, true)) {
                 *a += blend * (b - *a);
             }
             to_unity(&mut ir, sample_rate);
@@ -451,8 +562,9 @@ impl SimCab {
         ir
     }
 
-    fn one_mic_ir(&self, sample_rate: u32) -> Vec<f32> {
-        let level = self.levels_db();
+    /// `beside`: on the speaker next to the first, if the box has one.
+    fn one_mic_ir(&self, sample_rate: u32, beside: bool) -> Vec<f32> {
+        let level = self.levels_db(beside);
         // About 170 ms, so that the lowest resonance has died before the transform wraps round.
         let n = (sample_rate.max(8000) as usize / 6).next_power_of_two();
         let bin = f64::from(sample_rate.max(8000)) / n as f64;
@@ -505,22 +617,38 @@ impl SimCab {
         ir
     }
 
+    /// The box's volume from the usual one.
+    fn litres(&self, usual: f64) -> f64 {
+        usual * 2f64.powf(f64::from(self.get(SimControl::Volume) - 5.0) / 5.0)
+    }
+
+    /// The speaker's resonance in its box, Hz, and its Q.
+    fn resonance(&self) -> (f64, f64) {
+        let (count, inches, litres) = BOXES[self.choice(SimControl::Box)];
+        let (spring, _) = BACKS[self.choice(SimControl::Back)];
+        let speaker = &SPEAKERS[self.choice(SimControl::Speaker)];
+        // A smaller cone is lighter and stiffer: it resonates and breaks up higher.
+        let small = 12.0 / inches;
+        let alpha = spring * speaker.vas * small.powi(-4) * count as f64 / self.litres(litres);
+        let stiffer = (1.0 + alpha).sqrt();
+        (speaker.fs * small.sqrt() * stiffer, speaker.qts * stiffer)
+    }
+
     /// The response in dB on the grid ([`grid_hz`]), at no particular level.
-    fn levels_db(&self) -> Vec<f64> {
+    fn levels_db(&self, beside: bool) -> Vec<f64> {
         let (count, inches, litres) = BOXES[self.choice(SimControl::Box)];
         let (spring, rear) = BACKS[self.choice(SimControl::Back)];
         let speaker = &SPEAKERS[self.choice(SimControl::Speaker)];
         let mic = &MICS[self.choice(SimControl::Mic)];
-        let litres = litres * 2f64.powf(f64::from(self.get(SimControl::Volume) - 5.0) / 5.0);
+        let litres = self.litres(litres);
         let tilt = f64::from(self.get(SimControl::Angle)).to_radians();
         let near = self.patches(count, inches);
 
-        // A smaller cone is lighter and stiffer: it resonates and breaks up higher.
         let small = 12.0 / inches;
-        let alpha = spring * speaker.vas * small.powi(-4) * count as f64 / litres;
-        let resonance = speaker.fs * small.sqrt() * (1.0 + alpha).sqrt();
-        let q = speaker.qts * (1.0 + alpha).sqrt();
+        let (resonance, q) = self.resonance();
         let voice_shift = small.powf(0.4);
+        let beside = beside && count > 1;
+        let ripple_shift = voice_shift * if beside { NEIGHBOUR_RIPPLE } else { 1.0 };
         let breakup_hz = 3200.0 * small;
         let depth = 0.7 * (litres / 1000.0).cbrt();
         // The first standing wave between the baffle and a closed back; inside, the box is shallower.
@@ -551,7 +679,10 @@ impl SimCab {
                 let driver = x * x / ((1.0 - x * x).powi(2) + (x / q).powi(2)).sqrt();
                 let mut db = to_db(sum.norm() * driver);
                 db += bells(speaker.voice, f / voice_shift);
-                db += bells(&BREAKUP, f / (voice_shift * speaker.breakup));
+                db += bells(speaker.ripple, f / ripple_shift);
+                if beside {
+                    db += bells(&NEIGHBOUR, f / voice_shift);
+                }
                 db += roll_off(f, speaker.top_hz * voice_shift, speaker.slope);
                 db += spring * bells(&BOX_MODE, f / box_mode);
 
@@ -668,7 +799,7 @@ mod tests {
     #[test]
     fn the_ir_has_the_designed_response() {
         let c = SimCab::default();
-        let db = c.levels_db();
+        let db = c.levels_db(false);
         for hz in [80.0, 120.0, 1000.0, 2500.0, 6000.0] {
             let want = at(&db, hz) - at(&db, 300.0);
             let got = relative_db(&c, hz);
@@ -716,7 +847,10 @@ mod tests {
             let (a, b) = (with(0.0).ir(rate), with(10.0).ir(rate));
             let same = |x: &[f32], y: &[f32]| x.iter().zip(y).all(|(x, y)| (x - y).abs() < 1e-5);
             assert!(same(&a, &cab(&[(Mic, mic), (Distance, 1.0)]).ir(rate)));
-            assert!(same(&b, &with(0.0).second().unwrap().ir(rate)));
+            assert!(same(
+                &b,
+                &with(0.0).second().unwrap().one_mic_ir(rate, true)
+            ));
             let sum: Vec<f32> = a.iter().zip(&b).map(|(a, b)| 0.5 * (a + b)).collect();
             let gain = crate::cab::guitar_gain(&sum, rate);
             assert!(gain > 0.9, "{mic} and {mic2}: {gain}");

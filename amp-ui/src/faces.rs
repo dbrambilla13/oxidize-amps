@@ -878,7 +878,7 @@ const fn small_text(x: f32, y: f32, text: &'static str) -> Shape {
     }
 }
 
-static SIM_CAB_DRAWING: [Shape; 11] = [
+static SIM_CAB_DRAWING: [Shape; 13] = [
     // The block's outline: what is inside it hides the chain behind.
     Shape::Rect {
         rect: Rect::new(4.0, 4.0, SIM_W - 4.0, SIM_H - 4.0),
@@ -891,18 +891,16 @@ static SIM_CAB_DRAWING: [Shape; 11] = [
     Shape::Line(pt(868.0, 72.0), pt(868.0, 456.0), Ink::Secondary),
     small_text(MIC_X.1, 88.0, "MICROPHONE 1"),
     small_text(MIC_X.1, 324.0, "MICROPHONE 2"),
-    // The cabinet's filters.
+    // The speaker being pushed, and the cabinet's filters.
     Shape::Line(pt(24.0, 480.0), pt(SIM_W - 24.0, 480.0), Ink::Secondary),
-    Shape::Line(
-        pt(SIM_W / 2.0, 492.0),
-        pt(SIM_W / 2.0, 568.0),
-        Ink::Secondary,
-    ),
-    small_text(312.0, 498.0, "HIGH-PASS"),
-    small_text(888.0, 498.0, "LOW-PASS"),
+    Shape::Line(pt(400.0, 492.0), pt(400.0, 568.0), Ink::Secondary),
+    Shape::Line(pt(800.0, 492.0), pt(800.0, 568.0), Ink::Secondary),
+    small_text(200.0, 498.0, "SPEAKER DRIVE"),
+    small_text(600.0, 498.0, "HIGH-PASS"),
+    small_text(1000.0, 498.0, "LOW-PASS"),
 ];
 
-static SIM_CAB: [Control; 20] = [
+static SIM_CAB: [Control; 22] = [
     Control::widget(
         ControlKind::Toggle,
         "On",
@@ -934,18 +932,25 @@ static SIM_CAB: [Control; 20] = [
     sim_knob("Distance", MIC_X.0, 400.0, SimControl::Distance2),
     sim_knob("Position", MIC_X.1, 400.0, SimControl::Position2),
     sim_knob("Angle", MIC_X.2, 400.0, SimControl::Angle2),
-    Control::knob("Frequency", 277.0, 530.0, 20.0, Binding::SimCabHighPassHz),
+    sim_knob("Drive", 165.0, 530.0, SimControl::Drive),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(329.0, 514.0, 357.0, 550.0),
+        Rect::new(217.0, 514.0, 245.0, 550.0),
+    )
+    .bound(Binding::SimCab(SimControl::DriveOn)),
+    Control::knob("Frequency", 565.0, 530.0, 20.0, Binding::SimCabHighPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(617.0, 514.0, 645.0, 550.0),
     )
     .bound(Binding::SimCabHighPassOn),
-    Control::knob("Frequency", 853.0, 530.0, 20.0, Binding::SimCabLowPassHz),
+    Control::knob("Frequency", 965.0, 530.0, 20.0, Binding::SimCabLowPassHz),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(905.0, 514.0, 933.0, 550.0),
+        Rect::new(1017.0, 514.0, 1045.0, 550.0),
     )
     .bound(Binding::SimCabLowPassOn),
 ];
