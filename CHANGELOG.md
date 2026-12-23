@@ -4,7 +4,10 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
-## Unreleased
+## 0.4.0
+
+First stable version since 0.3.1. It also carries everything from the 0.4.0 test versions below:
+presets and scenes, the new pedals and the right-click menus.
 
 - **Amp panels show only the original's controls.** The grey extras are gone: the Top Boost's
   Mid and Master, the Twin's Presence and Master, the Plexi's Master and the Wreck Express's
