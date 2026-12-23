@@ -250,3 +250,17 @@ Giving each speaker the ripple its measured cones share then took `mesa` to 1.2,
 to 2.0, with `first` unchanged. Above 5 kHz, in 1/36-octave detail, the model is 4.5 to 6.1 dB from an
 IR, and one cone 4.4 to 5.7 dB from another in the same box: little is left to gain there. Corrections by
 place on the cone fitted the packs but not the ones kept out, so there are none.
+
+Two more packs followed: 6046 (`twin`, an open 2x12 with places) and 79881 (`blue`, an Alnico 15 with
+neither box nor places written down).
+
+| Set | Speaker | Before | After |
+| --- | --- | --- | --- |
+| `twin` | Silver 50, open 2x12 | 3.3 with the American 50 | 1.9 |
+| `blue` | Alnico 15, places fitted | 2.1 to 3.1 | 1.9 |
+| `first` chime | Alnico 15, open 2x12 | 3.1 | 1.7 |
+
+The open back itself needed no change: freeing the rear wave gained nothing, the error was the speaker's.
+Fitted on one of the `twin`'s cones the Silver 50 is 2.2 dB from the other. The Alnico 15 fitted on `blue`
+alone did not come closer to the chime IR (3.2 to 3.3), so both went into the fit and the chime is no longer
+a check. The `first` clean stays at 3.1, and the Silver 50 is not nearer to it (3.5).

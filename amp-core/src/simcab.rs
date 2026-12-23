@@ -159,22 +159,24 @@ struct Speaker {
     slope: f64,
     /// The raggedness of its paper cone in breakup.
     ripple: &'static [Bell],
-    /// Rated power (datasheets; the neodymium one's an estimate).
+    /// Rated power (datasheets; the last two are estimates).
     watts: f64,
 }
 
-const SPEAKER_NAMES: [&str; 6] = [
+const SPEAKER_NAMES: [&str; 7] = [
     "Green 25",
     "Vintage 30",
     "British 75",
     "Alnico 15",
     "American 50",
     "Neo 50",
+    "Silver 50",
 ];
 
-/// Reference speakers: Celestion G12M, Vintage 30, G12T-75 and Blue, Jensen C12N, and a generic
-/// modern neodymium one. Fitted to measured IRs, except the Blue and the neodymium (estimates).
-const SPEAKERS: [Speaker; 6] = [
+/// Reference speakers: Celestion G12M, Vintage 30, G12T-75 and Blue, Jensen C12N, a generic
+/// modern neodymium one and the Oxford 12T6 of early-70s American combos. Fitted to measured IRs,
+/// except the neodymium one (an estimate).
+const SPEAKERS: [Speaker; 7] = [
     Speaker {
         fs: 76.0,
         qts: 0.92,
@@ -269,18 +271,18 @@ const SPEAKERS: [Speaker; 6] = [
         watts: 75.0,
     },
     Speaker {
-        fs: 75.0,
-        qts: 0.72,
+        fs: 63.0,
+        qts: 0.79,
         vas: 80.0,
         voice: &[
-            (560.0, 3.0, 0.36),
-            (1000.0, -2.5, 0.2),
-            (2250.0, 5.0, 0.27),
-            (4200.0, 7.5, 0.4),
-            (6700.0, -5.5, 0.21),
+            (400.0, 6.5, 1.0),
+            (1600.0, -6.5, 0.21),
+            (2075.0, 8.5, 0.62),
+            (4825.0, 8.5, 0.34),
+            (7600.0, -12.5, 0.18),
         ],
-        top_hz: 9000.0,
-        slope: 1.7,
+        top_hz: 7250.0,
+        slope: 2.1,
         ripple: &BREAKUP,
         watts: 15.0,
     },
@@ -330,6 +332,37 @@ const SPEAKERS: [Speaker; 6] = [
         top_hz: 9700.0,
         slope: 1.7,
         ripple: &BREAKUP,
+        watts: 50.0,
+    },
+    Speaker {
+        fs: 54.0,
+        qts: 1.14,
+        vas: 60.0,
+        voice: &[
+            (480.0, 7.5, 0.43),
+            (890.0, 5.0, 0.17),
+            (1950.0, 6.5, 0.36),
+            (3750.0, 6.5, 0.38),
+            (7200.0, 9.0, 0.17),
+        ],
+        top_hz: 5500.0,
+        slope: 1.5,
+        ripple: &[
+            (1280.0, 1.5, 0.06),
+            (1440.0, -3.0, 0.04),
+            (1680.0, 3.0, 0.06),
+            (1970.0, -2.0, 0.06),
+            (2350.0, -2.5, 0.04),
+            (2600.0, 3.0, 0.04),
+            (2950.0, 1.5, 0.04),
+            (3175.0, -2.5, 0.04),
+            (4250.0, 1.5, 0.04),
+            (4625.0, 2.0, 0.04),
+            (5275.0, -3.5, 0.04),
+            (8250.0, -1.5, 0.04),
+            (8850.0, 3.0, 0.04),
+            (9400.0, -2.5, 0.04),
+        ],
         watts: 50.0,
     },
 ];

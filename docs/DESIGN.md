@@ -1314,7 +1314,7 @@ ids of the IR block keep the name "cab", because saved projects and presets hold
 `Cabinet` plays it. No measured IR is in it: IRs are what its numbers
 were fitted to and are compared with.
 
-- **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (six),
+- **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (seven),
   microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
   (0–45°). No room: the reverbs do that.
 - **Second microphone**: off by default, on the speaker beside the first's when the box has one,
@@ -1346,9 +1346,11 @@ were fitted to and are compared with.
 | Number | Where it comes from |
 | --- | --- |
 | Green 25, Vintage 30, British 75, American 50; the four microphones; the cone's geometry; the box's standing wave | fitted together on 160 measured IRs of four cabinets (`docs/CALIBRATION.md`) |
-| Alnico 15, Neo 50 | estimates, moved by the average correction the measured four needed |
-| Ripple of the four measured speakers | fitted; on cones kept out of the fit the error from 400 Hz to 5 kHz falls from 2.8 to 2.3 dB in fine detail |
-| Ripple of the other two | estimate: as deep as the measured ones, at made-up notes |
+| Alnico 15 | fitted on two measured cabinets whose microphone places are not written down |
+| Silver 50 (Oxford 12T6) | fitted on an open 2x12: four microphones, four places, two cones |
+| Neo 50 | estimate, moved by the average correction the first four needed |
+| Ripple of the speakers with known microphone places | fitted; on cones kept out of the fit the error from 400 Hz to 5 kHz falls from 2.8 to 2.3 dB in fine detail |
+| Ripple of the Alnico 15 and Neo 50 | estimate: as deep as the measured ones, at made-up notes |
 | Speaker drive | estimates, except the shape over frequency and the rated powers |
 | Box volumes, smaller boxes, semi-open back | estimates |
 
