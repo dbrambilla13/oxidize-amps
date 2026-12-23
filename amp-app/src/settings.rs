@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use amp_core::{
     Archetype, Bright, Controls, DelayControls, DelayKind, EqControls, FilterControls,
     GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
-    PathControls, ReverbControls, ReverbKind, ToneEqControls,
+    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
 };
-use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, TONES};
+use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES};
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
@@ -275,8 +275,10 @@ pub struct Amp {
     pub tones: [ToneSettings; TONES],
     /// The Out block's filters.
     pub filters: Filters,
-    /// Each cabinet's own filters.
+    /// Each IR block's own filters.
     pub cab_filters: [Filters; CABS],
+    /// Each simulated cabinet.
+    pub sim_cabs: [SimCabSettings; SIM_CABS],
     /// Each row's level and pan where it merges: the main row first, then the branches.
     pub paths: [PathMix; MAX_ROWS],
 }
@@ -593,6 +595,27 @@ pub struct Filters {
     pub low_pass_hz: f32,
 }
 
+/// A simulated cabinet: its controls in `SimControl::ALL`'s order, and its own filters.
+// shortcut: another control makes the saved list too short to read; name them one by one before
+// a release.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SimCabSettings {
+    pub on: bool,
+    pub values: [f32; SimControl::ALL.len()],
+    pub filters: Filters,
+}
+
+impl Default for SimCabSettings {
+    fn default() -> Self {
+        Self {
+            on: true,
+            values: SimCab::default().values,
+            filters: Filters::default(),
+        }
+    }
+}
+
 /// A three-band tone EQ pedal's knobs, 0 to 10, 5 flat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -686,6 +709,7 @@ impl Default for Amp {
             tones: Default::default(),
             filters: Filters::default(),
             cab_filters: Default::default(),
+            sim_cabs: Default::default(),
             paths: [PathMix::default(); MAX_ROWS],
         }
     }
@@ -855,7 +879,10 @@ impl Amp {
                 }
             }),
             amps: std::array::from_fn(|i| self.controls(i)),
-            cabs_on: std::array::from_fn(|i| self.cab(i).0 && has(BlockKind::Cab, i)),
+            cabs_on: std::array::from_fn(|i| match i.checked_sub(CABS) {
+                None => self.cab(i).0 && has(BlockKind::Cab, i),
+                Some(i) => self.sim_cabs[i].on && has(BlockKind::SimCab, i),
+            }),
             delays: std::array::from_fn(|i| {
                 let d = self.delay(i);
                 DelayControls {
@@ -887,7 +914,12 @@ impl Amp {
                     ..r.controls()
                 }
             }),
-            cab_filters: std::array::from_fn(|i| FilterControls::from(&self.cab_filters[i])),
+            cab_filters: std::array::from_fn(|i| {
+                FilterControls::from(match i.checked_sub(CABS) {
+                    None => &self.cab_filters[i],
+                    Some(i) => &self.sim_cabs[i].filters,
+                })
+            }),
             tones: std::array::from_fn(|i| {
                 let t = &self.tones[i];
                 let db = |knob: f32| (knob - 5.0) * 3.0;

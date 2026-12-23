@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use amp_core::{
     Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
-    ReverbControls, ReverbKind,
+    ReverbControls, ReverbKind, SimCab, SimControl,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -73,6 +73,14 @@ enum Command {
     Level {
         /// The guitar DI (Daniele's DI.wav is the reference one).
         di: PathBuf,
+    },
+    /// Write a simulated cabinet's impulse response at 48 kHz, for `render --ir`.
+    SimIr {
+        /// Output WAV.
+        output: PathBuf,
+        /// Controls away from their defaults: box, volume, back, speaker, mic, distance,
+        /// position or angle, then `=` and a number (a menu's choices count from 0).
+        settings: Vec<String>,
     },
     /// Time every block of a DI through every archetype (knobs at noon, then Gain and Master
     /// at 10): mean, percentiles and the worst block against the buffer's budget.
@@ -523,6 +531,24 @@ fn main() -> Result<()> {
                 pickup,
                 position
             );
+            Ok(())
+        }
+        Command::SimIr { output, settings } => {
+            let mut cab = SimCab::default();
+            for setting in &settings {
+                let parsed = setting.split_once('=').and_then(|(name, value)| {
+                    let control = SimControl::ALL
+                        .into_iter()
+                        .find(|c| format!("{c:?}").eq_ignore_ascii_case(name))?;
+                    Some((control, value.parse().ok()?))
+                });
+                let Some((control, value)) = parsed else {
+                    bail!("{setting}: not a control and a number, such as mic=2");
+                };
+                cab.set(control, value);
+            }
+            write_mono(&output, &cab.ir(probe::RATE), probe::RATE)?;
+            eprintln!("{}: {}", output.display(), cab.describe());
             Ok(())
         }
         Command::Probe { output } => {

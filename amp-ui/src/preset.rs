@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use amp_core::Archetype;
+use amp_core::{Archetype, SimControl};
 use serde::{Deserialize, Serialize};
 
 use crate::grid::MAX_ROWS;
@@ -73,6 +73,21 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("low_pass_on", Binding::CabLowPassOn),
             ("low_pass_hz", Binding::CabLowPassHz),
         ],
+        BlockKind::SimCab => &[
+            ("on", Binding::SimCabOn),
+            ("box", Binding::SimCab(SimControl::Box)),
+            ("volume", Binding::SimCab(SimControl::Volume)),
+            ("back", Binding::SimCab(SimControl::Back)),
+            ("speaker", Binding::SimCab(SimControl::Speaker)),
+            ("mic", Binding::SimCab(SimControl::Mic)),
+            ("distance", Binding::SimCab(SimControl::Distance)),
+            ("position", Binding::SimCab(SimControl::Position)),
+            ("angle", Binding::SimCab(SimControl::Angle)),
+            ("high_pass_on", Binding::SimCabHighPassOn),
+            ("high_pass_hz", Binding::SimCabHighPassHz),
+            ("low_pass_on", Binding::SimCabLowPassOn),
+            ("low_pass_hz", Binding::SimCabLowPassHz),
+        ],
         BlockKind::Delay => &[
             ("on", Binding::DelayOn),
             ("kind", Binding::DelayKind),
@@ -128,6 +143,8 @@ fn pedal_type_scale() -> f32 {
 fn to_file(b: Binding, travel: f32) -> f32 {
     match b {
         Binding::PedalType => travel * pedal_type_scale(),
+        // By number, so that a longer list keeps what is saved.
+        Binding::SimCab(c) if c.names().is_some() => b.scale().plain(travel),
         _ => travel,
     }
 }
@@ -135,6 +152,7 @@ fn to_file(b: Binding, travel: f32) -> f32 {
 fn from_file(b: Binding, value: f32) -> f32 {
     match b {
         Binding::PedalType => value / pedal_type_scale(),
+        Binding::SimCab(c) if c.names().is_some() => b.scale().travel(value),
         _ => value,
     }
 }
@@ -183,6 +201,7 @@ fn kind_name(kind: BlockKind) -> &'static str {
         BlockKind::Overdrive => "overdrive",
         BlockKind::Amp => "amp",
         BlockKind::Cab => "cab",
+        BlockKind::SimCab => "sim_cab",
         BlockKind::Delay => "delay",
         BlockKind::Reverb => "reverb",
         BlockKind::Modulation => "modulation",
@@ -803,20 +822,11 @@ mod tests {
 
     impl Mock {
         fn kind_of(b: Binding) -> BlockKind {
-            [
-                BlockKind::Overdrive,
-                BlockKind::Amp,
-                BlockKind::Cab,
-                BlockKind::Delay,
-                BlockKind::Reverb,
-                BlockKind::Modulation,
-                BlockKind::Eq,
-                BlockKind::Tone,
-            ]
-            .into_iter()
-            .find(|k| bindings(*k).iter().any(|(_, x)| *x == b))
-            // Globals: one slot, copy 0 of the amp.
-            .unwrap_or(BlockKind::Amp)
+            BlockKind::ALL
+                .into_iter()
+                .find(|k| bindings(*k).iter().any(|(_, x)| *x == b))
+                // Globals: one slot, copy 0 of the amp.
+                .unwrap_or(BlockKind::Amp)
         }
         fn key(&self, b: Binding) -> (BlockKind, u8, Binding) {
             let kind = Self::kind_of(b);

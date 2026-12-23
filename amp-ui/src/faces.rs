@@ -3,7 +3,7 @@
 //! has only the controls its original has: the others stay in the model, held at noon
 //! ([`amp_core::Controls::without_absent_knobs`]).
 
-use amp_core::{Archetype, ModulationKind, OverdriveKind};
+use amp_core::{Archetype, ModulationKind, OverdriveKind, SimControl};
 
 use crate::face::{
     AmpControl::*, Binding, Control, ControlKind, Face, Ink, PEDAL_KINDS, Rect, Shape, TextSize, pt,
@@ -861,6 +861,91 @@ static CAB: [Control; 9] = [
     .bound(Binding::CabLowPassOn),
 ];
 
+/// The simulated cabinet: the box from the front and from the side with its microphone, what they
+/// are on the right, its filters under both.
+const SIM_W: f32 = 840.0;
+const SIM_H: f32 = 560.0;
+/// The right column's edges, and its two halves'.
+const SIDE_X: (f32, f32) = (440.0, 830.0);
+const HALF_X: (f32, f32) = (628.0, 642.0);
+
+const fn small_text(x: f32, y: f32, text: &'static str) -> Shape {
+    Shape::Text {
+        at: pt(x, y),
+        text,
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    }
+}
+
+static SIM_CAB_DRAWING: [Shape; 8] = [
+    small_text(534.0, 236.0, "CABINET"),
+    small_text(736.0, 236.0, "BACK"),
+    small_text(534.0, 292.0, "SPEAKER"),
+    small_text(736.0, 292.0, "MICROPHONE"),
+    // The cabinet's filters.
+    Shape::Line(pt(10.0, 462.0), pt(SIM_W - 10.0, 462.0), Ink::Secondary),
+    Shape::Line(
+        pt(SIM_W / 2.0, 474.0),
+        pt(SIM_W / 2.0, 550.0),
+        Ink::Secondary,
+    ),
+    small_text(210.0, 480.0, "HIGH-PASS"),
+    small_text(630.0, 480.0, "LOW-PASS"),
+];
+
+static SIM_CAB: [Control; 15] = [
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(796.0, 2.0, 824.0, 40.0),
+    )
+    .bound(Binding::SimCabOn),
+    Control::widget(
+        ControlKind::CabFront,
+        "Microphone",
+        Rect::new(10.0, 28.0, 410.0, 428.0),
+    )
+    .bound(Binding::SimCab(SimControl::Position)),
+    Control::widget(
+        ControlKind::CabSide,
+        "Microphone distance",
+        Rect::new(SIDE_X.0, 50.0, SIDE_X.1, 220.0),
+    )
+    .bound(Binding::SimCab(SimControl::Distance)),
+    sim_menu("Cabinet", SIDE_X.0, HALF_X.0, 244.0, SimControl::Box),
+    sim_menu("Back", HALF_X.1, SIDE_X.1, 244.0, SimControl::Back),
+    sim_menu("Speaker", SIDE_X.0, HALF_X.0, 300.0, SimControl::Speaker),
+    sim_menu("Microphone", HALF_X.1, SIDE_X.1, 300.0, SimControl::Mic),
+    sim_knob("Box volume", 487.0, SimControl::Volume),
+    sim_knob("Distance", 585.0, SimControl::Distance),
+    sim_knob("Position", 685.0, SimControl::Position),
+    sim_knob("Angle", 783.0, SimControl::Angle),
+    Control::knob("Frequency", 175.0, 512.0, 20.0, Binding::SimCabHighPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(227.0, 496.0, 255.0, 532.0),
+    )
+    .bound(Binding::SimCabHighPassOn),
+    Control::knob("Frequency", 595.0, 512.0, 20.0, Binding::SimCabLowPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(647.0, 496.0, 675.0, 532.0),
+    )
+    .bound(Binding::SimCabLowPassOn),
+];
+
+const fn sim_menu(label: &'static str, x0: f32, x1: f32, y: f32, control: SimControl) -> Control {
+    Control::widget(ControlKind::Menu, label, Rect::new(x0, y, x1, y + 26.0))
+        .bound(Binding::SimCab(control))
+}
+
+const fn sim_knob(label: &'static str, x: f32, control: SimControl) -> Control {
+    Control::knob(label, x, 382.0, 20.0, Binding::SimCab(control))
+}
+
 /// The In block: the guitar's jack and the noise gate.
 const END_W: f32 = 300.0;
 const END_H: f32 = 260.0;
@@ -1075,6 +1160,13 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             drawing: &CAB_DRAWING,
             controls: &CAB,
             power: Some(Binding::CabOn),
+        },
+        BlockKind::SimCab => Face {
+            width: SIM_W,
+            height: SIM_H,
+            drawing: &SIM_CAB_DRAWING,
+            controls: &SIM_CAB,
+            power: Some(Binding::SimCabOn),
         },
         BlockKind::Delay => Face {
             width: PEDAL_W,

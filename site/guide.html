@@ -45,7 +45,7 @@
     <ol>
       <li>Install it (see <a href="./#install">Install</a>) and open the app, or add <b>VST3: Oxidize Amps</b> to a track with your guitar as its input.</li>
       <li>Press <b>Auto</b> next to <b>Input</b> and strum as hard as you play for six seconds: the input is now set for your guitar and interface.</li>
-      <li>Pick an amp with the <b>Model</b> selector on the head, and an impulse response in the cabinet. Without a cabinet the sound is harsh.</li>
+      <li>Pick an amp with the <b>Model</b> selector on the head, and an impulse response in the IR block (or put a Cab block in its place). Without a cabinet the sound is harsh.</li>
       <li>Every knob starts at noon, which sounds typical of that amp, and all amps play at the same loudness there, so you can switch between them freely.</li>
     </ol>
 
@@ -57,10 +57,10 @@
       <li>The window is a grid of blocks between <b>In</b> and <b>Out</b>; the signal flows left to right.</li>
       <li><b>Click</b> a block to open its panel; click the blurred chain around it to go back.</li>
       <li><b>Drag</b> a block to another cell to change the order. The <b>+</b> of an empty cell adds a block: pick a category, then a model. <b>×</b> takes it out.</li>
-      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cabinet, delay, modulation, reverb) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
+      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cab, IR, delay, modulation, reverb) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. Add or remove columns and branches with <b>+</b> and <b>−</b>.</li>
-      <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabinets, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
+      <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabs, 2 IRs, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
       <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default.</li>
     </ul>
 
@@ -145,7 +145,11 @@
       </ul>
     </div>
     <div class="card">
-      <h3>Cabinet</h3>
+      <h3>Cab</h3>
+      <p>A simulated cabinet, with no file to load. Choose the <b>box</b> (from 1x8 to 4x12), its <b>back</b> (closed is tight, open is airier with less low end), the <b>speaker</b> and the <b>microphone</b>. Drag the microphone in the two pictures, or use the knobs: the cone's centre is bright and its edge dark, close up there is more low end, and turning it with <b>Angle</b> softens the highs. <b>Box volume</b> makes the box smaller or bigger than usual for its speakers. Use it in place of an IR, not together with one. It has its own high-pass and low-pass, off by default.</p>
+    </div>
+    <div class="card">
+      <h3>IR</h3>
       <p>Plays a measured impulse response (<code>.wav</code>) of a miked cabinet. Put IRs in <code>Music/Oxidize Amps/IR</code>, then choose one from the list (<b>Rescan</b> reads the folder again, <b>Folder</b> opens it). Under it, the cabinet has its own <b>high-pass</b> (20–400 Hz) and <b>low-pass</b> (2–20 kHz), both off by default, to trim the boom and fizz of that cabinet before the delay and reverb. They go off with the cabinet, and each cabinet has its own pair.</p>
     </div>
     <div class="card">
@@ -193,7 +197,7 @@
       <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Click a pad to switch; an empty pad starts as a copy of what you hear, and your next change makes it a scene. One <b>SAVE</b> stores the preset with all its scenes. Right-click a pad for Copy, Paste and Reset. A scene never moves blocks or changes the cabinet.</li>
       <li>The plugin and the app share the same presets, saved as text files in <code>Music/Oxidize Amps/Presets</code>, one file per bank. Copy them to share or back them up. The plugin's own state still travels with your DAW project as before.</li>
       <li>A preset made with a newer version can hold a block yours does not have. It shows as <b>Missing</b>, makes no sound and is kept when you save. Swap it with a right-click, or update to hear it.</li>
-      <li>Presets name the cabinet IR but do not include it. If the file is not on your computer the cabinet says <b>IR missing</b>: put the file in the IR folder and press <b>Rescan</b>.</li>
+      <li>Presets name the cabinet IR but do not include it. If the file is not on your computer the IR block says <b>IR missing</b>: put the file in the IR folder and press <b>Rescan</b>.</li>
       <li>Moving or changing blocks while you play fades the sound out and in for a few milliseconds, so there is no click.</li>
     </ul>
 

@@ -22,6 +22,9 @@ const DUCK_UP_MS: f32 = 10.0;
 pub const PEDALS: usize = BlockKind::Overdrive.copies() as usize;
 pub const AMPS: usize = BlockKind::Amp.copies() as usize;
 pub const CABS: usize = BlockKind::Cab.copies() as usize;
+pub const SIM_CABS: usize = BlockKind::SimCab.copies() as usize;
+/// The rig's convolvers: the IR blocks' first, then the simulated cabinets'.
+pub const CAB_STAGES: usize = CABS + SIM_CABS;
 pub const DELAYS: usize = BlockKind::Delay.copies() as usize;
 pub const REVERBS: usize = BlockKind::Reverb.copies() as usize;
 pub const MODULATIONS: usize = BlockKind::Modulation.copies() as usize;
@@ -40,9 +43,10 @@ pub struct RigControls {
     pub pedals: [OverdriveControls; PEDALS],
     /// Each amp's controls. Their gate, overdrive and Input are not read: the rig's own count.
     pub amps: [Controls; AMPS],
-    pub cabs_on: [bool; CABS],
+    /// Each convolver's, in [`CAB_STAGES`]' order.
+    pub cabs_on: [bool; CAB_STAGES],
     /// Each cabinet's own filters (off with the cabinet).
-    pub cab_filters: [FilterControls; CABS],
+    pub cab_filters: [FilterControls; CAB_STAGES],
     pub delays: [DelayControls; DELAYS],
     pub reverbs: [ReverbControls; REVERBS],
     pub modulations: [ModulationControls; MODULATIONS],
@@ -64,8 +68,8 @@ impl Default for RigControls {
             input_db: Controls::default().input_db,
             pedals: [OverdriveControls::default(); PEDALS],
             amps: [Controls::default(); AMPS],
-            cabs_on: [true; CABS],
-            cab_filters: [FilterControls::default(); CABS],
+            cabs_on: [true; CAB_STAGES],
+            cab_filters: [FilterControls::default(); CAB_STAGES],
             delays: [DelayControls::default(); DELAYS],
             reverbs: [ReverbControls::default(); REVERBS],
             modulations: [ModulationControls::default(); MODULATIONS],
@@ -83,13 +87,13 @@ pub struct Rig {
     pub pedals: [Pedal; PEDALS],
     pub amps: [Amp; AMPS],
     /// Each cabinet's convolver; the caller loads their IRs.
-    pub cabs: [CabStage; CABS],
+    pub cabs: [CabStage; CAB_STAGES],
     pub delays: [Delay; DELAYS],
     pub reverbs: [Reverb; REVERBS],
     pub modulations: [Modulation; MODULATIONS],
     pub eqs: [GraphicEq; EQS],
     pub tones: [ToneEq; TONES],
-    cabs_on: [bool; CABS],
+    cabs_on: [bool; CAB_STAGES],
     /// The Out block's equalizer and filters, left and right.
     out_eq: [GraphicEq; 2],
     out_filters: [OutFilters; 2],
@@ -123,7 +127,7 @@ impl Rig {
             modulations: std::array::from_fn(|_| Modulation::new(sample_rate)),
             eqs: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             tones: std::array::from_fn(|_| ToneEq::new(sample_rate)),
-            cabs_on: [true; CABS],
+            cabs_on: [true; CAB_STAGES],
             out_eq: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
@@ -374,6 +378,9 @@ impl Rig {
                     BlockKind::Overdrive => pedals[copy].process(buf),
                     BlockKind::Amp => amps[copy].process(buf),
                     BlockKind::Cab => cabs[copy].process(buf, cabs_on[copy]),
+                    BlockKind::SimCab => {
+                        cabs[CABS + copy].process(buf, cabs_on[CABS + copy]);
+                    }
                     BlockKind::Delay => delays[copy].process(buf),
                     // Last on the main row, after every merge: nothing mono follows it.
                     BlockKind::Reverb if stereo_reverb == Some(id) => {
@@ -426,7 +433,7 @@ impl Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use amp_core::Archetype;
+    use amp_core::{Archetype, Cabinet};
     use amp_ui::{BlockId, Span};
 
     fn sine(n: usize) -> Vec<f32> {
@@ -495,8 +502,8 @@ mod tests {
         assert_eq!(
             base,
             run(RigControls {
-                cab_filters: [lp; CABS],
-                cabs_on: [false; CABS],
+                cab_filters: [lp; CAB_STAGES],
+                cabs_on: [false; CAB_STAGES],
                 ..controls()
             })
         );
@@ -513,7 +520,7 @@ mod tests {
         // On, they change it.
         let energy = |y: &[f32]| y[24_000..].iter().map(|v| v * v).sum::<f32>();
         let cut = run(RigControls {
-            cab_filters: [lp; CABS],
+            cab_filters: [lp; CAB_STAGES],
             ..controls()
         });
         assert!(energy(&cut) < energy(&base) * 0.5);
@@ -576,6 +583,32 @@ mod tests {
             y[24_000..].iter().map(|v| v * v).sum::<f32>()
         };
         assert!(run(true) > run(false) * 2.0);
+    }
+
+    /// The Cab and IR blocks have a convolver each, and each its own switch.
+    #[test]
+    fn the_cab_block_is_not_the_ir_block() {
+        let mut grid = Grid::default();
+        assert!(grid.place(BlockId::new(BlockKind::SimCab, 1), 0, 3));
+        let run = |cabs_on| {
+            let mut rig = Rig::new(48_000.0);
+            rig.cabs[0].set(Some(Box::new(Cabinet::new(&[2.0]))));
+            rig.cabs[CABS + 1].set(Some(Box::new(Cabinet::new(&[3.0]))));
+            rig.set_controls(&RigControls {
+                cabs_on,
+                ..controls()
+            });
+            let mut y = vec![0.1; 9600];
+            for chunk in y.chunks_mut(480) {
+                rig.process(&grid, chunk, None);
+            }
+            y[9599]
+        };
+        let dry = run([false; CAB_STAGES]);
+        let gain = |cabs_on| (run(cabs_on) / dry).round();
+        assert_eq!(gain([true; CAB_STAGES]), 6.0);
+        assert_eq!(gain([true, false, false, false]), 2.0);
+        assert_eq!(gain([false, false, false, true]), 3.0);
     }
 
     /// A preset that changes an amp's style rebuilds its stages: the fade must hide it.

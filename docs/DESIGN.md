@@ -1045,7 +1045,7 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 
 | Rule | Why |
 | --- | --- |
-| up to 4 pedals, 2 amps, 2 cabinets, 4 delays, 4 reverbs, 2 graphic EQs and 2 3-band EQs | each copy has its own host parameters, which must be fixed |
+| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs and 2 3-band EQs | each copy has its own host parameters, which must be fixed |
 | parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; only the reverb at the end of the main row after all branches have merged is stereo, the other blocks are mono |
 | any block can be removed, the amp too | a block outside the grid is bypassed; its parameters remain |
 
@@ -1107,7 +1107,7 @@ the Out.
 | rows | up to 4: the main one and 3 branches |
 | columns | up to 8, In and Out excluded |
 | block width (height always 1) | In and Out ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
-| copies per type | pedal 4, amp 2, cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, each with its own parameters (host parameters must be fixed) |
+| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, each with its own parameters (host parameters must be fixed) |
 | block off | always bypass, the amp too: the signal passes clean |
 | branch merge | level and pan per branch |
 
@@ -1299,6 +1299,47 @@ and scaled to unit energy (`amp_core::prepare_ir`, the same as `amp-cli`).
   (opening the project, sample rate change). The audio thread takes the new cabinet with
   `try_lock` and leaves the old one in the slot, which the window frees: it does not block
   and does not free memory.
+
+## Simulated cabinet
+
+A prototype, on a branch. The **Cab** block (`BlockKind::SimCab`, grid code `s`, width 1, up to 2
+copies) computes a cabinet instead of loading one; the **IR** block (`BlockKind::Cab`, code `c`)
+is the cabinet of the section above, with its ids and its sound unchanged. The code and the
+ids of the IR block keep the name "cab", because saved projects and presets hold them.
+
+`amp_core::simcab` turns eight controls into an impulse response, and the same zero-latency
+`Cabinet` plays it. No measured IR is in it: IRs are only a yardstick to compare with.
+
+- **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (six),
+  microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
+  (0–45°). No room: the reverbs do that.
+- **Cone and microphone**: the cone is a few hundred small sources, each at its real distance and
+  angle from the microphone. Proximity effect, the darker edge, the angle and the comb from the
+  box's other speakers come out of that sum.
+- **Box**: the driver's resonance and Q rise with the air spring (`sqrt(1 + Vas/Vb)`), as a
+  second-order high-pass. With an open back the rear wave comes round late and upside down.
+- **Voice**: bells and a slope per speaker and per microphone, and one set of narrow bells for
+  the cone's breakup, moved a little for each speaker.
+- **Phase**: minimum, from the magnitude through the cepstrum, so there is no latency.
+- **Level**: every setting has the same mean power from pink noise. On a DI through four amps the
+  simulated cabinets come within 2.5 dB of the measured IRs, and the variants of one within 1.7 dB.
+
+| Number | Where it comes from |
+| --- | --- |
+| Resonance and top end of Green 25, Vintage 30 (75 Hz, 5 kHz) | Celestion's product pages |
+| Resonance and top end of British 75 (85 Hz, 5 kHz) | a published review of the G12T-75 |
+| Everything else: Q, Vas, voices, breakup, box volumes, the other three speakers, microphones | estimates, from typical values and the shape of published curves |
+
+Changes happen off the audio thread (the plugin's background task, the app's window); the
+convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`, `sim_box`,
+`sim_vol`, `sim_back`, `sim_spk`, `sim_mic`, `sim_dist`, `sim_pos`, `sim_ang` and the filters
+`sim_cab_hpf_on`… (`sim2_…` for the second); preset kind `sim_cab`, with menus stored by number.
+
+Not in it: the speaker's own distortion and compression, the cabinet's panel vibrations, a second
+microphone. Before a release, the menus need reserved places in the host parameters.
+
+**Listening**: `amp-cli sim-ir cab.wav box=6 back=2 speaker=0 mic=2` writes the impulse response,
+`amp-cli render in.wav out.wav --ir cab.wav` plays it.
 
 ## IRs for listening tests
 

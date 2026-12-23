@@ -2,6 +2,8 @@
 //! pedal is tall, an amp head wide); a renderer scales them all by the same factor, so modules
 //! keep their proportions to each other. Nothing here knows how it is drawn.
 
+use amp_core::SimControl;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point {
     pub x: f32,
@@ -150,6 +152,13 @@ pub enum Binding {
     CabHighPassHz,
     CabLowPassOn,
     CabLowPassHz,
+    /// The simulated cabinet, one of its controls and its own filters.
+    SimCabOn,
+    SimCab(SimControl),
+    SimCabHighPassOn,
+    SimCabHighPassHz,
+    SimCabLowPassOn,
+    SimCabLowPassHz,
     /// The In block's noise gate.
     GateOn,
     GateThreshold,
@@ -293,6 +302,8 @@ impl Scale {
             Scale::Linear { unit, .. } | Scale::Log { unit, .. } => {
                 if unit == "Hz" && v >= 1000.0 {
                     format!("{:.1} kHz", v / 1000.0)
+                } else if unit == "cm" && v < 9.95 {
+                    format!("{v:.1} cm")
                 } else {
                     format!("{v:.0} {unit}")
                 }
@@ -310,7 +321,7 @@ impl Binding {
         let delay = DelayControls::default();
         let modulation = amp_core::ModulationControls::default();
         match self {
-            Binding::AmpOn | Binding::CabOn | Binding::SpeakerLoad => 1.0,
+            Binding::AmpOn | Binding::CabOn | Binding::SimCabOn | Binding::SpeakerLoad => 1.0,
             Binding::Output => s.travel(0.0),
             Binding::DelayKind => s.travel(delay_kind_index(delay.kind) as f32),
             Binding::DelayTime => s.travel(delay.time_ms),
@@ -337,18 +348,25 @@ impl Binding {
             | Binding::LowPassOn
             | Binding::CabHighPassOn
             | Binding::CabLowPassOn
+            | Binding::SimCabHighPassOn
+            | Binding::SimCabLowPassOn
             | Binding::OutEqOn
             | Binding::EqOn
             | Binding::ToneOn
             | Binding::ReverbOn
             | Binding::ReverbType => 0.0,
+            Binding::SimCab(c) => s.travel(c.default_value()),
             Binding::ReverbDecay => amp_core::ReverbControls::default().decay,
             Binding::ReverbTone => amp_core::ReverbControls::default().tone,
             Binding::ReverbMix => amp_core::ReverbControls::default().mix,
             Binding::GateThreshold => s.travel(gate::DEFAULT_THRESHOLD_DB),
             Binding::GateRelease => s.travel(gate::DEFAULT_RELEASE_MS),
-            Binding::HighPassHz | Binding::CabHighPassHz => s.travel(filters::DEFAULT_HIGH_PASS_HZ),
-            Binding::LowPassHz | Binding::CabLowPassHz => s.travel(filters::DEFAULT_LOW_PASS_HZ),
+            Binding::HighPassHz | Binding::CabHighPassHz | Binding::SimCabHighPassHz => {
+                s.travel(filters::DEFAULT_HIGH_PASS_HZ)
+            }
+            Binding::LowPassHz | Binding::CabLowPassHz | Binding::SimCabLowPassHz => {
+                s.travel(filters::DEFAULT_LOW_PASS_HZ)
+            }
             Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
                 s.travel(0.0)
             }
@@ -390,6 +408,28 @@ impl Binding {
             | Binding::ReverbMix => Scale::Knob,
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
             Binding::LowInput => Scale::Steps(&["Hi", "Lo"]),
+            Binding::SimCab(c) => {
+                let (min, max) = c.range();
+                match (c, c.names()) {
+                    (_, Some(names)) => Scale::Steps(names),
+                    (SimControl::Distance, _) => Scale::Log {
+                        min,
+                        max,
+                        unit: "cm",
+                    },
+                    (SimControl::Position, _) => Scale::Linear {
+                        min,
+                        max,
+                        unit: "%",
+                    },
+                    (SimControl::Angle, _) => Scale::Linear {
+                        min,
+                        max,
+                        unit: "°",
+                    },
+                    _ => Scale::Knob,
+                }
+            }
             Binding::ReverbType => Scale::Steps(&REVERB_NAMES),
             Binding::PedalType => Scale::Steps(&PEDAL_NAMES),
             Binding::DelayKind => Scale::Steps(&DELAY_KINDS),
@@ -412,6 +452,9 @@ impl Binding {
             | Binding::AmpOn
             | Binding::PedalOn
             | Binding::CabOn
+            | Binding::SimCabOn
+            | Binding::SimCabHighPassOn
+            | Binding::SimCabLowPassOn
             | Binding::GateOn
             | Binding::HighPassOn
             | Binding::LowPassOn
@@ -438,12 +481,14 @@ impl Binding {
                 max: gate::RELEASE_MS_RANGE.1,
                 unit: "ms",
             },
-            Binding::HighPassHz | Binding::CabHighPassHz => Scale::Log {
-                min: filters::HIGH_PASS_HZ_RANGE.0,
-                max: filters::HIGH_PASS_HZ_RANGE.1,
-                unit: "Hz",
-            },
-            Binding::LowPassHz | Binding::CabLowPassHz => Scale::Log {
+            Binding::HighPassHz | Binding::CabHighPassHz | Binding::SimCabHighPassHz => {
+                Scale::Log {
+                    min: filters::HIGH_PASS_HZ_RANGE.0,
+                    max: filters::HIGH_PASS_HZ_RANGE.1,
+                    unit: "Hz",
+                }
+            }
+            Binding::LowPassHz | Binding::CabLowPassHz | Binding::SimCabLowPassHz => Scale::Log {
                 min: filters::LOW_PASS_HZ_RANGE.0,
                 max: filters::LOW_PASS_HZ_RANGE.1,
                 unit: "Hz",
@@ -525,6 +570,12 @@ pub enum ControlKind {
     Rescan,
     /// One line on the IR's state.
     IrStatus,
+    /// The cabinet from the front: the simulated one's speakers and its microphone, dragged
+    /// from a cone's centre to its edge.
+    CabFront,
+    /// The simulated cabinet from the side: its back, and the microphone's distance (dragged)
+    /// and angle.
+    CabSide,
     /// A vertical fader: `0.0..=1.0` from bottom to top, a click on its centre mark or a
     /// double click brings it back to its default.
     Slider,

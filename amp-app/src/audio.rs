@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
-use amp_ir::{CABS, CabShared, LevelShared, LevelStage, Rig, RigControls};
+use amp_ir::{CAB_STAGES, CabShared, LevelShared, LevelStage, Rig, RigControls};
 use amp_ui::Grid;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
@@ -91,8 +91,8 @@ pub struct Shared {
     /// What the window sets; the output callback reads it with `try_lock` (a busy lock keeps
     /// the previous values for one block).
     pub controls: Mutex<Live>,
-    /// Each cabinet's IR, loaded off the audio thread.
-    pub cabs: [CabShared; CABS],
+    /// Each convolver's cabinet ([`CAB_STAGES`]), loaded off the audio thread.
+    pub cabs: [CabShared; CAB_STAGES],
     pub levels: LevelShared,
     /// Peaks since the window last looked, as `f32` bits (non-negative, so `fetch_max` works).
     in_peak: AtomicU32,
@@ -528,7 +528,7 @@ mod tests {
     fn routes_one_input_channel_to_one_output_pair() {
         let shared = Arc::new(Shared::new(Live {
             rig: RigControls {
-                cabs_on: [false; CABS],
+                cabs_on: [false; CAB_STAGES],
                 ..RigControls::default()
             },
             grid: Grid::default(),

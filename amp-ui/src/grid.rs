@@ -32,7 +32,7 @@ pub enum BlockKind {
     Overdrive,
     /// An amplifier; its model is chosen on its face.
     Amp,
-    /// A cabinet: a convolver for a recorded IR.
+    /// The IR block: a convolver for a recorded cabinet.
     Cab,
     /// The delay pedal, after the cabinet.
     Delay,
@@ -44,6 +44,8 @@ pub enum BlockKind {
     Eq,
     /// The three-band tone EQ pedal.
     Tone,
+    /// The Cab block: a cabinet and its microphone, simulated.
+    SimCab,
 }
 
 /// A block's width in the chain view, in units of the square base block. Every block is one
@@ -71,9 +73,10 @@ impl Width {
 pub const END_WIDTH: Width = Width::Half;
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 8] = [
+    pub const ALL: [BlockKind; 9] = [
         BlockKind::Overdrive,
         BlockKind::Amp,
+        BlockKind::SimCab,
         BlockKind::Cab,
         BlockKind::Delay,
         BlockKind::Reverb,
@@ -87,7 +90,8 @@ impl BlockKind {
         match self {
             BlockKind::Overdrive => "Overdrive",
             BlockKind::Amp => "Amp",
-            BlockKind::Cab => "Cabinet IR",
+            BlockKind::Cab => "IR",
+            BlockKind::SimCab => "Cab",
             BlockKind::Delay => "Delay",
             BlockKind::Reverb => "Reverb",
             BlockKind::Modulation => "Modulation",
@@ -101,6 +105,7 @@ impl BlockKind {
             BlockKind::Overdrive => Width::One,
             BlockKind::Amp => Width::Two,
             BlockKind::Cab => Width::One,
+            BlockKind::SimCab => Width::One,
             BlockKind::Delay => Width::One,
             BlockKind::Reverb => Width::One,
             BlockKind::Modulation => Width::One,
@@ -115,6 +120,7 @@ impl BlockKind {
             BlockKind::Overdrive => 4,
             BlockKind::Amp => 2,
             BlockKind::Cab => 2,
+            BlockKind::SimCab => 2,
             BlockKind::Delay => 4,
             BlockKind::Reverb => 4,
             BlockKind::Modulation => 4,
@@ -130,6 +136,7 @@ impl BlockKind {
             BlockKind::Overdrive => 'o',
             BlockKind::Amp => 'a',
             BlockKind::Cab => 'c',
+            BlockKind::SimCab => 's',
             BlockKind::Delay => 'd',
             BlockKind::Reverb => 'r',
             BlockKind::Modulation => 'm',
