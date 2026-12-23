@@ -610,7 +610,7 @@ is a pedal of its own, listed under its category in the block menus. This holds 
 with types.
 
 Inside, the eleven are still types of one block (`BlockKind::Overdrive`, `od_type`, four copies):
-a chain holds four drive and boost pedals in all, saved sounds need no migration, and a pedal
+a chain holds four drive, boost and compressor pedals in all, saved sounds need no migration, and a pedal
 does not cost a set of host parameters times four. `faces::pedal_name` says which types are one
 pedal and `faces::face` gives each its face. A knob the original lacks is hidden and stays
 where its circuit has it fixed (`OverdriveControls::as_built`), whatever the host's parameter
@@ -664,9 +664,9 @@ names the knobs are the same four: Drive, Tone (the Treble, where there is one),
 | Range Booster | Boost (Level) | Drive 10, Tone 5 |
 | Mid Booster | Spectrum (Tone), Balance (Drive) | Level 5, unity |
 | Tape Pre | Boost (Drive); switches +3 dB (Level) and Bright (Tone) | |
-| Comp 72 | Output (Level), Sensitivity (Drive) | Tone, Attack |
-| Grey Comp | Sustain (Drive), Volume (Level) | Tone, Attack |
-| Sustainer 81 | Level, Attack (Bass), Sustain (Drive) | Tone |
+| Comp 72 | Output (Level), Sensitivity (Drive) | |
+| Grey Comp | Sustain (Drive), Volume (Level) | |
+| Sustainer 81 | Level, Attack (Bass), Sustain (Drive) | |
 
 | Type | Reference | What changes from the Scream 808 |
 | --- | --- | --- |
@@ -694,7 +694,7 @@ Changing type with the pedal on fades it out (about 140 ms), swaps the circuit a
 back in.
 
 In the plugin the type is the `od_type` parameter (ids `green`, `yellow`, `gold`, `blue`,
-`clean`, `treble`, `mid`, `tape`, in menu order; the copies have `od2_od_type` and so on), `green` by
+`clean`, `treble`, `mid`, `tape`, `dyna`, `ross`, `sustain`, in menu order; the copies have `od2_od_type` and so on), `green` by
 default. Hosts save the id, but store automation as position / (count − 1), so the list has 16
 slots from the start: a new pedal takes the first reserved one. Presets save the position / 3,
 the scale of the first four pedals, so they too keep their pedal as the list grows.
@@ -703,33 +703,34 @@ the scale of the first four pedals, so they too keep their pedal as the list gro
 
 Comp 72 (reference: MXR Dyna Comp), Grey Comp (Ross Compressor) and Sustainer 81 (Boss CS-2)
 are types of the pedal block that run `amp-core/src/compressor.rs` instead of the overdrive
-circuit (`OverdriveKind::compressor`; `Pedal` swaps them in, in the same oversampled loop, so
-the OTA's tanh does not alias). One circuit, the Dyna Comp's drawn with each pedal's values
-(`CompressorValues`), so a fourth is a new constant: a CA3080-style transconductance amplifier
-whose gain is its bias current; a full-wave rectifier and an RC on the *output* pull that
-current down (a feedback compressor: the first milliseconds of a note pass, the pedal's
-"snap"). The signal is divided down before the OTA's differential pair, so a hot chord rounds
-at the top whatever the gain. Gain = 1 − k·envelope, never below 0.02.
+circuit (`OverdriveKind::compressor`), in the same oversampled loop. It is one circuit with
+each pedal's values (`CompressorValues`): an OTA whose gain is its bias current, taken from a
+10 µF capacitor. Two transistors empty the capacitor when either half of the output passes
+0.6 V; a resistor from the supply refills it slowly. At rest the gain is at its highest, so
+quiet notes and tails come up, and the first instant of a note after a pause clips on the
+supply before the gain falls: the click these pedals are known for.
 
-- Dyna Comp: attack 1 ms, release 150 ms, Sensitivity a log pot for the detector gain 0.2 to
-  30 per volt, Output ±20 dB, gain range 34 dB. Read: ElectroSmash's text analysis (CA3080, 150k
-  recovery resistor, 50k output pot, 500k pot) and General Guitar Gadgets' parts list; the
-  schematic images could not be fetched, so the divider, time constants and ranges are typical.
-- Ross: the same circuit (same OTA; GGG's kit builds either on one board, and its parts list
-  differs from the Dynacomp's in R3 470k vs 1M, R10 220k vs 470k, R4, R6, R9 and C2 fitted or
-  not, more 1 µF caps, 2N5089 for the 2SC1849). Which part does what I could not read, so the
-  only change modelled is the description: Analog Man "steadier, warmer", GGG "smoother, less
-  aggressive squash": detector gain up to 20 instead of 30. Knobs Sustain and Volume (Analog Man,
-  GGG). A guess from words, to be replaced when someone reads the schematic.
-- Sustainer 81 (Boss CS-2: Sustain, Level, Attack, 38 dB compression range, from Roland's
-  specifications; there is no Tone, that is the CS-3): Attack sets the detector attack from 2 to
-  50 ms (slower lets the pluck through), release 300 ms, detector gain 0.15 to 6, a bigger
-  divider (cleaner), Level ±12 dB. Everything but the range is a typical value.
+| What | Value | Where it comes from |
+| --- | --- | --- |
+| Highest gain and deepest reduction | 36 dB; Sustainer 81 38 dB | Dunlop's M102 manual ("max compression"); Roland's CS-2 specifications |
+| Attack | 5 ms to empty the capacitor | Dunlop's manual |
+| Release | 1.5 s time constant | 150k × 10 µF (parts lists; LTspice analysis by Cushychicken); Dunlop states 1 s |
+| Sensitivity, Sustain | gain 25.8 dB lower at 0 | 27k + 500k linear pot in series with the bias current |
+| Threshold | 0.5 V peak at the output, fixed | ElectroSmash: "around 1 Vpp" |
+| Distortion | 0.2% at −20 dBV, sets the input divider | Dunlop's manual |
+| Sustainer 81's Attack | refill 1.6 s (0) to 0.1 s (10) | Roland: clockwise makes each attack "clearer, even when picking fast"; two builders' sources say the knob sets the release. The range is that of the same control added to a Ross (10k + 150k, Aion FX), not read from a CS-2 |
+| Clipping | ±2.25 V | estimate: a 9 V phase splitter |
 
-The values are typical, not measured on a unit, and nothing is fitted to captures. Where the
-panel has no Tone or Attack (Comp 72, Grey Comp) they stay at noon. The pedal takes about 1% of
-the 64-sample, 96 kHz budget (the Scream 808, 3%). The host's `od_type` slots 10 to 12 are
-`dyna`, `ross` and `sustain`; the list stays at 16.
+- **Grey Comp sounds the same as Comp 72**, on purpose. Aion FX's parts list gives both pedals:
+  the Ross splits two bias resistors (1M into 470k + 470k, 470k into 220k + 220k) with a
+  capacitor in the middle, which filters supply noise the model does not have, and adds 220 pF
+  at the input, above the audio band. The names and the order of the knobs differ.
+- Output, Volume and Level are an audio pot, silent at 0. Its top is ours: with every knob at
+  noon the pedal is as loud as when it is off, on the test DI.
+
+The schematics themselves were not read (the hosts are closed to our sessions): the values come
+from the texts and lists above, and nothing is fitted to captures. The pedal takes about 1% of
+the 64-sample, 96 kHz budget (the Scream 808, 3%).
 
 ## Delay
 

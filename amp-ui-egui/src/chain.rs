@@ -1117,7 +1117,7 @@ fn block_menu(
         let free = same || grid.free_copy(kind).is_some();
         let current = same.then(|| current_model(host, kind)).flatten();
         let names = models(host, kind);
-        // The boosters and the compressor are models of the overdrive block, but a player looks
+        // The boosters and the compressors are models of the overdrive block, but a player looks
         // for them apart.
         let sections: &[(&str, std::ops::Range<usize>)] = if kind == BlockKind::Overdrive {
             let first = |f: fn(&amp_core::OverdriveKind) -> bool| {
@@ -1140,7 +1140,7 @@ fn block_menu(
                 title.to_string()
             } else {
                 let slots = match kind {
-                    BlockKind::Overdrive => "drive and boost pedals",
+                    BlockKind::Overdrive => "drive, boost and compressor pedals",
                     BlockKind::Modulation => "pedals",
                     _ => "copies",
                 };
