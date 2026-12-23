@@ -333,10 +333,14 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
 
 ### Bright switches and low inputs
 
-- **Bright** (`Chain::bright_pf`): a capacitor across the top of the 1M Gain pot. At low volume
+- **Bright** (`Chain::bright`): a capacitor across the top of the 1M Gain pot. At low volume
   the highs skip the attenuation; at 10 it does nothing. Twin (AB763): 120 pF, on or off. Express:
   off, 100 pF or 500 pF (some drawings say 50 pF for the small one). The 2203, 5150 and SLO have
   theirs always in, in the volume network. The Small Box's switch belongs to channel 1.
+  Checked on NAM captures of a Twin reissue, Bright on and off: at Volume 10 no change, at 8
+  about +5 dB at 8 kHz. Our Twin's Volume is linear (`gain_taper`, fitted to the drive of a 1971
+  one), which gave only +1 dB, so the capacitor follows the pot's own audio curve
+  (`BrightSwitch::taper`), fitted to the level of the same captures at Volume 4, 6, 8 and 10.
 - **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and
   the 5150, whose manual gives the high input twice the gain). On the 2203 it skips the first
   triode and feeds the Pre-amp pot. The low input also loads the pickup (136k against 1M), which

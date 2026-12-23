@@ -1,6 +1,7 @@
 use crate::{
-    Archetype, Bright, CathodeFollower, Chain, Controls, Factor, FollowerValues, LowInput,
-    Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
+    Archetype, Bright, BrightSwitch, CathodeFollower, Chain, Controls, Factor, FollowerValues,
+    LowInput, Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage, Volume,
+    VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -69,8 +70,8 @@ pub struct Amp {
     /// The Bright switch's capacitor, in pF: 0 with the switch off.
     bright_pf: Smoothed,
     bright: BrightCap,
-    /// The current archetype's [`Chain::bright_pf`].
-    bright_caps: [f32; 2],
+    /// The current archetype's [`Chain::bright`].
+    bright_switch: Option<BrightSwitch>,
     /// 0 on the high input, 1 on the low one.
     low_input: Smoothed,
     /// The current archetype's [`Chain::low_input`].
@@ -141,7 +142,7 @@ impl Amp {
             bright_pf: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
             bright: BrightCap::default(),
             low_input: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
-            bright_caps: [0.0; 2],
+            bright_switch: None,
             low_input_kind: None,
             power: PowerAmp::new(chain.power, sample_rate as f64 * 4.0),
             inverters: Box::new(
@@ -267,7 +268,7 @@ impl Amp {
         self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.stack_first = chain.stack_first;
-        self.bright_caps = chain.bright_pf.unwrap_or_default().map(|c| c as f32);
+        self.bright_switch = chain.bright;
         self.low_input_kind = chain.low_input;
         self.gain_taper = chain.gain_taper as f32;
         self.gain
@@ -325,12 +326,13 @@ impl Amp {
 
     /// Where the Bright and input switches of the current chain go.
     fn set_switches(&mut self) {
-        let [mild, full] = self.bright_caps;
-        self.bright_pf.set_target(match self.controls.bright {
+        let [mild, full] = self.bright_switch.map_or([0.0; 2], |b| b.pf);
+        let pf = match self.controls.bright {
             Bright::Off => 0.0,
             Bright::Mild => mild,
             Bright::Full => full,
-        });
+        };
+        self.bright_pf.set_target(pf as f32);
         let low = self.controls.low_input && self.low_input_kind.is_some();
         self.low_input.set_target(if low { 1.0 } else { 0.0 });
     }
@@ -407,6 +409,7 @@ impl Amp {
             resonance,
             bright_pf,
             bright,
+            bright_switch,
             low_input,
             low_input_kind,
             power,
@@ -420,12 +423,14 @@ impl Amp {
         let grid_coupled = *grid_coupled;
         let drive_trim = *drive_trim;
         let dt = 1.0 / high_rate_hz;
+        let bright_taper = bright_switch.map_or(1.0, |b| b.taper as f32);
         let v1_output_impedance = *v1_output_impedance;
         let skips_first_stage = *low_input_kind == Some(LowInput::SkipsFirstStage);
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
-                let gain_knob = gain_knob.next_value() as f64;
+                let knob = gain_knob.next_value();
+                let gain_knob = knob as f64;
                 let gain = gain.next_value() as f64;
                 let resonance = resonance.next_value() as f64;
                 let bright_pf = bright_pf.next_value() as f64;
@@ -487,7 +492,12 @@ impl Amp {
                         v2.process(if has_volume {
                             volume.process(x, normal)
                         } else {
-                            bright.process(x, gain, bright_pf * 1e-12, dt)
+                            let pot = if bright_pf > 0.0 {
+                                gain_taper(bright_taper, knob) as f64
+                            } else {
+                                gain
+                            };
+                            bright.process(x, gain, pot, bright_pf * 1e-12, dt)
                         })
                     };
                     if has_v3 {
@@ -526,18 +536,19 @@ struct BrightCap {
 }
 
 impl BrightCap {
-    /// The wiper's voltage: `k·x + (1 - k)·HP(x)`, the high-pass at 1 / (2π·C·R·k·(1 - k)).
+    /// `gain` times what the capacitor does to a pot at `k`: `x + (1 - k) / k · HP(x)`, the
+    /// high-pass at 1 / (2π·C·R·k·(1 - k)).
     #[inline]
-    fn process(&mut self, x: f64, k: f64, farads: f64, dt: f64) -> f64 {
+    fn process(&mut self, x: f64, gain: f64, k: f64, farads: f64, dt: f64) -> f64 {
         if farads == 0.0 {
             self.low = x;
-            return x * k;
+            return x * gain;
         }
         let tau = farads * GAIN_POT * k * (1.0 - k);
         let step = 0.5 * dt * (x - self.low) / (tau + 0.5 * dt);
         let low = self.low + step;
         self.low = low + step;
-        x * k + (1.0 - k) * (x - low)
+        gain * (x + (1.0 - k) / k.max(1e-6) * (x - low))
     }
 }
 
@@ -1169,13 +1180,18 @@ mod tests {
     #[test]
     fn the_bright_capacitor_follows_the_analog_divider() {
         let sr = 192_000.0;
-        for (k, pf) in [(0.1, 120.0), (0.1, 500.0), (0.5, 100.0), (1.0, 500.0)] {
+        for (gain, k, pf) in [
+            (0.1, 0.1, 120.0),
+            (0.1, 0.1, 500.0),
+            (0.8, 0.5, 100.0),
+            (1.0, 1.0, 500.0),
+        ] {
             for hz in [200.0, 2_000.0, 6_000.0] {
                 let mut cap = BrightCap::default();
                 let mut peak = 0f64;
                 for i in 0..19_200 {
                     let x = (std::f64::consts::TAU * hz * i as f64 / sr).sin();
-                    let y = cap.process(x, k, pf * 1e-12, 1.0 / sr);
+                    let y = cap.process(x, gain, k, pf * 1e-12, 1.0 / sr);
                     if i > 9_600 {
                         peak = peak.max(y.abs());
                     }
@@ -1184,13 +1200,34 @@ mod tests {
                 let wc = std::f64::consts::TAU * hz * pf * 1e-12;
                 let top = GAIN_POT * (1.0 - k);
                 let (zero, pole) = (wc * top, wc * top * k);
-                let want = k * (1.0 + zero * zero).sqrt() / (1.0 + pole * pole).sqrt();
+                let want = gain * (1.0 + zero * zero).sqrt() / (1.0 + pole * pole).sqrt();
                 let off = 20.0 * (peak / want).log10();
                 assert!(off.abs() < 0.3, "k {k}, {pf} pF, {hz} Hz: {off} dB");
             }
         }
         let mut open = BrightCap::default();
-        assert!((open.process(0.7, 0.1, 0.0, 1.0 / sr) - 0.07).abs() < 1e-12);
+        assert!((open.process(0.7, 0.1, 0.1, 0.0, 1.0 / sr) - 0.07).abs() < 1e-12);
+    }
+
+    /// Bright at Volume 8 on the captured Twin: about 5 dB at 8 kHz, 2 to 3 at 4 kHz.
+    #[test]
+    fn the_twins_bright_matches_its_captures() {
+        let switch = Chain::AMERICAN_CLEAN.bright.unwrap();
+        let k = gain_taper(switch.taper as f32, 0.8) as f64;
+        let sr = 384_000.0;
+        for (hz, want) in [(200.0, 0.0), (4_000.0, 2.3), (8_000.0, 5.0)] {
+            let mut cap = BrightCap::default();
+            let mut peak = 0f64;
+            for i in 0..19_200 {
+                let x = (std::f64::consts::TAU * hz * i as f64 / sr).sin();
+                let y = cap.process(x, 1.0, k, switch.pf[1] * 1e-12, 1.0 / sr);
+                if i > 9_600 {
+                    peak = peak.max(y.abs());
+                }
+            }
+            let boost = 20.0 * peak.log10();
+            assert!((boost - want).abs() < 1.0, "{hz} Hz: {boost} dB");
+        }
     }
 
     /// Each switch and the low-end knob are heard on the amps that have them, and only there.

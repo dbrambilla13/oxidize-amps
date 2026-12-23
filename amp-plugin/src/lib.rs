@@ -371,7 +371,7 @@ impl AmpKnobs {
             resonance = resonance.hide();
         }
         let mut bright = EnumParam::new(name("Bright"), BrightSwitch::Off);
-        if chain.bright_pf.is_none() {
+        if chain.bright.is_none() {
             bright = bright.hide();
         }
         let mut low_input = BoolParam::new(name("Low input"), false);

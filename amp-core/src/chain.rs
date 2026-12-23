@@ -24,9 +24,8 @@ pub struct Chain {
     /// into the second stage's own coupling capacitor.
     pub volume: Option<VolumeValues>,
     pub stack: ToneStackValues,
-    /// The Bright switch's capacitors across the Gain pot, in pF: [`crate::Bright::Mild`] and
-    /// `Full`. Only with no [`Chain::volume`] network, whose bright capacitor is always in.
-    pub bright_pf: Option<[f64; 2]>,
+    /// Only with no [`Chain::volume`] network, whose bright capacitor is always in.
+    pub bright: Option<BrightSwitch>,
     pub low_input: Option<LowInput>,
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
@@ -40,6 +39,16 @@ pub struct Chain {
     /// Output level, in dB: brings every archetype to [`crate::OUTPUT_TARGET_LUFS`] at noon
     /// (a guitar peaking at 1 V, through a cabinet IR of unit energy).
     pub level_db: f64,
+}
+
+/// The Bright switch: a capacitor across the top of the Gain pot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BrightSwitch {
+    /// In pF, at [`crate::Bright::Mild`] and `Full`.
+    pub pf: [f64; 2],
+    /// The real pot's curve, as [`Chain::gain_taper`]: it sets how many highs the capacitor
+    /// restores, also where `gain_taper` was fitted to the drive instead.
+    pub taper: f64,
 }
 
 /// What the low-sensitivity input does with the guitar.
@@ -82,7 +91,11 @@ impl Chain {
         follower: None,
         volume: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
-        bright_pf: Some([120.0, 120.0]),
+        // Fitted to NAM captures of a reissue at Volume 4, 6, 8 and 10, Bright on and off.
+        bright: Some(BrightSwitch {
+            pf: [120.0, 120.0],
+            taper: 20.0,
+        }),
         low_input: Some(LowInput::Halved),
         stack_first: true,
         power: PowerValues::AMERICAN_CLEAN,
@@ -137,7 +150,7 @@ impl Chain {
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::SUPER_LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
-        bright_pf: None,
+        bright: None,
         low_input: Some(LowInput::Halved),
         stack_first: false,
         power: PowerValues::BRITISH_CRUNCH,
@@ -173,7 +186,7 @@ impl Chain {
         }),
         volume: None,
         stack: ToneStackValues::BRITISH_CHIME,
-        bright_pf: None,
+        bright: None,
         low_input: Some(LowInput::Halved),
         stack_first: false,
         power: PowerValues::BRITISH_CHIME,
@@ -220,7 +233,7 @@ impl Chain {
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
-        bright_pf: None,
+        bright: None,
         low_input: Some(LowInput::SkipsFirstStage),
         stack_first: false,
         power: PowerValues {
@@ -264,7 +277,10 @@ impl Chain {
         follower: None,
         volume: None,
         stack: ToneStackValues::BOUTIQUE_CRUNCH,
-        bright_pf: Some([100.0, 500.0]),
+        bright: Some(BrightSwitch {
+            pf: [100.0, 500.0],
+            taper: 100.0,
+        }),
         low_input: None,
         stack_first: true,
         power: PowerValues::BOUTIQUE_CRUNCH,
@@ -316,7 +332,7 @@ impl Chain {
             ..VolumeValues::LEAD
         }),
         stack: ToneStackValues::MODERN_HIGH_GAIN,
-        bright_pf: None,
+        bright: None,
         low_input: Some(LowInput::Halved),
         stack_first: false,
         power: PowerValues::MODERN_HIGH_GAIN,
@@ -375,7 +391,7 @@ impl Chain {
             ..VolumeValues::LEAD
         }),
         stack: ToneStackValues::AMERICAN_LEAD,
-        bright_pf: None,
+        bright: None,
         low_input: None,
         stack_first: false,
         power: PowerValues::AMERICAN_LEAD,
@@ -415,7 +431,7 @@ impl Chain {
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
-        bright_pf: None,
+        bright: None,
         low_input: None,
         stack_first: false,
         power: PowerValues::BOUTIQUE_LEAD,
@@ -507,7 +523,7 @@ impl Chain {
             load: 1.04e6,
             ..ToneStackValues::BRITISH_CRUNCH
         },
-        bright_pf: None,
+        bright: None,
         low_input: None,
         stack_first: false,
         // Resonance at the setting that fits the recordings (unknown on the panel).

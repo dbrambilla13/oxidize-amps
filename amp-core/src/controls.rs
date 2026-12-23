@@ -44,7 +44,7 @@ pub struct Controls {
     /// Low end of the power amp's feedback: Resonance, Depth or Thump. Only archetypes with the
     /// control ([`crate::PowerValues::depth`]) hear it; 0 takes nothing away from the feedback.
     pub resonance: f32,
-    /// The switch that puts a capacitor across the Gain pot ([`crate::Chain::bright_pf`]).
+    /// The switch that puts a capacitor across the Gain pot ([`crate::Chain::bright`]).
     pub bright: Bright,
     /// Plug into the low-sensitivity input ([`crate::Chain::low_input`]).
     pub low_input: bool,

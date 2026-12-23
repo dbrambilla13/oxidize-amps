@@ -1361,7 +1361,7 @@ mod tests {
                 chain.power.depth.is_some(),
                 "{archetype:?}"
             );
-            assert_eq!(drawn(Binding::Bright), chain.bright_pf.is_some());
+            assert_eq!(drawn(Binding::Bright), chain.bright.is_some());
             assert_eq!(drawn(Binding::LowInput), chain.low_input.is_some());
         }
     }
