@@ -10,8 +10,8 @@ it for players, in English.
   Mid and Master, the Twin's Presence and Master, the Plexi's Master and the Wreck Express's
   Master. They are held at noon, so a project that had moved one of them sounds different.
 - **New amp controls, as on the originals.** **Bright** on the Blackface Twin (on/off) and the Wreck
-  Express (three positions); the **Hi** and **Lo** inputs on the Top Boost, Twin, Plexi, Brit 800
-  and Lead 6160; and the power amp's low end: **Resonance** on the Lead 6160, **Depth** on the
+  Express (three positions); the **Hi** and **Lo** inputs on the Top Boost, Twin, Plexi and
+  Lead 6160; and the power amp's low end: **Resonance** on the Lead 6160, **Depth** on the
   Solo 100, **Thump** on the Little Box. All start off, so your sounds do not change.
 - **Tuner** in the app and the plugin (button at the top right): it listens to the guitar's input,
   reads one string at a time against the nearest string of the tuning, and mutes the output

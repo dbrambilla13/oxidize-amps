@@ -342,10 +342,10 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
   one), which gave only +1 dB, so the capacitor follows the pot's own audio curve
   (`BrightSwitch::taper`), fitted to the level of the same captures at Volume 4, 6, 8 and 10.
 - **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and
-  the 5150, whose manual gives the high input twice the gain). On the 2203 it skips the first
-  triode and feeds the Pre-amp pot; that leaves it 24 dB quieter at noon, as on the original, so
-  by choice 8 dB come back after the power amp (`LowInput::makeup_db`). The low input also loads the pickup (136k against 1M), which
-  a DI recorded into a high impedance cannot show: left out. Express, SLO and Small Box have one.
+  the 5150, whose manual gives the high input twice the gain). It also loads the pickup (136k
+  against 1M), which a DI recorded into a high impedance cannot show: left out. The 2203's skips
+  the first triode, 24 dB quieter at noon: tried on guitar and dropped, so the Brit 800 has the
+  high input only. Express, SLO and Small Box have one input.
 
 ## Power amp
 
@@ -1086,7 +1086,7 @@ so the calibration tools still move them.
 | British Chime | Input Hi/Lo, Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
 | American Clean | Input Hi/Lo, Bright, Volume, Treble, Middle, Bass | Presence and Master |
 | British Crunch | Input Hi/Lo, Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
-| British Lead | Input Hi/Lo, Presence, Bass, Middle, Treble, Master, Pre-amp | |
+| British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
 | Boutique Crunch | Bright (off, 100 pF, 500 pF), Volume, Treble, Middle, Bass, Presence | Master |
 | Modern High Gain | Input Hi/Lo, Pre Gain, Low, Mid, High, Post Gain, Resonance, Presence | |
 | American Lead | Preamp, Bass, Middle, Treble, Master, Presence, Depth | |

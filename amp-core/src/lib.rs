@@ -37,7 +37,7 @@ mod volume;
 pub use amp::Amp;
 pub use archetype::Archetype;
 pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
-pub use chain::{BrightSwitch, Chain, Jumped, LowInput};
+pub use chain::{BrightSwitch, Chain, Jumped};
 pub use compressor::{Compressor, CompressorValues};
 pub use controls::{Bright, Controls};
 pub use delay::{Delay, DelayControls, DelayKind};

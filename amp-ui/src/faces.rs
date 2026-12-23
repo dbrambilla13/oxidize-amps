@@ -59,6 +59,7 @@ const INPUTS: Control = Control::widget(
     Rect::new(30.0, 148.0, 70.0, 163.0),
 )
 .bound(Binding::LowInput);
+
 /// A switch at place `i` of `n` in the knob row.
 const fn head_toggle(label: &'static str, i: usize, n: usize, binding: Binding) -> Control {
     let x = row_x(i, n);
@@ -182,10 +183,10 @@ static CRUNCH: [Control; 9] = [
     POWER,
 ];
 
-/// Reference: JCM800 2203 (Presence, Bass, Middle, Treble, Master, Pre-amp).
-static LEAD: [Control; 9] = [
+/// Reference: JCM800 2203 (Presence, Bass, Middle, Treble, Master, Pre-amp). High input only:
+/// the low one skips a whole tube, too quiet to be useful.
+static LEAD: [Control; 8] = [
     MODEL,
-    INPUTS,
     head_knob("Presence", 0, 6, Presence),
     head_knob("Bass", 1, 6, Bass),
     head_knob("Middle", 2, 6, Mid),
@@ -1362,7 +1363,7 @@ mod tests {
                 "{archetype:?}"
             );
             assert_eq!(drawn(Binding::Bright), chain.bright.is_some());
-            assert_eq!(drawn(Binding::LowInput), chain.low_input.is_some());
+            assert_eq!(drawn(Binding::LowInput), chain.low_input);
         }
     }
 
