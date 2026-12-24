@@ -938,6 +938,7 @@ impl eframe::App for App {
                             self.tuner.open = !self.tuner.open;
                         }
                         ui.add_space(12.0);
+                        amp_ui_egui::limit_lamp(ui, self.shared.levels.take_held());
                         meter(ui, "OUT", self.meters.1);
                         ui.add_space(8.0);
                         meter(ui, "IN", self.meters.0);

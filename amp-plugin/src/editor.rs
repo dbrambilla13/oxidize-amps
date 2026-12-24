@@ -617,6 +617,8 @@ impl NiceEguiApp for App {
                         if ui.button(label).clicked() {
                             self.tuner.open = !self.tuner.open;
                         }
+                        ui.add_space(12.0);
+                        amp_ui_egui::limit_lamp(ui, levels.take_held());
                     });
                 });
             });
@@ -711,6 +713,23 @@ impl NiceEguiApp for App {
                     &params.input_channel,
                     &[(InputChannel::One, "IN 1"), (InputChannel::Two, "IN 2")],
                 );
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                caption(ui, "OUTPUT PROTECTION");
+                let mut on = params.protect.value();
+                if ui
+                    .checkbox(&mut on, "")
+                    .on_hover_text(
+                        "Holds the output under 0 dBFS and softens sudden jumps in volume. \
+                         Off to leave the level to your DAW",
+                    )
+                    .changed()
+                {
+                    setter.begin_set_parameter(&params.protect);
+                    setter.set_parameter(&params.protect, on);
+                    setter.end_set_parameter(&params.protect);
+                }
             });
             ui.add_space(6.0);
             caption(

@@ -71,7 +71,7 @@
     <ul>
       <li><b>Input</b> brings your interface's level to the level of a real guitar at a real amp's input. It decides how hard the amp is driven, like your picking hand: set it once with <b>Auto</b> and leave it.</li>
       <li><b>Output</b> only changes the volume, never the sound. Its <b>Auto</b> listens for a few seconds and brings the result to a common level.</li>
-      <li>The <b>IN</b> and <b>OUT</b> meters turn red when the signal clips.</li>
+      <li>The <b>IN</b> meter turns red when the signal clips; <b>LIMIT</b>, at the top right, lights up when the output is being held down (see <b>Out</b> below).</li>
       <li><b>Gain</b> (or Volume, Pre-amp, Preamp, depending on the amp) sets the preamp's distortion; <b>Master</b>, on the amps that have one, drives the power amp, where compression and supply sag come from.</li>
     </ul>
 
@@ -198,6 +198,7 @@
     <div class="card">
       <h3>Out</h3>
       <p>The last stop, after the delay and reverb. A seven-band <b>equalizer</b> (100 Hz, 200, 400, 800, 1.6 kHz, 3.2, 6.4, each ±15 dB, with a <b>Level</b> of ±15 dB), off and flat by default: drag a fader, double-click it to bring it back to 0 dB. After it, a <b>high-pass</b> (20–400 Hz) and a <b>low-pass</b> (2–20 kHz), both off by default, to trim the rumble and fizz of the whole mix. Switching the equalizer off glides every band back to flat, so there is no click.</p>
+      <p>Behind it an <b>output protection</b> looks after your ears and speakers. It keeps the output just under 0 dBFS, so it does not clip, and when a preset or a knob makes the sound much louder all at once it brings the volume up over a second or two instead. Playing harder does not set it off. <b>LIMIT</b>, at the top right, lights up when it is working: if it stays lit, lower <b>Output</b>. It is always on in the app; in the plugin you can turn it off in <b>Settings</b> if you would rather manage the level in your DAW.</p>
     </div>
   </section>
 
