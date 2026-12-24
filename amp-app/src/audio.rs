@@ -373,6 +373,7 @@ impl OutputState {
         T: SizedSample + FromSample<f32>,
     {
         let start = Instant::now();
+        flush_denormals();
         self.run(data);
         let budget = (data.len() / self.channels.max(1)) as f32 * self.frame_seconds;
         if budget > 0.0 {
@@ -464,6 +465,29 @@ impl OutputState {
     }
 }
 
+/// Round denormals to zero on the calling thread, as the plugin does during `process`: decaying
+/// tails end in them, and many processors then slow down several times over. The thread belongs
+/// to the audio callback, so the mode is not put back.
+fn flush_denormals() {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: reads and writes only MXCSR, through a live local; FTZ and DAZ change how denormals
+    // round and nothing else, and every x86-64 processor has both.
+    unsafe {
+        let mut mxcsr = 0u32;
+        std::arch::asm!("stmxcsr [{}]", in(reg) &mut mxcsr, options(nostack, preserves_flags));
+        mxcsr |= 0x8040;
+        std::arch::asm!("ldmxcsr [{}]", in(reg) &mxcsr, options(nostack, preserves_flags, readonly));
+    }
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: reads and writes only FPCR; its FZ bit changes how denormals round, nothing else.
+    unsafe {
+        let mut fpcr: u64;
+        std::arch::asm!("mrs {}, fpcr", out(reg) fpcr, options(nomem, nostack, preserves_flags));
+        fpcr |= 1 << 24;
+        std::arch::asm!("msr fpcr, {}", in(reg) fpcr, options(nomem, nostack, preserves_flags));
+    }
+}
+
 fn build_input(
     device: &Device,
     config: StreamConfig,
@@ -521,6 +545,21 @@ fn build_output(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    fn denormals_flush_to_zero() {
+        use std::hint::black_box;
+        // On a thread of its own: the mode stays on.
+        std::thread::spawn(|| {
+            let half = || black_box(f32::MIN_POSITIVE) * black_box(0.5);
+            assert!(half() > 0.0);
+            flush_denormals();
+            assert_eq!(half(), 0.0);
+        })
+        .join()
+        .unwrap();
+    }
 
     /// The guitar's channel, and only it, reaches the chosen output pair; other outputs stay
     /// silent, and the output waits for the ring to prime.

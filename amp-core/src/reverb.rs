@@ -276,7 +276,13 @@ impl Line {
     #[inline]
     fn read(&self, d: usize) -> f32 {
         let len = self.buf.len();
-        self.buf[(self.pos + len - d.min(len - 1)) % len]
+        let d = d.min(len - 1);
+        // Not `%`: an integer division per read is a large part of a reverb's cost.
+        self.buf[if self.pos >= d {
+            self.pos - d
+        } else {
+            self.pos + len - d
+        }]
     }
 
     /// Linear interpolation between whole samples.
