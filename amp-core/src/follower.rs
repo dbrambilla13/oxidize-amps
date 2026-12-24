@@ -15,7 +15,8 @@
 use crate::Tube;
 
 const MAX_ITER: usize = 16;
-const TOL: f64 = 1e-7;
+/// In volts, as for the triode stage.
+const TOL: f64 = 1e-4;
 
 /// Component values of a cathode follower, in volts and ohms.
 #[derive(Debug, Clone, Copy, PartialEq)]
