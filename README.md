@@ -1,8 +1,8 @@
 # Oxidize Amps
 
 A guitar amplifier simulated from its circuit, in real time, in Rust. Nine styles: Top Boost
-30, Blackface Twin, Plexi 59, Brit 800, Wreck Express, Lead 6160, Solo 100, Little Box, Lead
-2C+. The design and its decisions are in [`docs/DESIGN.md`](docs/DESIGN.md). How to compare and
+30, Blackface Twin, Plexi 59, Brit 800, Wreck Express, Lead 6160, Solo 100, Little Box,
+Landmark 2C+. The design and its decisions are in [`docs/DESIGN.md`](docs/DESIGN.md). How to compare and
 calibrate a model against a NAM profile or a real amp: [`docs/CALIBRATION.md`](docs/CALIBRATION.md).
 
 > Status: the model is complete for the four archetypes (12AX7 triodes, cathode follower,

@@ -178,7 +178,7 @@ pub struct AmpModel {
     pub american_lead: Knobs,
     pub boutique_lead: Knobs,
     pub california_lead: Knobs,
-    /// Lead 2C+'s second gain pot (0 to 10) and its own equalizer, in dB.
+    /// Landmark 2C+'s second gain pot (0 to 10) and its own equalizer, in dB.
     pub lead_drive: f32,
     pub eq_db: [f32; amp_core::AMP_EQ_BANDS],
     /// The Crunch's inputs jumped.

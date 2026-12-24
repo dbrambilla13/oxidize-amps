@@ -234,10 +234,10 @@ struct Args {
     presence: f32,
     #[arg(long, default_value_t = 5.0)]
     master: f32,
-    /// The second gain pot (Lead 2C+).
+    /// The second gain pot (Landmark 2C+).
     #[arg(long, default_value_t = 5.0)]
     lead_drive: f32,
-    /// The amp's own equalizer (Lead 2C+): 80, 240, 750, 2200 and 6600 Hz, in dB.
+    /// The amp's own equalizer (Landmark 2C+): 80, 240, 750, 2200 and 6600 Hz, in dB.
     #[arg(
         long,
         value_delimiter = ',',
@@ -508,7 +508,7 @@ enum Style {
     AmericanLead,
     /// Little Box (reference: Friedman Small Box, channel 2).
     BoutiqueLead,
-    /// Lead 2C+ (reference: Mark IIC+, lead channel).
+    /// Landmark 2C+ (reference: Mark IIC+, lead channel).
     CaliforniaLead,
 }
 

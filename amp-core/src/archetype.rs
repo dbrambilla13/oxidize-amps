@@ -58,7 +58,7 @@ impl Archetype {
             Archetype::ModernHighGain => "Lead 6160",
             Archetype::AmericanLead => "Solo 100",
             Archetype::BoutiqueLead => "Little Box",
-            Archetype::CaliforniaLead => "Lead 2C+",
+            Archetype::CaliforniaLead => "Landmark 2C+",
         }
     }
 }

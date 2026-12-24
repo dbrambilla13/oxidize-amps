@@ -6,7 +6,7 @@ it for players, in English.
 
 ## 0.5.0-beta.2
 
-- **New amp: Lead 2C+**, the lead channel of a compact Californian head of the mid-1980s: liquid
+- **New amp: Landmark 2C+**, the lead channel of a compact Californian head of the mid-1980s: liquid
   leads and tight, scooped metal rhythms. Two gains in a row (**Volume 1** and **Drive**), tone
   controls before the distortion, and the amp's own five-band **equalizer** after it (80, 240,
   750 Hz, 2.2 and 6.6 kHz) as sliders on the panel.

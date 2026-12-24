@@ -66,7 +66,7 @@ enum Style {
     #[name = "Little Box"]
     BoutiqueLead,
     #[id = "california_lead"]
-    #[name = "Lead 2C+"]
+    #[name = "Landmark 2C+"]
     CaliforniaLead,
 }
 
@@ -440,9 +440,9 @@ struct AmpBlock {
     american_lead: AmpKnobs,
     #[nested(id_prefix = "boutique_lead", group = "Little Box")]
     boutique_lead: AmpKnobs,
-    #[nested(id_prefix = "california_lead", group = "Lead 2C+")]
+    #[nested(id_prefix = "california_lead", group = "Landmark 2C+")]
     california_lead: AmpKnobs,
-    /// Lead 2C+'s second gain pot and its five-band equalizer.
+    /// Landmark 2C+'s second gain pot and its five-band equalizer.
     #[id = "lead_drive"]
     lead_drive: FloatParam,
     #[id = "amp_eq80"]
