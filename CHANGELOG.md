@@ -20,6 +20,10 @@ it for players, in English.
 - **Cab**: two new speakers for Californian combos such as the Landmark 2C+, to try in an open 1x12:
   **Black 200**, big, clean and even, and **Shadow 90**, tighter and more forward in the mids.
 - **Chain**: the Cab's box and speaker names are no longer cut off.
+- **Output protection**: the output stays just under 0 dBFS, and when a preset or a knob makes the
+  sound much louder all at once the volume comes up over a second or two. **LIMIT**, at the top
+  right, lights when it is working. Always on in the app; the plugin has a switch in **Settings**.
+  It starts on in saved projects too: turn it off if your mix goes over 0 dBFS on purpose.
 
 ## 0.5.0-beta.1
 
