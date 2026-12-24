@@ -18,6 +18,7 @@ mod cab_set;
 mod fit;
 mod fit_set;
 mod probe;
+mod spectral;
 mod synth;
 
 use std::path::{Path, PathBuf};
@@ -739,7 +740,22 @@ fn run_score(manifests: &[PathBuf], save: Option<&Path>, baseline: Option<&Path>
         set.setup.oversampling = Factor::X4;
         let distances = set.distances()?;
         let names = set.captures.iter().map(|c| c.name.clone());
-        sets.push((stem(manifest), names.zip(distances).collect()));
+        let stem = stem(manifest);
+        for (c, d) in set.captures.iter().zip(set.details()) {
+            if let Some(d) = d {
+                println!(
+                    "{stem:>8} {:<12} EQ {:.1} dB (worst {:+.1} dB at {:.0} Hz)  dynamics {:.1} dB, ours {:.1} dB, off by {:.1} dB",
+                    c.name,
+                    d.eq_rms_db,
+                    d.worst.1,
+                    d.worst.0,
+                    d.spread_db.0,
+                    d.spread_db.1,
+                    d.envelope_db
+                );
+            }
+        }
+        sets.push((stem, names.zip(distances).collect()));
     }
     report(&sets, save, baseline)
 }
