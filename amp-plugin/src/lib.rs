@@ -965,6 +965,9 @@ struct AmpParams {
     input_db: FloatParam,
     #[id = "spkload"]
     speaker_load: BoolParam,
+    /// Holds the output under full scale and tames sudden jumps ([`amp_core::OutputGuard`]).
+    #[id = "protect"]
+    protect: BoolParam,
     #[nested]
     pedal: PedalParams,
     #[nested(id_prefix = "od2", group = "Overdrive 2")]
@@ -1200,6 +1203,7 @@ impl Default for AmpParams {
             .with_unit(" dB")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             speaker_load: BoolParam::new("Speaker load", true),
+            protect: BoolParam::new("Output protection", true),
             pedal: PedalParams::new("Overdrive"),
             pedal2: PedalParams::new("Overdrive 2"),
             pedal3: PedalParams::new("Overdrive 3"),
@@ -1674,6 +1678,7 @@ impl Plugin for AmpPlugin {
 
     fn reset(&mut self) {
         self.rig.reset();
+        self.levels.reset();
     }
 
     fn process(
@@ -1707,9 +1712,17 @@ impl Plugin for AmpPlugin {
                 first.copy_from_slice(second);
             }
             self.levels.before(first, &self.level_shared);
+            let protect = self.params.protect.value();
             if let Some((second, others)) = rest.split_first_mut() {
                 self.rig.process(&self.grid, first, Some(second));
                 self.levels.after(first, &self.level_shared);
+                self.levels.protect(
+                    &self.level_shared,
+                    &mut self.rig,
+                    protect,
+                    first,
+                    Some(second),
+                );
                 self.levels.mute(&self.level_shared, first, Some(second));
                 for other in others {
                     other.copy_from_slice(first);
@@ -1717,6 +1730,8 @@ impl Plugin for AmpPlugin {
             } else {
                 self.rig.process(&self.grid, first, None);
                 self.levels.after(first, &self.level_shared);
+                self.levels
+                    .protect(&self.level_shared, &mut self.rig, protect, first, None);
                 self.levels.mute(&self.level_shared, first, None);
             }
         }
@@ -1987,6 +2002,7 @@ mod tests {
             "tone_level",
             "tone2_tone_on",
             "mod4_mod_mix",
+            "protect",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} missing");
         }

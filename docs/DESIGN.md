@@ -918,6 +918,30 @@ Modern): there the loudness changes, and Output Auto puts it right.
 Origin: the musician played with Input at +9 dB and his DI peaks at −3.4 dBFS, that is about
 2 V at the amp, twice the reference.
 
+## Output protection
+
+`amp-core/src/protect.rs`, run by `LevelStage::protect` (`amp-ir/src/levels.rs`) on what goes
+out, after Output Auto has listened and before the tuner's mute. It is safety, not sound: at
+noon, and in every style with Gain at 10 and Master at 5, it leaves the DI's samples untouched. One gain, the
+same on both sides, holds the output under the lower of two limits:
+
+- **Ceiling**, −1 dBFS. The Lead 6160 with Gain and Master at 10 peaks at +8 dBFS. The gain falls
+  on the sample that would go over: no latency, at the cost of rounding the first crest; a 15 ms
+  hold and a 150 ms fall keep the next ones clean.
+- **Jump**: 8 dB above the loudest recent output, let up at 6 dB a second. A limiter alone would
+  let a preset go from −17 to −1 dBFS at once. It watches the raw guitar too: when that gets louder
+  the limit goes up with it, so a strum after soft playing is not a jump, while a preset, a knob or
+  automation is. The recent levels are forgotten at 1 dB a second, and only while playing: silence
+  before the change does not hide it. After a start or the host's reset nothing is known, and only
+  the ceiling holds for about two seconds.
+- **Fault**: a sample that is not a number (or above 120 dBFS) mutes the rest of the block, resets
+  the rig and fades back in over 100 ms.
+
+The **LIMIT** lamp at the top right lights for a second when it holds the output down. The app always
+protects. The plugin has a switch in Settings (`protect`, on by default), because a DAW's float
+bus does not clip and a mix may want its jumps; the fault is stopped even with it off. It is not
+saved in presets. With it off the lamp stays dark.
+
 ## Real time
 
 - **Output solver**: the residual grows strictly with the output (slope ≥ 1), so the root is

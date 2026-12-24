@@ -437,6 +437,8 @@ impl OutputState {
             let right = &mut self.right[..n];
             self.rig.process(&self.grid, mono, Some(right));
             self.levels.after(mono, &self.shared.levels);
+            self.levels
+                .protect(&self.shared.levels, &mut self.rig, true, mono, Some(right));
             self.levels.mute(&self.shared.levels, mono, Some(right));
             let out = &mut data[done * self.channels..(done + n) * self.channels];
             for ((frame, &l), &r) in out
