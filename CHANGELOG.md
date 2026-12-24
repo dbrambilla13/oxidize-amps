@@ -15,6 +15,11 @@ it for players, in English.
   holds the speaker) and **Diodes** or **Tubes** (how much it gives way under hard chords).
 - **5-Band EQ**: the same five sliders as a pedal, with a level, for any amp and any place in the
   chain. Up to two, under **EQ**.
+- **Cab**: a new box, **4x12 OS**, the taller American oversize, with slightly deeper lows. With
+  **Vintage 30** and a closed back it is the usual partner of the Double Recto.
+- **Cab**: two new speakers for Californian combos such as the Landmark 2C+, to try in an open 1x12:
+  **Black 200**, big, clean and even, and **Shadow 90**, tighter and more forward in the mids.
+- **Chain**: the Cab's box and speaker names are no longer cut off.
 
 ## 0.5.0-beta.1
 

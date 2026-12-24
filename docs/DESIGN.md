@@ -1359,7 +1359,7 @@ ids of the IR block keep the name "cab", because saved projects and presets hold
 `Cabinet` plays it. No measured IR is in it: IRs are what its numbers
 were fitted to and are compared with.
 
-- **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (eight),
+- **Controls**: box (1x8 to 4x12 and an oversize 4x12, a real one's 9 % more air at the same depth), box volume, back (closed, semi-open, open), speaker (ten),
   microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
   (0–45°). No room: the reverbs do that.
 - **Second microphone**: off by default, on the speaker beside the first's when the box has one,
@@ -1402,6 +1402,8 @@ were fitted to and are compared with.
 | Alnico 15 | fitted on two measured cabinets whose microphone places are not written down |
 | Silver 50 (Oxford 12T6) | fitted on an open 2x12: four microphones, four places, two cones |
 | Cream 65 (G12M-65) | fitted on a 2x12 and a 4x12, one microphone; resonance and power from the datasheet |
+| Black 200 (EVM12L) | fitted on a closed 2x12 of the later 300 W version, three microphones, and five IRs of the 1980s one; resonance, `vas` and power from the datasheet |
+| Shadow 90 (C90) | fitted on a closed 4x12, one microphone; resonance and power from the maker, `vas` estimated |
 | Neo 50 | estimate, moved by the average correction the first four needed |
 | Ripple of the speakers with known microphone places | fitted on one cone each, and how it changes with the place on all of them (`docs/CALIBRATION.md`) |
 | Ripple of the Alnico 15 and Neo 50 | estimate: as deep as the measured ones, at made-up notes |
