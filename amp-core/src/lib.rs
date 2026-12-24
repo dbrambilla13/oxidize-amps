@@ -11,6 +11,7 @@ mod archetype;
 mod cab;
 mod chain;
 mod controls;
+mod curve;
 pub mod delay;
 pub mod eq;
 pub mod filters;

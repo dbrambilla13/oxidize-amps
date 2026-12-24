@@ -7,6 +7,8 @@
 //! sharp, and the screen takes the cathode current the plate cannot. Its EL34 shows the tube
 //! bottoming out at a few tens of volts, as the datasheet curves do.
 
+use crate::curve::ln_softplus;
+
 /// A power pentode.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pentode {
@@ -26,7 +28,7 @@ pub struct Koren {
 }
 
 /// The fitted constants of Ayumi's generic pentode model, named after the terms they enter. The
-/// shape constants common to every tube (the knee's 15, 10 and 1250 V) are in [`Ayumi::plate`].
+/// shape constants common to every tube (the knee's 15, 10 and 1250 V) are in [`Ayumi::currents`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ayumi {
     /// Contact potential added to the grid voltage.
@@ -34,11 +36,10 @@ pub struct Ayumi {
     /// Cathode current above the grid's zero: `k · (Vg + Vg2/mu)^1.5`.
     pub k: f64,
     pub mu: f64,
-    /// Below zero grid the current falls as `ik · (m1 · Vg2)^m1_ex · (m2 · (Vg + Vg2/mu2))^m2_ex`.
-    pub ik: f64,
-    pub m1: f64,
-    pub m1_ex: f64,
-    pub m2: f64,
+    /// Below zero grid the current falls as `cold · Vg2^1.5 · (Vg/Vg2 + 1/mu2)^m2_ex`. Ayumi
+    /// writes it `ik · (m1 · Vg2)^m1_ex · (m2 · (Vg + Vg2/mu2))^m2_ex`; the exponents add up to
+    /// 1.5, so this is the same law with one power fewer to compute.
+    pub cold: f64,
     pub mu2: f64,
     pub m2_ex: f64,
     /// Space-charge limit of the plate current: `child · Va^1.5`.
@@ -53,10 +54,8 @@ impl Pentode {
         grid_offset: 0.29360503,
         k: 0.0033402929,
         mu: 12.216969,
-        ik: 0.0019762451,
-        m1: 0.040003405,
-        m1_ex: -0.73308055,
-        m2: 0.67171782,
+        // 0.0019762451 · 0.040003405^-0.73308055 · 0.67171782^2.2330806
+        cold: 0.008604203785646863,
         mu2: 8.2063559,
         m2_ex: 2.2330806,
         child: 0.0020885491,
@@ -77,18 +76,6 @@ impl Pentode {
         kvb: 30.0,
     });
 
-    /// Plate current and its derivatives with respect to Vg1k and Vpk, for screen voltage `vg2k`.
-    #[inline]
-    pub fn plate(&self, vgk: f64, vpk: f64, vg2k: f64) -> (f64, f64, f64) {
-        match self {
-            Pentode::Koren(t) => t.plate(vgk, vpk, vg2k),
-            Pentode::Ayumi(t) => {
-                let ip = t.currents(D::grid(vgk), D::plate(vpk), D::constant(vg2k)).0;
-                (ip.v, ip.g, ip.p)
-            }
-        }
-    }
-
     /// Plate and screen currents with their derivatives with respect to Vg1k (`g`), Vpk (`p`)
     /// and Vg2k (`s`): what a screen resistor's solve needs.
     #[inline]
@@ -98,19 +85,6 @@ impl Pentode {
             Pentode::Koren(t) => t.currents(vgk, vpk, vg2k),
         }
     }
-
-    /// Screen current, for the same voltages as [`Pentode::plate`].
-    #[inline]
-    pub fn screen(&self, vgk: f64, vpk: f64, vg2k: f64) -> f64 {
-        match self {
-            Pentode::Koren(t) => t.screen(vgk, vpk, vg2k),
-            Pentode::Ayumi(t) => {
-                t.currents(D::grid(vgk), D::plate(vpk), D::constant(vg2k))
-                    .1
-                    .v
-            }
-        }
-    }
 }
 
 impl Koren {
@@ -118,27 +92,17 @@ impl Koren {
     /// 6L6s sit behind screen resistors, and finite differences there cost seven evaluations.
     #[inline]
     fn currents(&self, vgk: f64, vpk: f64, vg2k: f64) -> (D, D) {
-        let zero = D {
-            v: 0.0,
-            g: 0.0,
-            p: 0.0,
-            s: 0.0,
-        };
         let (vp, vs) = (vpk.max(0.0), vg2k.max(1.0));
-        let z = self.kp * (1.0 / self.mu + vgk / vs);
-        let (sp, sg) = softplus_sigmoid(z);
-        let e1 = vs / self.kp * sp;
-        if e1 <= 0.0 {
-            return (zero, zero);
-        }
-        // dE1/dVg1 and dE1/dVg2 (none below the 1 V floor).
-        let e1_s = if vg2k > 1.0 {
-            sp / self.kp - sg * vgk / vs
+        // The space-charge law E1^ex / kg1, E1 = Vg2 / kp · softplus(z), in logarithms.
+        let (l, dl) = ln_softplus(self.kp * (1.0 / self.mu + vgk / vs));
+        let base = (self.ex * ((vs / self.kp).ln() + l)).exp() / self.kg1;
+        let dg = self.ex * base * dl * self.kp / vs;
+        // Flat below the 1 V floor.
+        let ds = if vg2k > 1.0 {
+            self.ex * base / vs - dg * vgk / vs
         } else {
             0.0
         };
-        let base = e1.powf(self.ex) / self.kg1;
-        let db = self.ex * base / e1;
         let knee = 2.0 * (vp / self.kvb).atan();
         let dknee = if vpk > 0.0 {
             2.0 / self.kvb / (1.0 + (vp / self.kvb).powi(2))
@@ -149,51 +113,17 @@ impl Koren {
         (
             D {
                 v: base * knee,
-                g: db * sg * knee,
+                g: dg * knee,
                 p: base * dknee,
-                s: db * e1_s * knee,
+                s: ds * knee,
             },
             D {
                 v: base * rest,
-                g: db * sg * rest,
+                g: dg * rest,
                 p: -base * dknee,
-                s: db * e1_s * rest,
+                s: ds * rest,
             },
         )
-    }
-
-    #[inline]
-    fn plate(&self, vgk: f64, vpk: f64, vg2k: f64) -> (f64, f64, f64) {
-        // Below 0 V the plate draws nothing and the current is flat in Vpk.
-        let flat = vpk <= 0.0;
-        let vpk = vpk.max(0.0);
-        let vg2k = vg2k.max(1.0);
-        let z = self.kp * (1.0 / self.mu + vgk / vg2k);
-        let (sp, sg) = softplus_sigmoid(z);
-        let e1 = vg2k / self.kp * sp;
-        if e1 <= 0.0 {
-            return (0.0, 0.0, 0.0);
-        }
-        let knee = 2.0 * (vpk / self.kvb).atan();
-        let base = e1.powf(self.ex) / self.kg1;
-        let dip_dvg = self.ex * base / e1 * sg * knee;
-        let dip_dvp = if flat {
-            0.0
-        } else {
-            base * 2.0 / self.kvb / (1.0 + (vpk / self.kvb).powi(2))
-        };
-        (base * knee, dip_dvg, dip_dvp)
-    }
-
-    #[inline]
-    fn screen(&self, vgk: f64, vpk: f64, vg2k: f64) -> f64 {
-        let vpk = vpk.max(0.0);
-        let vg2k = vg2k.max(1.0);
-        let e1 = vg2k / self.kp * softplus(self.kp * (1.0 / self.mu + vgk / vg2k));
-        if e1 <= 0.0 {
-            return 0.0;
-        }
-        e1.powf(self.ex) / self.kg1 * (std::f64::consts::PI - 2.0 * (vpk / self.kvb).atan())
     }
 }
 
@@ -214,13 +144,7 @@ impl Ayumi {
         let ik = if gg.v > 0.0 {
             (gg + vs.scale(1.0 / self.mu)).pow15().scale(self.k)
         } else {
-            D::power_product(
-                (gg + vs.scale(1.0 / self.mu2)).scale(self.m2),
-                self.m2_ex,
-                vs.scale(self.m1),
-                self.m1_ex,
-            )
-            .scale(self.ik)
+            ((gg / vs).add(1.0 / self.mu2).pow(self.m2_ex) * vs.pow15()).scale(self.cold)
         };
         if ik.v <= 0.0 {
             // Cut off.
@@ -334,19 +258,13 @@ impl D {
         let r = self.v.sqrt();
         self.chain(self.v * r, 1.5 * r)
     }
-    /// `a^ea · b^eb` for `b > 0`, 0 where `a ≤ 0`: one exponential for both powers.
-    fn power_product(a: D, ea: f64, b: D, eb: f64) -> D {
-        if a.v <= 0.0 {
+    /// `self^e`, 0 below 0.
+    fn pow(self, e: f64) -> D {
+        if self.v <= 0.0 {
             return D::constant(0.0);
         }
-        let y = (ea * a.v.ln() + eb * b.v.ln()).exp();
-        let (ka, kb) = (y * ea / a.v, y * eb / b.v);
-        D {
-            v: y,
-            g: ka * a.g + kb * b.g,
-            p: ka * a.p + kb * b.p,
-            s: ka * a.s + kb * b.s,
-        }
+        let y = self.v.powf(e);
+        self.chain(y, e * y / self.v)
     }
     fn exp(self) -> D {
         let y = self.v.exp();
@@ -412,11 +330,6 @@ impl std::ops::Mul for D {
     }
 }
 
-#[inline]
-fn softplus(x: f64) -> f64 {
-    if x > 30.0 { x } else { x.exp().ln_1p() }
-}
-
 /// `softplus(x)` and its slope, the logistic sigmoid, from one exponential.
 #[inline]
 pub(crate) fn softplus_sigmoid(x: f64) -> (f64, f64) {
@@ -444,7 +357,10 @@ mod tests {
             (2.0, 20.0, 470.0),
         ] {
             let (ip, is) = t.currents(g, p, s);
-            let both = |g: f64, p: f64, s: f64| (t.plate(g, p, s).0, t.screen(g, p, s));
+            let both = |g: f64, p: f64, s: f64| {
+                let (ip, is) = t.currents(g, p, s);
+                (ip.v, is.v)
+            };
             for (d, i) in [(ip, 0), (is, 1)] {
                 let pick = |v: (f64, f64)| if i == 0 { v.0 } else { v.1 };
                 let fd = [
@@ -507,8 +423,8 @@ mod tests {
     fn el34_matches_ngspice() {
         for (vg, va, ia, ig2) in NGSPICE_EL34 {
             let t = Pentode::EL34;
-            let (ip, _, _) = t.plate(vg, va, 460.0);
-            let is = t.screen(vg, va, 460.0);
+            let (ip, is) = t.currents(vg, va, 460.0);
+            let (ip, is) = (ip.v, is.v);
             assert!(
                 (ip - ia).abs() < 0.01 * ia + 2e-3,
                 "Ia at {vg}, {va}: {ip} vs {ia}"
@@ -526,9 +442,11 @@ mod tests {
         let h = 1e-4;
         for vg in [-50.0, -40.0, -25.0, -10.0, 0.0, 5.0] {
             for va in [5.0, 20.0, 60.0, 150.0, 400.0, 700.0] {
-                let (_, dg, dp) = t.plate(vg, va, 460.0);
-                let ng = (t.plate(vg + h, va, 460.0).0 - t.plate(vg - h, va, 460.0).0) / (2.0 * h);
-                let np = (t.plate(vg, va + h, 460.0).0 - t.plate(vg, va - h, 460.0).0) / (2.0 * h);
+                let D { g: dg, p: dp, .. } = t.currents(vg, va, 460.0).0;
+                let ng = (t.currents(vg + h, va, 460.0).0.v - t.currents(vg - h, va, 460.0).0.v)
+                    / (2.0 * h);
+                let np = (t.currents(vg, va + h, 460.0).0.v - t.currents(vg, va - h, 460.0).0.v)
+                    / (2.0 * h);
                 assert!(
                     (dg - ng).abs() < 1e-6 + 1e-3 * ng.abs(),
                     "dIa/dVg at {vg}, {va}"
@@ -577,7 +495,7 @@ mod tests {
         let t = Pentode::EL34;
         for vg in [-60.0, -40.0, -20.0, 0.0, 10.0] {
             for va in [0.5, 3.0, 10.0, 30.0, 100.0, 300.0, 900.0] {
-                let (_, dg, dp) = t.plate(vg, va, 460.0);
+                let D { g: dg, p: dp, .. } = t.currents(vg, va, 460.0).0;
                 assert!(dg >= 0.0 && dp >= 0.0, "slopes at {vg}, {va}: {dg}, {dp}");
             }
         }
