@@ -481,8 +481,7 @@ inverter and preamp stay on a fixed supply.
 
 **Screen resistors** (British Crunch): as on the 1970 drawing, the screens of each EL34
 pair take B+ through 500 Ω. The screen voltage is therefore an unknown: it is solved with
-Newton's method together with the output (one step per output iteration, then all the way
-at the end of the sample), with the screen derivatives of Ayumi's model. When the tubes
+Newton's method together with the output (one step per output iteration, until both stand still), with the screen derivatives of Ayumi's model. When the tubes
 saturate the screen current rises and the voltage drops: statically, with ±60 V on the
 grids, the conducting side's screen falls from 470 to 276 V (ngspice,
 `spice/push_pull.cir`). The power amp thus compresses gradually instead of stopping at a
@@ -946,7 +945,20 @@ Origin: the musician played with Input at +9 dB and his DI peaks at −3.4 dBFS,
   process at the first allocation on the audio thread. It passes `clap-validator`'s
   processing tests (30 of 30 among those run).
 - **Denormals**: nice-plug enables flush-to-zero during `process` (its `unsafe_flush_denormals`
-  feature, on in `amp-plugin`).
+  feature, on in `amp-plugin`); the app sets the same mode at the top of its output callback.
+- **Tube curves** (`amp-core/src/curve.rs`): `exp`, `log1p` and `pow` were 40–60% of an amp's
+  instructions. Koren's and Dempwolf's laws are both powers of a softplus, so they read
+  `ln(softplus)` and its slope from one 20 kB table (cubic Hermite, error about 1e-8 of the
+  current) and take one logarithm and one exponential. Ayumi's EL34 keeps its formula: merging its
+  two powers into one saved no measurable time.
+- **How precise the solvers need to be**: compare a change with a copy of the crate whose
+  tolerances are all tightened until nothing moves, not only with the previous version. The
+  feedback loop's tolerance leaves the engine about 90 to 100 dB away from that exact solution,
+  so a change that stays as close to it as before is inaudible. That is how Newton's tolerances
+  were loosened (0.1 mV in the preamp, 1 mV in the power amp: the error left is about the square
+  of the last step). The tubes' currents that load the supply come from the output solve itself:
+  they were computed again with the screens one step from the last sample's, which cost two more
+  tube evaluations and was off by −66 dB on a Solo 100 with everything at 10.
 - **Stress test** (`survives_hard_attacks_flat_out`): loud chords, everything at 10, with the
   speaker, in the three styles: output finite, bounded and never silent. It found two
   divergences, now fixed. `Speaker load` off returns to the resistive load.
