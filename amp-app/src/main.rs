@@ -523,6 +523,8 @@ impl Host for App {
             Binding::Output => binding.scale().travel(k.output_db),
             Binding::SpeakerLoad => f32::from(u8::from(amp.speaker_load)),
             Binding::Jumped => f32::from(u8::from(model.jumped)),
+            Binding::Vintage => f32::from(u8::from(model.vintage)),
+            Binding::TubeRectifier => f32::from(u8::from(model.tube_rectifier)),
             Binding::Bright => binding.scale().travel(f32::from(k.bright)),
             Binding::LowInput => f32::from(u8::from(k.low_input)),
             Binding::PedalOn => f32::from(u8::from(pedal.on)),
@@ -634,6 +636,8 @@ impl Host for App {
             }
             Binding::SpeakerLoad => amp.speaker_load = on,
             Binding::Jumped => amp.model_mut(sel.amp).jumped = on,
+            Binding::Vintage => amp.model_mut(sel.amp).vintage = on,
+            Binding::TubeRectifier => amp.model_mut(sel.amp).tube_rectifier = on,
             Binding::Bright => {
                 amp.model_mut(sel.amp).knobs_mut().bright = binding.scale().plain(value) as u8
             }

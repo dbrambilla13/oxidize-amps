@@ -164,6 +164,8 @@ struct FitArgs {
     #[arg(long)]
     jumped: bool,
     #[arg(long)]
+    vintage: bool,
+    #[arg(long)]
     no_speaker_load: bool,
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
     oversampling: usize,
@@ -262,6 +264,12 @@ struct Args {
     /// Jump the inputs: the guitar feeds both channels (Plexi 59).
     #[arg(long)]
     jumped: bool,
+    /// Red Modern 100's Modern / Vintage switch: the power amp's feedback in.
+    #[arg(long)]
+    vintage: bool,
+    /// Red Modern 100's rectifier switch: tubes instead of diodes.
+    #[arg(long)]
+    tube_rectifier: bool,
     /// The power amp's low-end control, 0 to 10: Resonance (Lead 6160), Depth (Solo 100), Thump
     /// (Little Box).
     #[arg(long, default_value_t = 0.0)]
@@ -510,6 +518,8 @@ enum Style {
     BoutiqueLead,
     /// Landmark 2C+ (reference: Mark IIC+, lead channel).
     CaliforniaLead,
+    /// Red Modern 100 (reference: Dual Rectifier Rev F, red channel).
+    RectifiedLead,
 }
 
 impl Style {
@@ -521,9 +531,11 @@ impl Style {
             Style::Crunch => "crunch",
             Style::Lead => "lead",
             Style::Boutique => "crunch",
-            Style::Modern | Style::AmericanLead | Style::BoutiqueLead | Style::CaliforniaLead => {
-                "lead"
-            }
+            Style::Modern
+            | Style::AmericanLead
+            | Style::BoutiqueLead
+            | Style::CaliforniaLead
+            | Style::RectifiedLead => "lead",
         };
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../irs")
@@ -543,6 +555,7 @@ impl From<Style> for Archetype {
             Style::AmericanLead => Archetype::AmericanLead,
             Style::BoutiqueLead => Archetype::BoutiqueLead,
             Style::CaliforniaLead => Archetype::CaliforniaLead,
+            Style::RectifiedLead => Archetype::RectifiedLead,
         }
     }
 }
@@ -828,6 +841,7 @@ fn run_fit(args: FitArgs) -> Result<()> {
     let setup = fit::Setup {
         archetype: args.archetype.into(),
         jumped: args.jumped,
+        vintage: args.vintage,
         speaker_load: !args.no_speaker_load,
         oversampling: Factor::from_ratio(args.oversampling).expect("validated by clap"),
     };
@@ -930,6 +944,8 @@ fn render(args: Args) -> Result<()> {
         output_db: args.output_db,
         speaker_load: !args.no_speaker_load,
         jumped: args.jumped,
+        vintage: args.vintage,
+        tube_rectifier: args.tube_rectifier,
         resonance: args.resonance / 10.0,
         bright: args.bright.into(),
         low_input: args.low_input,

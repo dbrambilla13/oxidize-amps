@@ -561,6 +561,84 @@ impl Chain {
         level_db: 0.53,
     };
 
+    /// Reference: Mesa/Boogie Dual Rectifier Rev F, red channel, from the factory drawing RF-1F
+    /// (June 1993). The Solo 100's cascade with other values: V1a (220k plate, 1.8k ∥ 1 µF)
+    /// through 20 nF and a 680k ∥ 2 nF mixer (2.2M ∥ 82 pF across it) into the 1M Gain pot with 1 nF
+    /// round its top, V2a behind 470k and 20 pF, the cold clipper V2b (39k unbypassed), V3a
+    /// behind 220k with a 330k leak, the cathode follower, the stack with the channel's
+    /// Presence, the Master and the power amp. The effects loop, out of circuit in this mode,
+    /// is left out.
+    pub const RECTIFIED_LEAD: Self = Self {
+        v1: StageValues {
+            ra: 220e3,
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: INPUT_CIN,
+            b_plus: 402.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        // The grid hangs straight off the Gain pot.
+        v2: StageValues {
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: 0.0,
+            r_stopper: 470e3,
+            c_grid: 20e-12,
+            b_plus: 406.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        // 470k / 1M before the grid, as on the American Lead.
+        v3: Some(StageValues {
+            rk: 39e3,
+            ck: 0.0,
+            cin: 20e-9,
+            r_leak: 1.47e6,
+            r_stopper: 320e3,
+            divider: 1e6 / 1.47e6,
+            c_plate: 1e-9,
+            b_plus: 406.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: Some(StageValues {
+            ra: 220e3,
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: 20e-9,
+            r_leak: 330e3,
+            r_stopper: 220e3,
+            b_plus: 422.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        lead_drive: None,
+        v5: None,
+        // Straight on V3a's plate: only its output impedance in series.
+        follower: Some(FollowerValues {
+            b_plus: 422.0,
+            r_series: 55e3,
+            ..FollowerValues::ECC83_FOLLOWER
+        }),
+        volume: Some(VolumeValues {
+            c_couple: 20e-9,
+            c_bright: 1e-9,
+            r_mix: 519e3,
+            c_mix: 2.08e-9,
+            r_other: 10e6,
+            ..VolumeValues::LEAD
+        }),
+        stack: ToneStackValues::RECTIFIED_LEAD,
+        bright: None,
+        low_input: false,
+        stack_first: false,
+        eq: false,
+        power: PowerValues::RECTIFIED_LEAD,
+        gain_taper: 100.0,
+        // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
+        // loop drives the tubes harder, and the captures stay clean there.
+        drive_db: -20.0,
+        level_db: -9.50,
+    };
+
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
         self.v5.or(self.v4).or(self.v3).unwrap_or(self.v2)
@@ -672,6 +750,7 @@ impl Chain {
             Archetype::AmericanLead => Self::AMERICAN_LEAD,
             Archetype::BoutiqueLead => Self::BOUTIQUE_LEAD,
             Archetype::CaliforniaLead => Self::CALIFORNIA_LEAD,
+            Archetype::RectifiedLead => Self::RECTIFIED_LEAD,
         }
     }
 }

@@ -298,6 +298,11 @@ pub struct PowerValues {
     /// Replaces `resonance`.
     pub depth: Option<Depth>,
     pub supply: Supply,
+    /// The amp can switch its feedback out ([`PowerAmp::set_feedback`]).
+    pub feedback_switch: bool,
+    /// [`Supply::source_r`] with the rectifier tubes switched in instead of the diodes, on amps
+    /// with both ([`PowerAmp::set_tube_rectifier`]).
+    pub tube_rectifier: Option<f64>,
     pub transformer: Transformer,
     /// The loudspeaker and cabinet the output transformer drives, when the load is on.
     pub speaker: Speaker,
@@ -377,6 +382,8 @@ impl PowerValues {
             }),
             preamp_tau: 0.4,
         },
+        feedback_switch: false,
+        tube_rectifier: None,
         // A full swing saturates it below about 45 Hz. 35 H rather than the 20 H first
         // estimated: with less, the inductance alone softened the attack of low notes more
         // than the other parts of the power amp did.
@@ -416,6 +423,8 @@ impl PowerValues {
             choke: None,
             preamp_tau: 0.0,
         },
+        feedback_switch: false,
+        tube_rectifier: None,
         // The heaviest transformer: a full swing saturates it only below about 30 Hz.
         transformer: Transformer {
             primary_h: 25.0,
@@ -489,6 +498,37 @@ impl PowerValues {
         ..Self::BRITISH_CRUNCH
     };
 
+    /// Reference: Mesa/Boogie Dual Rectifier Rev F: four 6L6s at -51 V behind 1k screen resistors.
+    /// Modern lifts the 47k feedback resistor; Vintage keeps it. The output transformer's
+    /// impedance is not on the drawing: the SLO's. The choke's inductance is the Crunch's.
+    pub const RECTIFIED_LEAD: Self = Self {
+        tube: Pentode::L6GC,
+        b_plus: 460.0,
+        screen: 454.0,
+        screen_r: 1e3,
+        raa: 2_200.0,
+        inverter: InverterValues::RECTIFIED_LEAD,
+        coupling_c: 47e-9,
+        feedback_db: 8.0,
+        supply: Supply {
+            source_r: 45.0,
+            // Two 220 µF in series.
+            reservoir_c: 110e-6,
+            choke: Some(Choke {
+                henries: 5.0,
+                ohms: 70.0,
+                screen_c: 30e-6,
+            }),
+            // 2.7k into 30 µF, then 22k and 15k into 30 µF each.
+            preamp_tau: 0.1,
+        },
+        feedback_switch: true,
+        // Two 5U4s, about twice as stiff as one: 50 V at 250 mA in the tube, as much again for
+        // the charging peaks.
+        tube_rectifier: Some(250.0),
+        ..Self::BRITISH_CRUNCH
+    };
+
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.
     /// The bypass capacitor is chosen for a 25 ms bias recovery, not copied.
     pub const BRITISH_CHIME: Self = Self {
@@ -518,6 +558,8 @@ impl PowerValues {
             choke: None,
             preamp_tau: 0.0,
         },
+        feedback_switch: false,
+        tube_rectifier: None,
         // Small for 30 W: a full swing saturates it below about 55 Hz.
         transformer: Transformer {
             primary_h: 40.0,
@@ -642,6 +684,10 @@ pub struct PowerAmp {
     cathode_idle: f64,
     /// Feedback factor from the output to the phase inverter's input.
     beta: f64,
+    /// `beta` with the feedback in.
+    beta_on: f64,
+    /// The supply's source resistance, with the rectifier in use.
+    supply_r: f64,
     band_coeff: f64,
     /// Unloaded supply voltage.
     supply_open: f64,
@@ -703,6 +749,8 @@ impl PowerAmp {
             grid_supply,
             cathode_idle,
             beta: 0.0,
+            beta_on: 0.0,
+            supply_r: values.supply.source_r,
             band_coeff: 0.0,
             supply_open: values.b_plus,
             speaker_on: false,
@@ -750,11 +798,28 @@ impl PowerAmp {
         self.flux = self.flux_idle;
         // β from the open-loop small-signal gain at idle (coupling capacitors as shorts).
         let g0 = (self.static_output(1e-3) - self.static_output(-1e-3)) / 2e-3;
-        self.beta = if g0 > 0.0 {
+        self.beta_on = if g0 > 0.0 {
             (10f64.powf(self.v.feedback_db / 20.0) - 1.0) / g0
         } else {
             0.0
         };
+        self.beta = self.beta_on;
+    }
+
+    /// How much of the feedback is in, in `0..=1`: 0 opens the loop
+    /// ([`PowerValues::feedback_switch`]; always all of it without the switch).
+    pub fn set_feedback(&mut self, amount: f64) {
+        if self.v.feedback_switch {
+            self.beta = self.beta_on * amount;
+        }
+    }
+
+    /// Diodes, or the rectifier tubes on amps with both ([`PowerValues::tube_rectifier`]): from
+    /// the same transformer, B+ then idles lower and sags more. The reservoir makes the change
+    /// gradual. shortcut: the supply is a resistor; the tubes' own curve would sag less at idle.
+    pub fn set_tube_rectifier(&mut self, on: bool) {
+        let diodes = self.v.supply.source_r;
+        self.supply_r = self.v.tube_rectifier.filter(|_| on).unwrap_or(diodes);
     }
 
     pub fn values(&self) -> PowerValues {
@@ -1100,7 +1165,7 @@ impl PowerAmp {
         // The rectifier only charges the reservoir. The screens hang on it with their idle
         // drop, or on their own node behind the choke (semi-implicit Euler: stable for any
         // step much shorter than the choke's resonance).
-        let charge = ((self.supply_open - self.b_plus) / v.supply.source_r).max(0.0);
+        let charge = ((self.supply_open - self.b_plus) / self.supply_r).max(0.0);
         let drawn = match v.supply.choke {
             Some(choke) => {
                 // The drop it shows at idle is folded into the nominal screen voltage.
@@ -1622,5 +1687,34 @@ mod tests {
         let (with, ideal) = (mean(v), mean(without_core(v, true)));
         assert!(ideal.abs() > 1.0, "ideal transformer: {ideal} V");
         assert!(with.abs() < 0.1 * ideal.abs(), "with the core: {with} V");
+    }
+
+    /// Vintage's feedback flattens what the loudspeaker does to the response in Modern: its
+    /// resonance stands out less, and the amp is quieter.
+    #[test]
+    fn opening_the_feedback_lets_the_speaker_through() {
+        let level = |feedback: f64, hz: f64| {
+            let mut amp = PowerAmp::new(PowerValues::RECTIFIED_LEAD, SR);
+            amp.set_speaker_load(true);
+            amp.set_feedback(feedback);
+            let x = sine(&mut amp, 0.1, hz, 0.4, 0.5);
+            20.0 * peak(&x[x.len() / 2..]).log10()
+        };
+        let bump = |feedback| level(feedback, 118.0) - level(feedback, 400.0);
+        assert!(bump(0.0) > bump(1.0) + 3.0, "{} {}", bump(0.0), bump(1.0));
+        assert!(level(0.0, 400.0) > level(1.0, 400.0) + 3.0);
+    }
+
+    #[test]
+    fn rectifier_tubes_idle_lower_and_sag_more() {
+        let b_plus = |tubes: bool, drive: f64| {
+            let mut amp = PowerAmp::new(PowerValues::RECTIFIED_LEAD, SR);
+            amp.set_tube_rectifier(tubes);
+            sine(&mut amp, drive, 200.0, 0.5, 0.5);
+            amp.b_plus()
+        };
+        let sag = |tubes| b_plus(tubes, 0.0) - b_plus(tubes, 30.0);
+        assert!(b_plus(true, 0.0) < b_plus(false, 0.0) - 10.0);
+        assert!(sag(true) > 2.0 * sag(false), "{} {}", sag(true), sag(false));
     }
 }

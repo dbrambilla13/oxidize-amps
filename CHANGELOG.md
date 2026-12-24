@@ -10,6 +10,9 @@ it for players, in English.
   leads and tight, scooped metal rhythms. Two gains in a row (**Volume 1** and **Drive**), tone
   controls before the distortion, and the amp's own five-band **equalizer** after it (80, 240,
   750 Hz, 2.2 and 6.6 kHz) as sliders on the panel.
+- **New amp: Red Modern 100**, the high-gain channel of a big Californian head of the early 1990s:
+  thick, dark, saturated rhythms. Two switches: **Modern** or **Vintage** (how tightly the power amp
+  holds the speaker) and **Diodes** or **Tubes** (how much it gives way under hard chords).
 
 ## 0.5.0-beta.1
 

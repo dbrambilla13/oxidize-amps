@@ -68,6 +68,9 @@ enum Style {
     #[id = "california_lead"]
     #[name = "Landmark 2C+"]
     CaliforniaLead,
+    #[id = "rectified_lead"]
+    #[name = "Red Modern 100"]
+    RectifiedLead,
 }
 
 /// The delay block's kind. Ids are stored in hosts' projects: never rename them.
@@ -339,6 +342,7 @@ impl From<Style> for Archetype {
             Style::AmericanLead => Archetype::AmericanLead,
             Style::BoutiqueLead => Archetype::BoutiqueLead,
             Style::CaliforniaLead => Archetype::CaliforniaLead,
+            Style::RectifiedLead => Archetype::RectifiedLead,
         }
     }
 }
@@ -455,6 +459,13 @@ struct AmpBlock {
     eq2200: FloatParam,
     #[id = "amp_eq6600"]
     eq6600: FloatParam,
+    #[nested(id_prefix = "rectified_lead", group = "Red Modern 100")]
+    rectified_lead: AmpKnobs,
+    /// Red Modern 100's two switches: Vintage instead of Modern, tubes instead of diodes.
+    #[id = "vintage"]
+    vintage: BoolParam,
+    #[id = "tube_rectifier"]
+    tube_rectifier: BoolParam,
     #[id = "jumped"]
     jumped: BoolParam,
     /// The amp block on, or bypassed (the guitar passes clean).
@@ -492,6 +503,9 @@ impl AmpBlock {
             eq750: band(2),
             eq2200: band(3),
             eq6600: band(4),
+            rectified_lead: AmpKnobs::new(prefix, Style::RectifiedLead),
+            vintage: BoolParam::new(name("Vintage"), false),
+            tube_rectifier: BoolParam::new(name("Tube rectifier"), false),
             jumped: BoolParam::new(name("Jumped inputs"), false),
             amp_on: BoolParam::new(name("Amp"), true),
         }
@@ -509,6 +523,7 @@ impl AmpBlock {
             Style::AmericanLead => &self.american_lead,
             Style::BoutiqueLead => &self.boutique_lead,
             Style::CaliforniaLead => &self.california_lead,
+            Style::RectifiedLead => &self.rectified_lead,
         }
     }
 
@@ -1432,6 +1447,8 @@ impl AmpParams {
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
             jumped: amp.jumped.value(),
+            vintage: amp.vintage.value(),
+            tube_rectifier: amp.tube_rectifier.value(),
             resonance: knob(&k.resonance),
             lead_drive: knob(&amp.lead_drive),
             eq_db: amp.eq_bands().map(|p| p.value()),
@@ -1922,6 +1939,7 @@ mod tests {
             &p.amp.american_lead,
             &p.amp.boutique_lead,
             &p.amp.california_lead,
+            &p.amp.rectified_lead,
         ] {
             assert_eq!(k.output_db.value(), 0.0);
         }
@@ -1955,6 +1973,9 @@ mod tests {
             "low_input",
             "modern_resonance",
             "california_lead_gain",
+            "rectified_lead_gain",
+            "vintage",
+            "amp2_tube_rectifier",
             "lead_drive",
             "amp_eq80",
             "amp2_amp_eq6600",

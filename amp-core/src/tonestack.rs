@@ -63,6 +63,23 @@ pub struct ToneStackValues {
     pub mid: (f64, Taper),
     /// What the stack drives: the next volume pot or grid.
     pub load: f64,
+    /// A Presence knob here instead of in the power amp's feedback.
+    pub presence: Option<PresenceShunt>,
+}
+
+/// A treble cut from the stack's output to ground: a resistor, a capacitor and a pot (as a
+/// rheostat) in series. More pot, less cut.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PresenceShunt {
+    pub r: f64,
+    pub c: f64,
+    pub pot: (f64, Taper),
+}
+
+impl PresenceShunt {
+    fn ohms(&self, knob: f64) -> f64 {
+        self.r + self.pot.0 * self.pot.1.fraction(knob)
+    }
 }
 
 impl ToneStackValues {
@@ -77,6 +94,7 @@ impl ToneStackValues {
         bass: (250e3, Taper::Log),
         mid: (10e3, Taper::Log),
         load: 1e6,
+        presence: None,
     };
 
     /// Reference: Marshall 1959 Super Lead, driven by the cathode follower.
@@ -90,6 +108,7 @@ impl ToneStackValues {
         bass: (1e6, Taper::Log),
         mid: (25e3, Taper::Log),
         load: 1e6,
+        presence: None,
     };
 
     /// Reference: Vox AC30 Top Boost values (50 pF, 1M pots, 22 nF) in the FMV form of later
@@ -104,6 +123,7 @@ impl ToneStackValues {
         bass: (1e6, Taper::Log),
         mid: (20e3, Taper::Linear),
         load: 1e6,
+        presence: None,
     };
 
     /// Reference: JCM800 2203: the Marshall values with the 25k mid pot linear, as on the
@@ -148,6 +168,22 @@ impl ToneStackValues {
         ..Self::AMERICAN_CLEAN
     };
 
+    /// Reference: Mesa/Boogie Dual Rectifier Rev F, red channel, after the cathode follower:
+    /// 680 pF, 20 nF and 20 nF, a 47k slope, and the channel's own Presence on the output.
+    pub const RECTIFIED_LEAD: Self = Self {
+        slope: 47e3,
+        c_treble: 680e-12,
+        c_bass: 20e-9,
+        c_mid: 20e-9,
+        treble: (250e3, Taper::Linear),
+        presence: Some(PresenceShunt {
+            r: 22e3,
+            c: 3e-9,
+            pot: (25e3, Taper::Linear),
+        }),
+        ..Self::BRITISH_LEAD
+    };
+
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,
@@ -160,6 +196,7 @@ impl ToneStackValues {
             // The Marshall stack, as on the JCM800.
             Archetype::BoutiqueLead => Self::BRITISH_LEAD,
             Archetype::CaliforniaLead => Self::CALIFORNIA_LEAD,
+            Archetype::RectifiedLead => Self::RECTIFIED_LEAD,
         }
     }
 
@@ -188,7 +225,7 @@ impl ToneStackValues {
     }
 
     /// Analog response from the source voltage to the output at `hz`, as (magnitude, phase).
-    /// Knobs in `0..=1`. For tests and calibration, not for the audio thread.
+    /// Knobs in `0..=1`, [`ToneStackValues::presence`] at noon. For tests and calibration, not for the audio thread.
     pub fn analog_response(&self, bass: f64, mid: f64, treble: f64, hz: f64) -> (f64, f64) {
         let mut i = [0.0; 2 * NODES];
         i[IN] = 1.0 / self.source;
@@ -223,6 +260,11 @@ impl ToneStackValues {
         }
         for (p, q, farads) in self.capacitors() {
             stamp(&mut b, p, Some(q), w * farads);
+        }
+        if let Some(shunt) = self.presence {
+            let (r, x) = (shunt.ohms(0.5), 1.0 / (w * shunt.c));
+            stamp(&mut g, OUT, None, r / (r * r + x * x));
+            stamp(&mut b, OUT, None, x / (r * r + x * x));
         }
         for r in 0..NODES {
             for c in 0..NODES {
@@ -284,6 +326,13 @@ pub struct ToneStack {
     /// Companion conductance and history current of each capacitor.
     gc: [f64; 3],
     history: [f64; 3],
+    presence: f64,
+    /// The Presence branch's conductance (0 without one), half a sample over its capacitance,
+    /// and its state: the capacitor's voltage and current.
+    shunt_g: f64,
+    shunt_z: f64,
+    shunt_v: f64,
+    shunt_i: f64,
 }
 
 impl ToneStack {
@@ -296,6 +345,11 @@ impl ToneStack {
             inverse: [[0.0; NODES]; NODES],
             gc: [0.0; 3],
             history: [0.0; 3],
+            presence: 0.5,
+            shunt_g: 0.0,
+            shunt_z: 0.0,
+            shunt_v: 0.0,
+            shunt_i: 0.0,
         };
         stack.set_sample_rate(sample_rate);
         stack
@@ -329,8 +383,17 @@ impl ToneStack {
         }
     }
 
+    /// [`ToneStackValues::presence`]'s knob, in `0..=1`. Nothing without one.
+    pub fn set_presence(&mut self, knob: f64) {
+        if self.values.presence.is_some() && knob != self.presence {
+            self.presence = knob;
+            self.rebuild();
+        }
+    }
+
     pub fn reset(&mut self) {
         self.history = [0.0; 3];
+        (self.shunt_v, self.shunt_i) = (0.0, 0.0);
     }
 
     /// The stack's output impedance at the current knobs ([`ToneStack::set_knobs`]).
@@ -348,6 +411,11 @@ impl ToneStack {
         for (&gc, (p, q, _)) in self.gc.iter().zip(self.values.capacitors()) {
             stamp(&mut g, p, Some(q), gc);
         }
+        (self.shunt_g, self.shunt_z) = self.values.presence.map_or((0.0, 0.0), |shunt| {
+            let z = 0.5 / (shunt.c * self.sample_rate);
+            (1.0 / (shunt.ohms(self.presence) + z), z)
+        });
+        stamp(&mut g, OUT, None, self.shunt_g);
         for col in 0..NODES {
             let mut unit = [0.0; NODES];
             unit[col] = 1.0;
@@ -368,6 +436,9 @@ impl ToneStack {
             i[p] += j;
             i[q] -= j;
         }
+        // The Presence branch: a resistor and a trapezoidal capacitor in series.
+        let shunt_rest = self.shunt_v + self.shunt_z * self.shunt_i;
+        i[OUT] += self.shunt_g * shunt_rest;
         let mut v = [0.0; NODES];
         for (vr, row) in v.iter_mut().zip(&self.inverse) {
             *vr = row.iter().zip(&i).map(|(a, b)| a * b).sum();
@@ -376,6 +447,8 @@ impl ToneStack {
             // Trapezoidal rule: next history = 2·G·v − history.
             *j = 2.0 * gc * (v[p] - v[q]) - *j;
         }
+        self.shunt_i = self.shunt_g * (v[OUT] - shunt_rest);
+        self.shunt_v = shunt_rest + self.shunt_z * self.shunt_i;
         v[OUT]
     }
 }
@@ -474,8 +547,10 @@ mod tests {
                 rise((0.0, 0.5, 0.5), (1.0, 0.5, 0.5), 100.0) > 6.0,
                 "{archetype:?} bass"
             );
+            // The Rectified Lead's Presence shunt takes some of the Mid's reach.
+            let least = if v.presence.is_some() { 5.5 } else { 6.0 };
             assert!(
-                rise((0.5, 0.0, 0.5), (0.5, 1.0, 0.5), 600.0) > 6.0,
+                rise((0.5, 0.0, 0.5), (0.5, 1.0, 0.5), 600.0) > least,
                 "{archetype:?} mid"
             );
             assert!(
@@ -516,5 +591,34 @@ mod tests {
         // A smaller base is flatter: more of the resistance at noon, the same at the ends.
         assert!(Taper::Curve(8.0).fraction(0.5) > 0.25);
         assert!((Taper::Curve(8.0).fraction(1.0) - 1.0).abs() < 1e-12);
+    }
+
+    /// The Presence branch's trapezoidal model against the analog circuit, and the knob's reach.
+    #[test]
+    fn the_presence_shunt_cuts_the_treble() {
+        let values = ToneStackValues::RECTIFIED_LEAD;
+        let sr = 192_000.0;
+        let level = |presence: f64, hz: f64| {
+            let mut stack = ToneStack::new(values, sr);
+            stack.set_presence(presence);
+            let w = std::f64::consts::TAU * hz / sr;
+            let peak = (0..19_200)
+                .map(|i| (i, stack.process((w * i as f64).sin())))
+                .filter(|(i, _)| *i > 9_600)
+                .fold(0.0f64, |m, (_, v)| m.max(v.abs()));
+            20.0 * peak.log10()
+        };
+        for hz in FREQS {
+            let want = db(&values, (0.5, 0.5, 0.5), hz);
+            let got = level(0.5, hz);
+            assert!((got - want).abs() < 0.15, "{hz} Hz: {got} dB, want {want}");
+        }
+        let without = ToneStackValues {
+            presence: None,
+            ..values
+        };
+        assert!(db(&without, (0.5, 0.5, 0.5), 8e3) > level(1.0, 8e3) + 1.0);
+        assert!(level(1.0, 8e3) > level(0.0, 8e3) + 3.0);
+        assert!((level(1.0, 100.0) - level(0.0, 100.0)).abs() < 0.5);
     }
 }

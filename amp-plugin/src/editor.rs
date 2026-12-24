@@ -101,6 +101,7 @@ fn style_of(archetype: Archetype) -> Style {
         Archetype::AmericanLead => Style::AmericanLead,
         Archetype::BoutiqueLead => Style::BoutiqueLead,
         Archetype::CaliforniaLead => Style::CaliforniaLead,
+        Archetype::RectifiedLead => Style::RectifiedLead,
     }
 }
 
@@ -169,6 +170,8 @@ impl PluginHost<'_> {
             Binding::Output => Target::Float(&k.output_db),
             Binding::SpeakerLoad => Target::Switch(&p.speaker_load),
             Binding::Jumped => Target::Switch(&amp.jumped),
+            Binding::Vintage => Target::Switch(&amp.vintage),
+            Binding::TubeRectifier => Target::Switch(&amp.tube_rectifier),
             Binding::Bright => Target::Bright(&k.bright),
             Binding::LowInput => Target::Switch(&k.low_input),
             Binding::PedalOn => Target::Switch(&pedal.on),

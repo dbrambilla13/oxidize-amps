@@ -61,6 +61,7 @@ pub enum Style {
     AmericanLead,
     BoutiqueLead,
     CaliforniaLead,
+    RectifiedLead,
 }
 
 impl Style {
@@ -75,6 +76,7 @@ impl Style {
             Style::AmericanLead => Archetype::AmericanLead,
             Style::BoutiqueLead => Archetype::BoutiqueLead,
             Style::CaliforniaLead => Archetype::CaliforniaLead,
+            Style::RectifiedLead => Archetype::RectifiedLead,
         }
     }
 }
@@ -91,6 +93,7 @@ impl From<Archetype> for Style {
             Archetype::AmericanLead => Style::AmericanLead,
             Archetype::BoutiqueLead => Style::BoutiqueLead,
             Archetype::CaliforniaLead => Style::CaliforniaLead,
+            Archetype::RectifiedLead => Style::RectifiedLead,
         }
     }
 }
@@ -181,6 +184,10 @@ pub struct AmpModel {
     /// Landmark 2C+'s second gain pot (0 to 10) and its own equalizer, in dB.
     pub lead_drive: f32,
     pub eq_db: [f32; amp_core::AMP_EQ_BANDS],
+    pub rectified_lead: Knobs,
+    /// Red Modern 100's two switches: Vintage instead of Modern, tubes instead of diodes.
+    pub vintage: bool,
+    pub tube_rectifier: bool,
     /// The Crunch's inputs jumped.
     pub jumped: bool,
     /// The amp block on, or bypassed.
@@ -202,6 +209,9 @@ impl Default for AmpModel {
             california_lead: Knobs::default(),
             lead_drive: 5.0,
             eq_db: [0.0; amp_core::AMP_EQ_BANDS],
+            rectified_lead: Knobs::default(),
+            vintage: false,
+            tube_rectifier: false,
             jumped: false,
             amp_on: true,
         }
@@ -221,6 +231,7 @@ impl AmpModel {
             Style::AmericanLead => &self.american_lead,
             Style::BoutiqueLead => &self.boutique_lead,
             Style::CaliforniaLead => &self.california_lead,
+            Style::RectifiedLead => &self.rectified_lead,
         }
     }
 
@@ -235,6 +246,7 @@ impl AmpModel {
             Style::AmericanLead => &mut self.american_lead,
             Style::BoutiqueLead => &mut self.boutique_lead,
             Style::CaliforniaLead => &mut self.california_lead,
+            Style::RectifiedLead => &mut self.rectified_lead,
         }
     }
 }
@@ -872,6 +884,8 @@ impl Amp {
             output_db: k.output_db,
             speaker_load: self.speaker_load,
             jumped: m.jumped,
+            vintage: m.vintage,
+            tube_rectifier: m.tube_rectifier,
             resonance: k.resonance / 10.0,
             lead_drive: m.lead_drive / 10.0,
             eq_db: m.eq_db,
