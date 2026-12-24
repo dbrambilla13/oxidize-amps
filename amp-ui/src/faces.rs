@@ -765,6 +765,51 @@ static EQ: [Control; 9] = [
     .bound(Binding::EqOn),
 ];
 
+/// The five-band pedal: the graphic one with fewer faders.
+const FIVE_W: f32 = 284.0;
+
+static FIVE_DRAWING: [Shape; 4] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, FIVE_W - 10.0, EQ_H - 6.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(FIVE_W / 2.0, 36.0),
+        text: "5-BAND EQ",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+    Shape::Line(pt(220.0, 62.0), pt(220.0, 222.0), Ink::Secondary),
+    Shape::Line(pt(30.0, 138.0), pt(FIVE_W - 30.0, 138.0), Ink::Faint),
+];
+
+const fn five_band(label: &'static str, i: u8) -> Control {
+    let mut band = eq_band(label, i);
+    band.binding = Some(Binding::FiveBand(i));
+    band
+}
+
+static FIVE: [Control; 7] = [
+    five_band("80", 0),
+    five_band("240", 1),
+    five_band("750", 2),
+    five_band("2.2k", 3),
+    five_band("6.6k", 4),
+    Control::widget(
+        ControlKind::Slider,
+        "Level",
+        Rect::new(242.0 - 8.0, 70.0, 242.0 + 8.0, 206.0),
+    )
+    .bound(Binding::FiveBandLevel),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(FIVE_W / 2.0 - 22.0, 256.0, FIVE_W / 2.0 + 22.0, 300.0),
+    )
+    .bound(Binding::FiveBandOn),
+];
+
 /// The three-band tone EQ: a pedal with Bass, Mid and Treble in a row, Level under them.
 static TONE_DRAWING: [Shape; 2] = [
     Shape::Rect {
@@ -1280,6 +1325,13 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             drawing: &TONE_DRAWING,
             controls: &TONE,
             power: Some(Binding::ToneOn),
+        },
+        BlockKind::FiveBand => Face {
+            width: FIVE_W,
+            height: EQ_H,
+            drawing: &FIVE_DRAWING,
+            controls: &FIVE,
+            power: Some(Binding::FiveBandOn),
         },
         BlockKind::Eq => Face {
             width: EQ_W,

@@ -465,16 +465,7 @@ struct AmpBlock {
 impl AmpBlock {
     fn new(prefix: &str) -> Self {
         let name = |n: &str| format!("{prefix}{n}");
-        let band = |i: usize| {
-            let range = FloatRange::Linear {
-                min: -AMP_EQ_RANGE_DB,
-                max: AMP_EQ_RANGE_DB,
-            };
-            FloatParam::new(name(&format!("Amp EQ {} Hz", AMP_EQ_HZ[i])), 0.0, range)
-                .with_unit(" dB")
-                .with_step_size(0.1)
-                .with_value_to_string(formatters::v2s_f32_rounded(1))
-        };
+        let band = |i: usize| amp_eq_gain(name(&format!("Amp EQ {} Hz", AMP_EQ_HZ[i])));
         Self {
             style: EnumParam::new(name("Style"), Style::Clean),
             clean: AmpKnobs::new(prefix, Style::Clean),
@@ -816,6 +807,18 @@ fn eq_gain(name: String) -> FloatParam {
     .with_value_to_string(formatters::v2s_f32_rounded(1))
 }
 
+/// The same for the amp's own equalizer and the five-band pedal.
+fn amp_eq_gain(name: String) -> FloatParam {
+    let range = FloatRange::Linear {
+        min: -AMP_EQ_RANGE_DB,
+        max: AMP_EQ_RANGE_DB,
+    };
+    FloatParam::new(name, 0.0, range)
+        .with_unit(" dB")
+        .with_step_size(0.1)
+        .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+
 impl OutEqParams {
     fn new() -> Self {
         let band = |hz: f32| eq_gain(format!("EQ {hz} Hz"));
@@ -913,6 +916,45 @@ impl EqParams {
         [
             &self.b0, &self.b1, &self.b2, &self.b3, &self.b4, &self.b5, &self.b6,
         ][usize::from(i).min(eq::BANDS - 1)]
+    }
+}
+
+/// One five-band EQ pedal: five bands and a level, flat and off by default.
+#[derive(Params)]
+struct FiveBandParams {
+    #[id = "five_on"]
+    on: BoolParam,
+    #[id = "five_b0"]
+    b0: FloatParam,
+    #[id = "five_b1"]
+    b1: FloatParam,
+    #[id = "five_b2"]
+    b2: FloatParam,
+    #[id = "five_b3"]
+    b3: FloatParam,
+    #[id = "five_b4"]
+    b4: FloatParam,
+    #[id = "five_level"]
+    level: FloatParam,
+}
+
+impl FiveBandParams {
+    /// `name` is the copy's: "5-Band EQ", "5-Band EQ 2".
+    fn new(name: &str) -> Self {
+        let [b0, b1, b2, b3, b4] = AMP_EQ_HZ.map(|hz| amp_eq_gain(format!("{name} {hz} Hz")));
+        Self {
+            on: BoolParam::new(name, false),
+            b0,
+            b1,
+            b2,
+            b3,
+            b4,
+            level: amp_eq_gain(format!("{name} level")),
+        }
+    }
+
+    fn band(&self, i: u8) -> &FloatParam {
+        [&self.b0, &self.b1, &self.b2, &self.b3, &self.b4][usize::from(i).min(AMP_EQ_BANDS - 1)]
     }
 }
 
@@ -1071,6 +1113,10 @@ struct AmpParams {
     eq: EqParams,
     #[nested(id_prefix = "eq2", group = "EQ 2")]
     eq2: EqParams,
+    #[nested(group = "5-Band EQ")]
+    five_band: FiveBandParams,
+    #[nested(id_prefix = "five2", group = "5-Band EQ 2")]
+    five_band2: FiveBandParams,
     #[nested]
     modulation: ModParams,
     #[nested(id_prefix = "mod2", group = "Modulation 2")]
@@ -1305,6 +1351,8 @@ impl Default for AmpParams {
             tone2: ToneParams::new("3-Band EQ 2"),
             eq: EqParams::new("EQ"),
             eq2: EqParams::new("EQ 2"),
+            five_band: FiveBandParams::new("5-Band EQ"),
+            five_band2: FiveBandParams::new("5-Band EQ 2"),
             modulation: ModParams::new("Modulation"),
             modulation2: ModParams::new("Modulation 2"),
             modulation3: ModParams::new("Modulation 3"),
@@ -1573,6 +1621,22 @@ impl AmpParams {
         }
     }
 
+    fn five_band_params(&self, copy: usize) -> &FiveBandParams {
+        match copy {
+            0 => &self.five_band,
+            _ => &self.five_band2,
+        }
+    }
+
+    fn five_band_controls(&self, copy: usize) -> EqControls<AMP_EQ_BANDS> {
+        let e = self.five_band_params(copy);
+        EqControls {
+            on: e.on.value() && self.has_block(BlockKind::FiveBand, copy),
+            gains_db: std::array::from_fn(|i| e.band(i as u8).value()),
+            level_db: e.level.value(),
+        }
+    }
+
     /// For one of the rig's convolvers ([`CAB_STAGES`]).
     fn cab_filter_controls(&self, stage: usize) -> FilterControls {
         let f = match stage.checked_sub(CABS) {
@@ -1617,6 +1681,7 @@ impl AmpParams {
             modulations: std::array::from_fn(|i| self.modulation_controls(i)),
             eqs: std::array::from_fn(|i| self.eq_block_controls(i)),
             tones: std::array::from_fn(|i| self.tone_controls(i)),
+            five_bands: std::array::from_fn(|i| self.five_band_controls(i)),
             eq: self.eq(),
             filters: self.filters(),
             paths: [
@@ -2044,6 +2109,10 @@ mod tests {
             "tone_bass",
             "tone_level",
             "tone2_tone_on",
+            "five_on",
+            "five_b4",
+            "five_level",
+            "five2_five_on",
             "mod4_mod_mix",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} missing");

@@ -60,6 +60,7 @@ struct Selected {
     modulation: usize,
     eq: usize,
     tone: usize,
+    five_band: usize,
 }
 
 /// The window's own state: the IR folder and the files found in it.
@@ -153,6 +154,7 @@ impl PluginHost<'_> {
         let modulation = p.modulation(sel.modulation);
         let eq = p.eq_params(sel.eq);
         let tone = p.tone_params(sel.tone);
+        let five_band = p.five_band_params(sel.five_band);
         let sim = p.sim_cab(sel.sim_cab);
         match binding {
             Binding::Amp(control) => Target::Float(match control {
@@ -194,6 +196,9 @@ impl PluginHost<'_> {
             Binding::EqOn => Target::Switch(&eq.on),
             Binding::EqBand(i) => Target::Float(eq.band(i)),
             Binding::EqLevel => Target::Float(&eq.level),
+            Binding::FiveBandOn => Target::Switch(&five_band.on),
+            Binding::FiveBand(i) => Target::Float(five_band.band(i)),
+            Binding::FiveBandLevel => Target::Float(&five_band.level),
             Binding::ToneOn => Target::Switch(&tone.on),
             Binding::ToneBass => Target::Float(&tone.bass),
             Binding::ToneMid => Target::Float(&tone.mid),
@@ -348,6 +353,7 @@ impl Host for PluginHost<'_> {
             BlockKind::Modulation => sel.modulation = copy,
             BlockKind::Eq => sel.eq = copy,
             BlockKind::Tone => sel.tone = copy,
+            BlockKind::FiveBand => sel.five_band = copy,
         }
     }
 

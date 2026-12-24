@@ -188,6 +188,10 @@ pub enum Binding {
     ToneMid,
     ToneTreble,
     ToneLevel,
+    /// The five-band EQ pedal: on, one of its bands ([`amp_core::AMP_EQ_HZ`]) and its level.
+    FiveBandOn,
+    FiveBand(u8),
+    FiveBandLevel,
     /// The delay block.
     DelayOn,
     DelayKind,
@@ -358,6 +362,7 @@ impl Binding {
             | Binding::OutEqOn
             | Binding::EqOn
             | Binding::ToneOn
+            | Binding::FiveBandOn
             | Binding::ReverbOn
             | Binding::ReverbType => 0.0,
             Binding::SimCab(c) => s.travel(c.default_value()),
@@ -373,6 +378,8 @@ impl Binding {
                 s.travel(filters::DEFAULT_LOW_PASS_HZ)
             }
             Binding::AmpEq(_)
+            | Binding::FiveBand(_)
+            | Binding::FiveBandLevel
             | Binding::OutEqBand(_)
             | Binding::OutEqLevel
             | Binding::EqBand(_)
@@ -471,6 +478,7 @@ impl Binding {
             | Binding::OutEqOn
             | Binding::EqOn
             | Binding::ToneOn
+            | Binding::FiveBandOn
             | Binding::ReverbOn => Scale::Switch,
             Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
                 Scale::Linear {
@@ -479,7 +487,7 @@ impl Binding {
                     unit: "dB",
                 }
             }
-            Binding::AmpEq(_) => Scale::Linear {
+            Binding::AmpEq(_) | Binding::FiveBand(_) | Binding::FiveBandLevel => Scale::Linear {
                 min: -amp_core::AMP_EQ_RANGE_DB,
                 max: amp_core::AMP_EQ_RANGE_DB,
                 unit: "dB",
