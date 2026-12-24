@@ -109,6 +109,7 @@ struct Selected {
     eq: usize,
     tone: usize,
     five_band: usize,
+    split: usize,
 }
 
 impl App {
@@ -596,6 +597,10 @@ impl Host for App {
             Binding::ReverbDecay => reverb.decay / 10.0,
             Binding::ReverbTone => reverb.tone / 10.0,
             Binding::ReverbMix => reverb.mix / 10.0,
+            Binding::SplitMode => f32::from(u8::from(amp.splits[sel.split].frequency)),
+            Binding::SplitCrossover => binding.scale().travel(amp.splits[sel.split].crossover_hz),
+            Binding::SplitLeft => binding.scale().travel(amp.splits[sel.split].left_db),
+            Binding::SplitRight => binding.scale().travel(amp.splits[sel.split].right_db),
             Binding::PathLevel(row) => amp
                 .paths
                 .get(row as usize)
@@ -739,6 +744,12 @@ impl Host for App {
             Binding::ReverbDecay => amp.reverb_mut(sel.reverb).decay = knob,
             Binding::ReverbTone => amp.reverb_mut(sel.reverb).tone = knob,
             Binding::ReverbMix => amp.reverb_mut(sel.reverb).mix = knob,
+            Binding::SplitMode => amp.splits[sel.split].frequency = on,
+            Binding::SplitCrossover => {
+                amp.splits[sel.split].crossover_hz = binding.scale().plain(value)
+            }
+            Binding::SplitLeft => amp.splits[sel.split].left_db = binding.scale().plain(value),
+            Binding::SplitRight => amp.splits[sel.split].right_db = binding.scale().plain(value),
             Binding::PathLevel(row) => {
                 if let Some(p) = amp.paths.get_mut(row as usize) {
                     p.level_db = binding.scale().plain(value);
@@ -766,6 +777,7 @@ impl Host for App {
             BlockKind::Eq => self.selected.eq = copy,
             BlockKind::Tone => self.selected.tone = copy,
             BlockKind::FiveBand => self.selected.five_band = copy,
+            BlockKind::Split => self.selected.split = copy,
             BlockKind::Reverb => self.selected.reverb = copy,
         }
     }

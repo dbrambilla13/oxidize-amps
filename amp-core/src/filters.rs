@@ -56,7 +56,7 @@ impl FilterControls {
 
 /// One state-variable filter section.
 #[derive(Debug, Clone, Default)]
-struct Svf {
+pub(crate) struct Svf {
     g: f32,
     k: f32,
     s1: f32,
@@ -64,7 +64,7 @@ struct Svf {
 }
 
 impl Svf {
-    fn set(&mut self, hz: f32, sample_rate: f32) {
+    pub(crate) fn set(&mut self, hz: f32, sample_rate: f32) {
         // Keep the corner under Nyquist at any sample rate.
         let hz = hz.min(sample_rate * 0.45);
         self.g = (PI * hz / sample_rate).tan();
@@ -72,7 +72,7 @@ impl Svf {
     }
 
     /// (low-pass, high-pass) outputs for `x`.
-    fn process(&mut self, x: f32) -> (f32, f32) {
+    pub(crate) fn process(&mut self, x: f32) -> (f32, f32) {
         let Self { g, k, s1, s2 } = *self;
         let hp = (x - (k + g) * s1 - s2) / (1.0 + g * (g + k));
         let bp = g * hp + s1;
@@ -82,7 +82,7 @@ impl Svf {
         (lp, hp)
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.s1 = 0.0;
         self.s2 = 0.0;
     }

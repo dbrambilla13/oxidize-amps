@@ -9,7 +9,12 @@
 //!   one column or all of them, so the signal can split after any block and merge before the Out.
 //! - **In and Out** sit at the two ends, outside the columns, and can be taken out.
 //!
-//! The grid holds only where blocks are. Whether a block is on (bypass when off) and the mix of
+//! - **Stereo**: a block that can be stereo ([`BlockKind::can_be_stereo`]) holds a [`Ports`] when
+//!   it is, and runs both sides; [`Grid::wires`] says where the signal is stereo. A **Split** block
+//!   on the main row sends one side on along it and the other down the branches that start right
+//!   after it.
+//!
+//! The grid holds only where blocks are and how they are wired. Whether a block is on (bypass when off) and the mix of
 //! each branch at its merge are host parameters, so hosts can automate them.
 //!
 //! Hosts allow a fixed set of parameters, so each kind of block has a fixed number of copies
@@ -48,6 +53,8 @@ pub enum BlockKind {
     FiveBand,
     /// The Cab block: a cabinet and its microphone, simulated.
     SimCab,
+    /// Sends one side of the signal along the main row and the other down a branch. Main row only.
+    Split,
 }
 
 /// A block's width in the chain view, in units of the square base block. Every block is one
@@ -75,7 +82,7 @@ impl Width {
 pub const END_WIDTH: Width = Width::Half;
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 10] = [
+    pub const ALL: [BlockKind; 11] = [
         BlockKind::Overdrive,
         BlockKind::Amp,
         BlockKind::SimCab,
@@ -86,6 +93,7 @@ impl BlockKind {
         BlockKind::Eq,
         BlockKind::Tone,
         BlockKind::FiveBand,
+        BlockKind::Split,
     ];
 
     /// Name shown to the musician.
@@ -101,6 +109,7 @@ impl BlockKind {
             BlockKind::Eq => "Graphic EQ",
             BlockKind::Tone => "3-Band EQ",
             BlockKind::FiveBand => "5-Band EQ",
+            BlockKind::Split => "Split",
         }
     }
 
@@ -116,6 +125,7 @@ impl BlockKind {
             BlockKind::Eq => Width::One,
             BlockKind::Tone => Width::One,
             BlockKind::FiveBand => Width::One,
+            BlockKind::Split => Width::Half,
         }
     }
 
@@ -128,10 +138,11 @@ impl BlockKind {
             BlockKind::SimCab => 2,
             BlockKind::Delay => 4,
             BlockKind::Reverb => 4,
-            BlockKind::Modulation => 4,
+            BlockKind::Modulation => MAX_COPIES as u8,
             BlockKind::Eq => 2,
             BlockKind::Tone => 2,
             BlockKind::FiveBand => 2,
+            BlockKind::Split => 2,
         }
     }
 
@@ -149,7 +160,22 @@ impl BlockKind {
             BlockKind::Eq => 'e',
             BlockKind::Tone => 't',
             BlockKind::FiveBand => 'f',
+            BlockKind::Split => 'y',
         }
+    }
+
+    /// Whether a block of this kind can run in stereo. Amps and drives are mono, like their
+    /// originals.
+    pub fn can_be_stereo(self) -> bool {
+        !matches!(
+            self,
+            BlockKind::Overdrive | BlockKind::Amp | BlockKind::Split
+        )
+    }
+
+    /// Its place in [`BlockKind::ALL`].
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|&k| k == self).unwrap_or(0)
     }
 
     fn from_code(code: char) -> Option<Self> {
@@ -161,8 +187,12 @@ impl BlockKind {
 /// ([`Grid::for_each_step`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// Branch `row` starts: it takes a copy of the main row's signal as it is now.
-    Split { row: usize },
+    /// Branch `row` starts: it takes a copy of the main row's signal as it is now or, right after
+    /// a Split block, that block's right side, while the main row goes on with the left.
+    Split {
+        row: usize,
+        splitter: Option<BlockId>,
+    },
     /// Run the block on `row`'s signal.
     Block { row: usize, id: BlockId },
     /// Branch `row` ends. Before the last column it is mixed back into the main row; at the
@@ -183,6 +213,98 @@ impl BlockId {
         Self { kind, copy }
     }
 }
+
+/// The sides of a stereo block's input or output that are connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Side {
+    #[default]
+    Both,
+    Left,
+    Right,
+}
+
+impl Side {
+    pub fn left(self) -> bool {
+        self != Side::Right
+    }
+
+    pub fn right(self) -> bool {
+        self != Side::Left
+    }
+
+    /// After a click on `clicked` (left or right): it goes on or off. The last one on hands over
+    /// to the other, so a port is never without a side.
+    pub fn toggled(self, clicked: Side) -> Side {
+        if self != Side::Both && self != clicked {
+            Side::Both
+        } else if clicked == Side::Left {
+            Side::Right
+        } else {
+            Side::Left
+        }
+    }
+
+    /// Stored letter.
+    fn code(self) -> char {
+        match self {
+            Side::Both => 'b',
+            Side::Left => 'l',
+            Side::Right => 'r',
+        }
+    }
+
+    fn from_code(code: char) -> Option<Self> {
+        [Side::Both, Side::Left, Side::Right]
+            .into_iter()
+            .find(|s| s.code() == code)
+    }
+}
+
+/// How a stereo block is connected. A mono signal goes to every side of the input that is on;
+/// one side of the output on its own goes on as a mono signal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Ports {
+    pub input: Side,
+    pub output: Side,
+}
+
+/// A mono path that carries one side of a Split: where it meets the other again, it goes back to
+/// its side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lane {
+    /// The Split's copy.
+    pub split: u8,
+    /// The branch's side, the right; the main row's is the left.
+    pub right: bool,
+}
+
+/// Where the signal is stereo, along every row ([`Grid::wires`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Wires {
+    before: [[bool; MAX_COLS]; MAX_ROWS],
+    after: [[bool; MAX_COLS]; MAX_ROWS],
+    lanes: [Option<Lane>; MAX_ROWS],
+}
+
+impl Wires {
+    /// Whether the signal reaching (`row`, `col`) is stereo.
+    pub fn before(&self, row: usize, col: usize) -> bool {
+        self.before[row][col]
+    }
+
+    /// Whether the signal leaving (`row`, `col`) is stereo, before any branch joins it.
+    pub fn after(&self, row: usize, col: usize) -> bool {
+        self.after[row][col]
+    }
+
+    /// The side of a Split that `row` still carries where it merges (the main row, at Out).
+    pub fn lane(&self, row: usize) -> Option<Lane> {
+        self.lanes[row]
+    }
+}
+
+/// Most copies of any kind ([`BlockKind::copies`]).
+const MAX_COPIES: usize = 4;
 
 /// What a cell holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +351,8 @@ pub struct Grid {
     /// `spans[0]` is unused: the main row spans every column. A branch row without a span is
     /// not in the grid.
     spans: [Option<Span>; MAX_ROWS],
+    /// How each stereo block is connected, by kind and copy; `None` for a mono one.
+    ports: [[Option<Ports>; MAX_COPIES]; BlockKind::ALL.len()],
     input: bool,
     output: bool,
 }
@@ -254,6 +378,7 @@ impl Grid {
             cols,
             cells: [[None; MAX_COLS]; MAX_ROWS],
             spans: [None; MAX_ROWS],
+            ports: [[None; MAX_COPIES]; BlockKind::ALL.len()],
             input: true,
             output: true,
         }
@@ -366,38 +491,123 @@ impl Grid {
         self.position(id).is_some()
     }
 
+    /// How `id` is connected if it runs in stereo; `None` for a mono block.
+    pub fn ports(&self, id: BlockId) -> Option<Ports> {
+        self.ports[id.kind.index()]
+            .get(usize::from(id.copy))
+            .copied()
+            .flatten()
+    }
+
+    /// Make `id` stereo, connected as `ports`, or mono with `None`. Returns whether it did: not
+    /// for a block out of the grid, or one that is always mono.
+    pub fn set_ports(&mut self, id: BlockId, ports: Option<Ports>) -> bool {
+        let can = id.kind.can_be_stereo() && self.contains(id);
+        if can {
+            self.ports[id.kind.index()][usize::from(id.copy)] = ports;
+        }
+        can
+    }
+
+    /// The Split that branches starting at `col` take their side from: the one just before it.
+    fn splitter(&self, col: usize) -> Option<BlockId> {
+        self.get(0, col.checked_sub(1)?)
+            .filter(|id| id.kind == BlockKind::Split)
+    }
+
     /// Every step of running the grid, column by column: in each column the branches that
     /// start there split off, then the main row's block runs, then the branches' blocks, then
-    /// the branches that end there merge. Allocates nothing.
+    /// the branches that end there merge. A Split block acts where its branches start, and on
+    /// its own does nothing. Allocates nothing.
     pub fn for_each_step(&self, mut step: impl FnMut(Step)) {
-        let rows = self.rows();
-        let last = self.cols() - 1;
         for col in 0..self.cols() {
-            for (row, span) in self.spans.iter().enumerate().take(rows).skip(1) {
-                if span.is_some_and(|s| s.first as usize == col) {
-                    step(Step::Split { row });
-                }
-            }
-            for (row, cells) in self.cells.iter().enumerate().take(rows) {
-                if let Some(id) = cells[col].and_then(Cell::block) {
-                    step(Step::Block { row, id });
-                }
-            }
-            for (row, span) in self.spans.iter().enumerate().take(rows).skip(1) {
-                if span.is_some_and(|s| s.last as usize == col) {
-                    step(Step::Merge {
-                        row,
-                        at_end: col == last,
-                    });
-                }
+            self.starts(col, &mut step);
+            self.blocks(col, &mut step);
+            self.merges(col, &mut step);
+        }
+    }
+
+    fn starts(&self, col: usize, step: &mut impl FnMut(Step)) {
+        for (row, span) in self.spans.iter().enumerate().take(self.rows()).skip(1) {
+            if span.is_some_and(|s| s.first as usize == col) {
+                let splitter = self.splitter(col);
+                step(Step::Split { row, splitter });
             }
         }
     }
 
-    /// The reverb that runs stereo on a stereo Out: the main row's last block, when it is a
-    /// reverb and every branch has merged before its column. Every other reverb runs mono,
-    /// like the other blocks.
-    pub fn stereo_reverb(&self) -> Option<BlockId> {
+    fn blocks(&self, col: usize, step: &mut impl FnMut(Step)) {
+        for (row, cells) in self.cells.iter().enumerate().take(self.rows()) {
+            if let Some(id) = cells[col].and_then(Cell::block)
+                && id.kind != BlockKind::Split
+            {
+                step(Step::Block { row, id });
+            }
+        }
+    }
+
+    fn merges(&self, col: usize, step: &mut impl FnMut(Step)) {
+        for (row, span) in self.spans.iter().enumerate().take(self.rows()).skip(1) {
+            if span.is_some_and(|s| s.last as usize == col) {
+                step(Step::Merge {
+                    row,
+                    at_end: col + 1 == self.cols(),
+                });
+            }
+        }
+    }
+
+    /// Where the signal is stereo. A block that is not leaves it mono; a branch makes the main
+    /// row stereo when either is, or when it brings back a side of a Split.
+    pub fn wires(&self) -> Wires {
+        let mut wires = Wires::default();
+        let mut wide = [false; MAX_ROWS];
+        for col in 0..self.cols() {
+            let lanes = &mut wires.lanes;
+            self.starts(col, &mut |step| {
+                let Step::Split { row, splitter } = step else {
+                    return;
+                };
+                if let Some(id) = splitter {
+                    let split = id.copy;
+                    lanes[0] = Some(Lane {
+                        split,
+                        right: false,
+                    });
+                    lanes[row] = Some(Lane { split, right: true });
+                    wide[0] = false;
+                }
+                wide[row] = wide[0];
+            });
+            for (before, &wide) in wires.before.iter_mut().zip(&wide) {
+                before[col] = wide;
+            }
+            self.blocks(col, &mut |step| {
+                if let Step::Block { row, id } = step {
+                    wide[row] = self.ports(id).is_some_and(|p| p.output == Side::Both);
+                    if wide[row] {
+                        lanes[row] = None;
+                    }
+                }
+            });
+            for (after, &wide) in wires.after.iter_mut().zip(&wide) {
+                after[col] = wide;
+            }
+            self.merges(col, &mut |step| {
+                if let Step::Merge { row, at_end: false } = step
+                    && (wide[row] || wide[0] || lanes[row].is_some())
+                {
+                    wide[0] = true;
+                    lanes[0] = None;
+                }
+            });
+        }
+        wires
+    }
+
+    /// The reverb that ends the main row, when every branch has merged before its column. Before
+    /// blocks could be stereo it was the only one that was: grids saved then keep it so.
+    pub fn last_reverb(&self) -> Option<BlockId> {
         let (col, id) = (0..self.cols())
             .rev()
             .find_map(|c| self.get(0, c).map(|id| (c, id)))?;
@@ -437,7 +647,8 @@ impl Grid {
                 let inside =
                     span.is_some_and(|s| (s.first as usize..=s.last as usize).contains(&c));
                 let playable = cell.block().is_none_or(|id| id.copy < id.kind.copies());
-                if !inside || !playable || seen[..n].contains(&Some(cell.key())) {
+                let off_main = r > 0 && cell.block().is_some_and(|id| id.kind == BlockKind::Split);
+                if !inside || !playable || off_main || seen[..n].contains(&Some(cell.key())) {
                     return false;
                 }
                 seen[n] = Some(cell.key());
@@ -457,11 +668,12 @@ impl Grid {
         ok
     }
 
-    /// Put `id` into the empty cell at (`row`, `col`). Returns whether it did.
+    /// Put `id` into the empty cell at (`row`, `col`), mono. Returns whether it did.
     pub fn place(&mut self, id: BlockId, row: usize, col: usize) -> bool {
         self.try_change(|g| {
             row < g.rows() && col < g.cols() && g.cells[row][col].is_none() && {
                 g.cells[row][col] = Some(Cell::Block(id));
+                g.ports[id.kind.index()][usize::from(id.copy)] = None;
                 true
             }
         })
@@ -486,8 +698,25 @@ impl Grid {
         })
     }
 
-    /// Move the block at `from` to `to`, swapping with whatever is there (a block or nothing).
+    /// Move the block at `from` to `to`, swapping with whatever is there (a block or nothing). A
+    /// Split's branches follow it when their blocks leave room.
     pub fn move_block(&mut self, from: (usize, usize), to: (usize, usize)) -> bool {
+        let split = from.0 == 0 && self.splitter(from.1 + 1).is_some();
+        let moved = self.swap_blocks(from, to);
+        for row in 1..self.rows() {
+            if let Some(span) = self.spans[row]
+                && moved
+                && split
+                && span.first as usize == from.1 + 1
+            {
+                let first = to.1 as u8 + 1;
+                self.set_span(row, Span { first, ..span });
+            }
+        }
+        moved
+    }
+
+    fn swap_blocks(&mut self, from: (usize, usize), to: (usize, usize)) -> bool {
         self.try_change(|g| {
             let in_grid = |(r, c): (usize, usize)| r < g.rows() && c < g.cols();
             in_grid(from) && in_grid(to) && g.cells[from.0][from.1].is_some() && {
@@ -500,19 +729,20 @@ impl Grid {
     }
 
     /// Add an empty column after `col` (or at the start with `None`). Branches that cover both
-    /// sides of the new column stretch over it.
+    /// sides of the new column stretch over it, and so do those that start at a Split before it.
     pub fn insert_col(&mut self, after: Option<usize>) -> bool {
         self.try_change(|g| {
             let at = after.map_or(0, |c| c + 1);
             if g.cols() >= MAX_COLS || at > g.cols() {
                 return false;
             }
+            let split = g.splitter(at).is_some();
             for row in g.cells.iter_mut() {
                 row[at..].rotate_right(1);
                 row[at] = None;
             }
             for s in g.spans.iter_mut().flatten() {
-                if s.first as usize >= at {
+                if s.first as usize >= at && !(split && s.first as usize == at) {
                     s.first += 1;
                     s.last += 1;
                 } else if s.last as usize >= at {
@@ -563,6 +793,38 @@ impl Grid {
                 true
             }
         })
+    }
+
+    /// Give the Split at `col` of the main row a branch, if none starts there: up to the effects
+    /// it can join in stereo, or to Out. Adds a column after a Split in the last one. Returns
+    /// whether it has one.
+    pub fn give_branch(&mut self, col: usize) -> bool {
+        self.try_change(|g| {
+            let first = col + 1;
+            if g.splitter(first).is_none() || (first == g.cols() && !g.insert_col(Some(col))) {
+                return false;
+            }
+            if g.has_split_branch(col) {
+                return true;
+            }
+            let effect = |id: BlockId| {
+                use BlockKind::{Delay, Modulation, Reverb};
+                matches!(id.kind, Delay | Modulation | Reverb)
+            };
+            let end = (first + 1..g.cols())
+                .find(|&c| g.get(0, c).is_some_and(effect))
+                .unwrap_or(g.cols());
+            g.add_branch(Span {
+                first: first as u8,
+                last: end as u8 - 1,
+            })
+        })
+    }
+
+    /// Whether the Split at `col` of the main row has a branch to send a side down.
+    pub fn has_split_branch(&self, col: usize) -> bool {
+        self.splitter(col + 1).is_some()
+            && (1..self.rows()).any(|r| self.spans[r].is_some_and(|s| s.first as usize == col + 1))
     }
 
     /// Take out branch `row` if it has no blocks.
@@ -647,10 +909,59 @@ impl Grid {
         out
     }
 
-    /// The grid stored by [`Grid::encode`]. Blocks this version cannot play (from a newer
+    /// The stereo blocks as text, kept beside [`Grid::encode`]'s so that a version from before
+    /// them still opens the grid: `w1`, then for each `;<kind><copy>:<input><output>`, a side
+    /// being `b` (both), `l` or `r`. Never empty: an empty one is from before.
+    pub fn encode_wiring(&self) -> String {
+        let mut out = "w1".to_string();
+        for (kind, copies) in BlockKind::ALL.into_iter().zip(&self.ports) {
+            for (copy, ports) in copies.iter().enumerate() {
+                let id = BlockId::new(kind, copy as u8);
+                if let Some(p) = ports.filter(|_| self.contains(id)) {
+                    let (code, input, output) = (kind.code(), p.input.code(), p.output.code());
+                    out.push_str(&format!(";{code}{copy}:{input}{output}"));
+                }
+            }
+        }
+        out
+    }
+
+    /// The grid stored by [`Grid::encode`] and [`Grid::encode_wiring`]. What the wiring says of a
+    /// block that is not there, or that this version does not know, is skipped.
+    pub fn decode_wired(text: &str, wiring: &str) -> Option<Self> {
+        let mut grid = Self::decode_blocks(text)?;
+        let mut parts = wiring.split(';');
+        if parts.next() != Some("w1") {
+            if let Some(id) = grid.last_reverb() {
+                grid.set_ports(id, Some(Ports::default()));
+            }
+            return Some(grid);
+        }
+        for part in parts {
+            let mut chars = part.chars();
+            let kind = chars.next().and_then(BlockKind::from_code);
+            let Some((copy, sides)) = chars.as_str().split_once(':') else {
+                continue;
+            };
+            let mut sides = sides.chars().map(Side::from_code);
+            if let (Some(kind), Ok(copy), Some(Some(input)), Some(Some(output))) =
+                (kind, copy.parse(), sides.next(), sides.next())
+            {
+                grid.set_ports(BlockId::new(kind, copy), Some(Ports { input, output }));
+            }
+        }
+        Some(grid)
+    }
+
+    /// The grid stored by [`Grid::encode`] alone, before blocks could be stereo.
+    pub fn decode(text: &str) -> Option<Self> {
+        Self::decode_wired(text, "")
+    }
+
+    /// Blocks this version cannot play (from a newer
     /// one: an unknown kind, or one copy too many) are kept as missing; anything else unreadable
     /// or invalid gives `None`.
-    pub fn decode(text: &str) -> Option<Self> {
+    fn decode_blocks(text: &str) -> Option<Self> {
         let mut parts = text.split(';');
         if parts.next()? != "g1" {
             return None;
@@ -731,7 +1042,10 @@ mod tests {
             steps,
             [
                 block(0, BlockKind::Overdrive),
-                Step::Split { row: 1 },
+                Step::Split {
+                    row: 1,
+                    splitter: None
+                },
                 block(0, BlockKind::Amp),
                 block(1, BlockKind::Delay),
                 block(0, BlockKind::Cab),
@@ -739,7 +1053,10 @@ mod tests {
                     row: 1,
                     at_end: false
                 },
-                Step::Split { row: 2 },
+                Step::Split {
+                    row: 2,
+                    splitter: None
+                },
                 Step::Merge {
                     row: 2,
                     at_end: true
@@ -913,20 +1230,105 @@ mod tests {
     }
 
     #[test]
-    fn only_a_reverb_last_on_the_main_row_after_every_merge_is_stereo() {
+    fn a_grid_saved_before_stereo_keeps_its_last_reverb_stereo() {
+        let stereo = |text: &str| Grid::decode(text).expect(text).encode_wiring();
+        assert_eq!(stereo("g1;5;io;o0,a0,c0,-,-"), "w1");
+        assert_eq!(stereo("g1;5;io;o0,a0,c0,r1,r0"), "w1;r0:bb");
+        assert_eq!(stereo("g1;5;io;o0,a0,c0,-,r0;1-3:-,-,-"), "w1;r0:bb");
+        // A branch still runs beside it.
+        assert_eq!(stereo("g1;5;io;o0,a0,c0,-,r0;1-4:-,-,-,-"), "w1");
+        // Saved since, a mono one stays mono.
+        let g = Grid::decode_wired("g1;5;io;o0,a0,c0,-,r0", "w1").unwrap();
+        assert_eq!(g.ports(id(Reverb, 0)), None);
+    }
+
+    #[test]
+    fn a_new_block_is_mono_and_ports_follow_a_block_until_it_goes() {
         let mut g = Grid::default();
-        assert_eq!(g.stereo_reverb(), None, "the last block is the cabinet");
-        assert!(g.place(id(Reverb, 0), 0, 4));
-        assert_eq!(g.stereo_reverb(), Some(id(Reverb, 0)));
-        assert!(g.place(id(Reverb, 1), 0, 3));
-        assert_eq!(
-            g.stereo_reverb(),
-            Some(id(Reverb, 0)),
-            "the one before is mono"
+        let (delay, ports) = (
+            id(Delay, 0),
+            Ports {
+                input: Side::Both,
+                output: Side::Right,
+            },
         );
-        assert!(g.add_branch(Span { first: 1, last: 3 }));
-        assert_eq!(g.stereo_reverb(), Some(id(Reverb, 0)));
-        assert!(g.set_span(1, Span { first: 1, last: 4 }));
-        assert_eq!(g.stereo_reverb(), None, "a branch still runs beside it");
+        assert!(!g.set_ports(delay, Some(ports)), "not in the grid");
+        assert!(g.place(delay, 0, 3));
+        assert_eq!(g.ports(delay), None);
+        assert!(!g.set_ports(id(Amp, 0), Some(ports)), "an amp is mono");
+        assert!(g.set_ports(delay, Some(ports)));
+        assert!(g.move_block((0, 3), (0, 4)));
+        assert_eq!(g.encode_wiring(), "w1;d0:br");
+        let read = |w: &str| Grid::decode_wired(&g.encode(), w).unwrap();
+        assert_eq!(read(&g.encode_wiring()), g);
+        // Blocks that are not there, unknown ones and nonsense are skipped.
+        assert_eq!(read("w1;z9:bb;d1:bb;a0:bb;d;d0;d0:x;;d0:br;d300:bb"), g);
+        assert!(g.remove(0, 4) && g.place(delay, 0, 4));
+        assert_eq!(g.ports(delay), None);
+    }
+
+    #[test]
+    fn a_click_turns_a_side_on_or_off_but_never_both_off() {
+        use Side::*;
+        assert_eq!(Both.toggled(Right), Left);
+        assert_eq!(Left.toggled(Right), Both);
+        assert_eq!(Left.toggled(Left), Right);
+    }
+
+    #[test]
+    fn a_split_gives_its_branch_a_side_and_stereo_comes_back_where_they_meet() {
+        let mut g = Grid::decode_wired("g1;5;io;m0,y0,a0,d0,o0;2-2:a1", "w1;m0:bb;d0:bb").unwrap();
+        let wires = g.wires();
+        let main = |w: &Wires| [0, 1, 2, 3, 4].map(|c| w.before(0, c));
+        assert_eq!(main(&wires), [false, true, false, true, true]);
+        assert!(!wires.after(0, 4), "a drive is mono");
+        assert!(!wires.before(1, 2));
+        let right = Some(Lane {
+            split: 0,
+            right: true,
+        });
+        assert_eq!(wires.lane(1), right);
+        assert_eq!(wires.lane(0), None, "they met again");
+        // Up to Out, each stays on its side.
+        assert!(g.set_span(1, Span { first: 2, last: 4 }));
+        let wires = g.wires();
+        assert_eq!(wires.lane(1), right);
+        assert_eq!(wires.lane(0), None, "the delay made it stereo");
+        assert!(g.remove(0, 3));
+        assert!(g.wires().lane(0).is_some_and(|l| !l.right));
+        // Without its Split it is a branch like any other.
+        assert!(g.remove(0, 1));
+        assert_eq!(g.wires().lane(1), None);
+        assert!(g.wires().before(1, 2), "a copy of the stereo signal");
+    }
+
+    #[test]
+    fn a_split_stays_on_the_main_row_with_its_branch() {
+        let mut g = Grid::decode("g1;6;io;o0,y0,a0,c0,-,-;2-3:-,-").unwrap();
+        assert!(!g.move_block((0, 1), (1, 2)), "off the main row");
+        assert!(g.insert_col(Some(1)));
+        assert_eq!(g.span(1), Some(Span { first: 2, last: 4 }));
+        assert!(g.move_block((0, 1), (0, 0)));
+        assert_eq!(g.span(1), Some(Span { first: 1, last: 4 }));
+        assert!(g.has_split_branch(0));
+    }
+
+    #[test]
+    fn a_new_split_gets_a_branch() {
+        let spans = |text: &str, col| {
+            let mut g = Grid::decode(text).unwrap();
+            assert!(g.give_branch(col), "{text}");
+            (g.cols(), g.rows(), g.span(1).map(|s| (s.first, s.last)))
+        };
+        // Up to the delay; to Out; into a new column; one that starts there already.
+        assert_eq!(spans("g1;5;io;o0,y0,a0,c0,d0", 1), (5, 2, Some((2, 3))));
+        assert_eq!(spans("g1;3;io;y0,a0,c0", 0), (3, 2, Some((1, 2))));
+        assert_eq!(spans("g1;2;io;a0,y0", 1), (3, 2, Some((2, 2))));
+        assert_eq!(spans("g1;3;io;y0,a0,-;1-1:a1", 0), (3, 2, Some((1, 1))));
+        // No room: the grid is full.
+        let mut g = Grid::decode("g1;8;io;-,-,-,-,-,-,-,y0").unwrap();
+        assert!(!g.give_branch(7));
+        let mut g = Grid::decode("g1;3;io;y0,-,-;0-0:-;0-0:-;0-0:-").unwrap();
+        assert!(!g.give_branch(0));
     }
 }

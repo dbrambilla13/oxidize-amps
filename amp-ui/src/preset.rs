@@ -148,6 +148,12 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("band6", Binding::EqBand(6)),
             ("level", Binding::EqLevel),
         ],
+        BlockKind::Split => &[
+            ("mode", Binding::SplitMode),
+            ("crossover", Binding::SplitCrossover),
+            ("left", Binding::SplitLeft),
+            ("right", Binding::SplitRight),
+        ],
         BlockKind::Modulation => &[
             ("on", Binding::ModOn),
             ("kind", Binding::ModKind),
@@ -235,6 +241,7 @@ fn kind_name(kind: BlockKind) -> &'static str {
         BlockKind::Eq => "eq",
         BlockKind::Tone => "tone",
         BlockKind::FiveBand => "five_band",
+        BlockKind::Split => "split",
     }
 }
 
@@ -284,6 +291,9 @@ pub struct Preset {
     pub name: String,
     /// [`Grid::encode`].
     pub grid: String,
+    /// [`Grid::encode_wiring`]; files from before blocks could be stereo have none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub wiring: String,
     #[serde(default)]
     pub blocks: Vec<BlockState>,
     #[serde(default)]
@@ -508,7 +518,7 @@ impl Snapshot {
 impl Preset {
     /// The host's current sound, as scene 1.
     pub fn capture(host: &mut dyn Host, name: &str) -> Self {
-        let grid = grid_text(&host.grid());
+        let chain = host.grid();
         let Snapshot {
             blocks,
             globals,
@@ -517,7 +527,8 @@ impl Preset {
         Self {
             version: VERSION,
             name: name.to_string(),
-            grid,
+            grid: grid_text(&chain),
+            wiring: chain.encode_wiring(),
             blocks,
             globals,
             scenes: BTreeMap::new(),
@@ -528,7 +539,7 @@ impl Preset {
     /// The grid, with every block this version cannot play as missing: also one that only a
     /// scene sets to an unknown style or type, so that no scene is lost. `None` if unreadable.
     pub fn chain(&self) -> Option<Grid> {
-        let mut grid = Grid::decode(&self.grid)?;
+        let mut grid = Grid::decode_wired(&self.grid, &self.wiring)?;
         let scenes = self.scenes.values().flat_map(|s| &s.blocks);
         for b in self.blocks.iter().chain(scenes) {
             if let Some(id) = b.id().filter(|_| !b.playable()) {
@@ -577,6 +588,7 @@ impl Preset {
     pub fn same(&self, other: &Self) -> bool {
         self.name == other.name
             && self.grid == other.grid
+            && self.full_wiring() == other.full_wiring()
             && self.base().same(&other.base())
             && self.scenes.len() == other.scenes.len()
             && self
@@ -585,11 +597,17 @@ impl Preset {
                 .all(|(n, s)| other.scenes.get(n).is_some_and(|o| s.same(o)))
     }
 
+    /// The wiring with what a file from before it means spelled out.
+    fn full_wiring(&self) -> Option<String> {
+        self.chain().map(|g| g.encode_wiring())
+    }
+
     /// Write the host's sound (`live`, with its `grid`) into scene `n`. The chain and the
     /// cabinets belong to the whole preset: a block or an IR changed while in scene `n` reaches
     /// every scene.
     pub fn track(&mut self, n: usize, live: &Snapshot, grid: &Grid) {
         self.grid = grid_text(grid);
+        self.wiring = grid.encode_wiring();
         // A missing block taken out of the chain leaves every scene.
         let scenes = self.scenes.values_mut().map(|s| &mut s.blocks);
         for blocks in scenes.chain([&mut self.blocks]) {
@@ -951,6 +969,23 @@ mod tests {
         assert_eq!(b.values[&(BlockKind::Amp, 0, Binding::Output)], 0.25);
         assert_eq!(b.values[&(BlockKind::Amp, 0, Binding::GateOn)], 1.0);
         assert_eq!(Preset::capture(&mut b, "Lead"), preset);
+    }
+
+    #[test]
+    fn a_preset_keeps_what_is_stereo_and_an_old_one_opens_unedited() {
+        let mut m = sample();
+        m.grid = Grid::decode_wired("g1;4;io;y0,d0,-,r0;1-1:-", "w1;d0:bb").unwrap();
+        let preset = Preset::capture(&mut m, "Wide");
+        assert_eq!(preset.chain(), Some(m.grid));
+        // From before: its last reverb is stereo, and tracking the host does not edit it.
+        let mut old = preset.clone();
+        old.wiring = String::new();
+        old.apply(&mut m);
+        assert_eq!(m.grid.encode_wiring(), "w1;r0:bb");
+        let mut live = old.clone();
+        live.track(0, &Snapshot::capture(&mut m, true), &m.grid);
+        assert!(live.same(&old) && !live.same(&preset));
+        assert!(!serde_json::to_string(&old).unwrap().contains("wiring"));
     }
 
     #[test]

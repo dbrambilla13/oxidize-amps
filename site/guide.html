@@ -57,9 +57,12 @@
       <li>The window is a grid of blocks between <b>In</b> and <b>Out</b>; the signal flows left to right.</li>
       <li><b>Click</b> a block to open its panel; click the blurred chain around it to go back.</li>
       <li><b>Drag</b> a block to another cell to change the order. The <b>+</b> of an empty cell adds a block: pick a category, then a model. <b>×</b> takes it out.</li>
-      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cab, IR, delay, modulation, reverb) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
+      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cab, IR, delay, modulation, reverb, split) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. Add or remove columns and branches with <b>+</b> and <b>−</b>.</li>
+      <li><b>Mono or stereo</b>: delay, modulation, reverb, EQ, cab and IR blocks can be either; choose above the block's panel. A new block starts mono. Pedals and amps are always mono. For now a stereo block treats both sides alike; only the reverb spreads out by itself.</li>
+      <li><b>Stereo wires</b> are drawn double. When one enters a mono block, left and right are blended into one: the wire closes on a <b>Σ</b>.</li>
+      <li><b>L and R</b>: a stereo block has two dots at each end, left above and right below. Click one to disconnect that side, click again to bring it back.</li>
       <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabs, 2 IRs, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
       <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default.</li>
     </ul>
@@ -181,7 +184,11 @@
     </div>
     <div class="card">
       <h3>Reverb</h3>
-      <p>Four types: <b>Spring</b> (the tube-driven spring tank of a 1960s American amp, with its drip and splash), <b>Room</b>, <b>Plate</b> and <b>Hall</b>. <b>Decay</b>, <b>Tone</b>, <b>Mix</b>. A reverb at the end of the main row, after every branch has merged, is stereo; anywhere else it is mono, like a reverb pedal.</p>
+      <p>Four types: <b>Spring</b> (the tube-driven spring tank of a 1960s American amp, with its drip and splash), <b>Room</b>, <b>Plate</b> and <b>Hall</b>. <b>Decay</b>, <b>Tone</b>, <b>Mix</b>. Set it to <b>Stereo</b> for a wide reverb, at the end of the chain; in <b>Mono</b> it works like a reverb pedal.</p>
+    </div>
+    <div class="card">
+      <h3>Split</h3>
+      <p>Sends the signal down two paths, for example into two different amps, up to two in the chain. Adding one also adds the second path. <b>L / R</b> gives both paths the same mono signal, or takes a stereo one apart into left and right; where the paths meet again, the first is on the left and the second on the right. <b>Frequency</b> sends the lows down one path and the highs down the other, cut at <b>Crossover</b>, and brings both back to the centre. Each path has a level here, before its blocks, and its own <b>level</b> and <b>pan</b> under the chain, where it comes back: the pan moves the second path anywhere between left and right.</p>
     </div>
     <div class="card">
       <h3>Graphic EQ</h3>

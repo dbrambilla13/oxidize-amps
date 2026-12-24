@@ -858,13 +858,11 @@ fixed, read by each type its own way. Off by default.
 ## Reverb
 
 The reverb block (`amp-core/src/reverb.rs`) sits wherever it is placed in the grid, before
-the Out filters. It goes in mono and comes out stereo when the output has two channels: each
-side reads the reverb from its own decorrelated taps. The dry signal always passes whole; Mix
+the Out filters. In stereo (see "Mono and stereo") each
+side reads the reverb from its own decorrelated taps, fed by the average of the two inputs. The dry signal always passes whole; Mix
 adds the reverb (squared curve: at noon the reverb is at −12 dB). Off by default; in the grid
-it is a pedal 1 wide, up to 4 copies, in any row and column. Only the one at the end of the
-main row comes out stereo, once all branches have merged (`Grid::stereo_reverb`): no mono
-block follows it. The others work in mono, like a reverb pedal in front of the amp or in a
-branch.
+it is a pedal 1 wide, up to 4 copies, in any row and column. In mono it is like a
+reverb pedal in front of the amp or in a branch.
 
 In a reverb the sound comes not from a circuit but from springs, plates or rooms, so the
 approach is hybrid (decided with Daniele on 17/12/2026): the schematic where there is one, a
@@ -1084,9 +1082,8 @@ Rules of the audio path (`Amp::process` and everything it calls):
   `assert_process_allocs` aborts whoever allocates;
 - buffers are sized in `Amp::new` / `Amp::set_sample_rate`;
 - every control is smoothed (`Smoothed`), so turning a knob does not click;
-- mono processing: on a stereo track (or in the app with a two-input interface) the plugin
-  processes the channel chosen with **Input channel** (Input 1 or Input 2, id `inch`) and
-  copies it to every output. Layouts: 1→1, 2→2 and 1→2.
+- mono input: on a stereo track (or in the app with a two-input interface) the plugin
+  processes the channel chosen with **Input channel** (Input 1 or Input 2, id `inch`). Layouts: 1→1, 2→2 and 1→2.
 
 ## Tuner
 
@@ -1112,8 +1109,8 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 
 | Rule | Why |
 | --- | --- |
-| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs, 2 3-band EQs and 2 5-band EQs | each copy has its own host parameters, which must be fixed |
-| parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; only the reverb at the end of the main row after all branches have merged is stereo, the other blocks are mono |
+| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs, 2 3-band EQs, 2 5-band EQs and 2 Splits | each copy has its own host parameters, which must be fixed |
+| parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; pedals and amps are mono, the others mono or stereo by choice (see "Mono and stereo") |
 | any block can be removed, the amp too | a block outside the grid is bypassed; its parameters remain |
 
 **Two views.** In the **chain** view each block is a simple tile, one unit high and as wide
@@ -1124,8 +1121,8 @@ removes it, the + of an empty cell adds a block and a right click on a block swa
 the same menu (a submenu of models per kind; a new block takes its kind's first free copy,
 switched on); In and Out can be removed and come
 back with "+ IN" / "+ OUT". Under the grid: "−" under an empty column removes it, "+ COLUMN"
-adds one before the Out, "+ BRANCH" adds a branch over every column before the stereo reverb
-(all of them, if there is none). Above each branch, "‹ ›" move where it splits off and where
+adds one before the Out, "+ BRANCH" adds a branch over every column before a reverb
+that ends the main row (all of them, if there is none). Above each branch, "‹ ›" move where it splits off and where
 it merges back; "×" removes an empty branch. Further down, for each path, level
 (−30…+6 dB) and pan, by dragging sideways (double click: default value). If the chain does
 not fit in the window it scrolls along the x axis (wheel or drag). A click on a block grows
@@ -1175,12 +1172,12 @@ the Out.
 | --- | --- |
 | rows | up to 4: the main one and 3 branches |
 | columns | up to 8, In and Out excluded |
-| block width (height always 1) | In and Out ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
-| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, 5-band EQ 2, each with its own parameters (host parameters must be fixed) |
+| block width (height always 1) | In, Out and Split ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
+| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, 5-band EQ 2, Split 2, each with its own parameters (host parameters must be fixed) |
 | block off | always bypass, the amp too: the signal passes clean |
 | branch merge | level and pan per branch |
 
-The grid holds only where the blocks are (`amp_ui::grid`); on/off and the branch mix are
+The grid holds only where the blocks are and which are stereo (`amp_ui::grid`); on/off and the branch mix are
 host parameters, so they can be automated. It is saved in the project as text
 (`persist = "grid"`, `Grid::encode`, which starts with the version `g1`); a project saved
 with the rack (`persist = "rack"`, kept only to open them) opens with
@@ -1191,12 +1188,45 @@ grid itself (it is `Copy`) with `try_lock`, keeping the previous one if the lock
 **Paths** (`amp_ir::rig`, `amp_core::mix`). The plugin and the app run the grid with the
 same `Rig`: the gate, then column by column (`Grid::for_each_step`) the branches starting
 there take a copy of the main row's signal, the row's and branches' blocks run, and the
-branches ending there are added to the main row at their level, in mono. A branch that
+branches ending there are added to the main row at their level; if either is stereo, or the
+branch comes from a Split, with their pan too. A branch that
 reaches the last column goes to the Out next to the main row: there each path also has its
-pan (constant power, the centre at unity gain on each side), and the output is stereo. With
-the reverb, the main row's pan balances the two sides of its stereo signal. On a mono output
-everything is summed. New host parameters: `row0_lvl`…`row3_lvl`, `row0_pan`…`row3_pan`
+pan (constant power, the centre at unity gain on each side), and the output is stereo. The pan of a
+stereo path balances its two sides. On a mono output the two sides are averaged. New host parameters: `row0_lvl`…`row3_lvl`, `row0_pan`…`row3_pan`
 (row 0 the main one).
+
+**Mono and stereo** (DBR-287; decisions by Daniele, 24/12/2026). Pedals and amps are mono. Delay,
+modulation, reverb, the EQs, Cab and IR are mono or stereo, chosen above the block's panel; a
+new one starts mono, even after a stereo one. A stereo block runs the same processing on each
+side with the same settings (only the reverb has two sides of its own): what each effect should
+do in stereo is still open (DBR-292). An IR file with two channels is still averaged.
+
+- **Wires**: a stereo one is drawn double, in amber. Stereo into a mono block is averaged
+  (`(L + R) / 2`, so the same signal on both sides keeps its level), marked Σ.
+- **Ports** (`Ports`): the input and the output of a stereo block each connect both sides, or the
+  left or the right alone. Two dots at each end, L above and R below; a click on that half of the
+  edge turns one on or off, and turning off the last one turns on the other. A mono signal feeds
+  every side that is on; a side that is off gets silence; one side alone goes on as mono.
+- **Split** (`amp_core::split`, only on the main row): the main row goes on as the left path and
+  the branches that start right after it carry the right one, so two different amps can take the
+  two sides. Adding a Split adds its branch, up to the first delay, modulation or reverb. **L / R**
+  sends a mono signal to both paths and takes a stereo one apart; the paths go back to their
+  sides. **Frequency** cuts the average of the input in two bands (Linkwitz-Riley, 24 dB per octave,
+  60 Hz to 6 kHz, 500 Hz by default), lows left and highs right, and both go back to the centre.
+  Each path has a level, before its blocks; the usual level and pan act where it merges. That
+  pan starts from the path's own side and still reaches every place (`mix::pan_from`), and the
+  strip under the grid shows where it ends up. Where a branch merges before Out only the
+  branch's pan counts: the main row keeps its side.
+- **Host parameters**: `split_mode`, `split_hz`, `split_l`, `split_r`; the second's are `split2_…`.
+- **Saved** beside the grid, never in it, so older versions still read the grid: `Grid::encode_wiring`
+  (`w1;d0:br` is delay 1, both in, right out) in the presets' `wiring` and the app's settings; in
+  the plugin's state (`persist = "wiring"`) with the grid it belongs to, because an older version
+  would change the grid and leave it. With no wiring the rule from before blocks could be stereo
+  applies: only a reverb that ends the main row after every branch has merged is stereo
+  (`Grid::last_reverb`). Old projects and presets sound as before.
+- Scenes share the wiring, like the grid.
+- **Cost**: a stereo block costs twice a mono one, except the reverb. With delay and reverb in
+  stereo on two amps it was under one point of a 64-sample block at 96 kHz.
 
 **Changing the grid while playing.** Moving, adding or removing a block changes what every
 block downstream receives, and their states (filters, supply, delay lines) belong to the old
@@ -1340,7 +1370,7 @@ of lines would do; the faces stay.
 
 ## Cabinet
 
-After the power amp, if an IR is loaded, `amp_core::Cabinet` convolves it with no latency:
+After the power amp, if an IR is loaded, `amp_core::Cabinet` convolves it with no latency (in stereo, each side with a history of its own):
 the IR's first 128 samples as a direct FIR, the rest in 128-sample partitions convolved in
 frequency (uniform overlap-save, 256-point FFT), each one block later, that is exactly when
 its output is needed. The cost is a couple of FFTs and one complex multiplication per

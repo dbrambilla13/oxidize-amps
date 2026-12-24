@@ -3,14 +3,15 @@
 //! - **Chain**: every block a plain tile, one unit high and as wide as its [`Width`]: its name,
 //!   a small drawing, what it is set to and its power switch (off is bypass). Tiles are moved by
 //!   dragging them onto another cell, taken out with ×, added with the + of an empty cell. In and
-//!   Out sit at the two ends and can be taken out too.
+//!   Out sit at the two ends and can be taken out too. A stereo wire is drawn double, and a
+//!   stereo block has a dot per side at each end: L above, R below, a click turns one on or off.
 //! - **Module**: a click on a tile zooms it into the block's face, which fills the view and is the
-//!   only thing shown; its controls work. ‹ › (or the arrow keys) go to the next block, Chain
+//!   only thing shown; its controls work, with Mono or Stereo above it. ‹ › (or the arrow keys) go to the next block, Chain
 //!   (or Escape) back.
 
 use amp_core::{Archetype, SimControl};
 use amp_ui::grid::END_WIDTH;
-use amp_ui::{Binding, BlockId, BlockKind, Face, Grid, Host, Span, faces};
+use amp_ui::{Binding, BlockId, BlockKind, Face, Grid, Host, Ports, Side, Span, Wires, faces};
 use egui::{
     Align2, CornerRadius, FontId, Id, Key, LayerId, Mesh, Order, Painter, Pos2, Rect, Response,
     Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
@@ -27,6 +28,9 @@ const NAV_H: f32 = 40.0;
 const UNIT: f32 = 100.0;
 const WIRE: f32 = 28.0;
 const ROW_GAP: f32 = 36.0;
+/// How far the two lines of a stereo wire run from its centre, and their dots' radius.
+const SIDE: f32 = 8.0;
+const DOT: f32 = 3.8;
 /// Room left of In and right of Out when they are taken out: the + that brings them back.
 const STUB: f32 = 30.0;
 /// Under the rows: the column and branch buttons, then each path's level and pan.
@@ -215,6 +219,7 @@ fn title(item: Item, host: &dyn Host) -> String {
                 BlockKind::Eq => "GRAPHIC EQ".into(),
                 BlockKind::Tone => "3-BAND EQ".into(),
                 BlockKind::FiveBand => "5-BAND EQ".into(),
+                BlockKind::Split => "SPLIT".into(),
             };
             // Copies after the first carry their number, but not a pedal with a name of its own.
             let own_name = pedal_name(id.kind, host) != id.kind.display_name();
@@ -232,6 +237,11 @@ fn pick(host: &mut dyn Host, item: Item) {
     if let Item::Block(id) = item {
         host.select(id);
     }
+}
+
+/// Whether the selected Split sends its paths back to the sides, not to the centre.
+fn by_side(host: &dyn Host) -> bool {
+    host.value(Binding::SplitMode) < 0.5
 }
 
 /// What the block is set to, in a line or two.
@@ -296,6 +306,9 @@ fn detail(item: Item, host: &dyn Host) -> String {
                 fmt(B::SimCab(SimControl::Speaker))
             ),
             BlockKind::Reverb => fmt(B::ReverbType),
+            // Its tile is half a unit wide.
+            BlockKind::Split if by_side(host) => fmt(B::SplitMode),
+            BlockKind::Split => fmt(B::SplitCrossover),
             BlockKind::Modulation => id.kind.display_name().into(),
             BlockKind::Tone => {
                 if on(B::ToneOn) {
@@ -488,7 +501,29 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
                 _ => {}
             }
         }
-        draw_face(ui, host, &Draw { p, editable }, xf, &face, id.with(item));
+        let above = pos2(rect.center().x, rect.top() - 15.0);
+        draw_face(
+            ui,
+            host,
+            &Draw {
+                p: p.clone(),
+                editable,
+            },
+            xf,
+            &face,
+            id.with(item),
+        );
+        if let Item::Block(block) = item
+            && block.kind.can_be_stereo()
+            && editable
+            && let Some(stereo) =
+                mono_stereo(ui, &p, above, grid.ports(block).is_some(), id.with(item))
+        {
+            let mut g = grid;
+            if g.set_ports(block, stereo.then(Ports::default)) {
+                host.set_grid(g);
+            }
+        }
     }
 
     nav_bar(ui, host, nav, &grid, &mut new_view, t, id);
@@ -552,54 +587,8 @@ fn draw_chain(
     id: Id,
 ) -> Option<Grid> {
     let s = camera.scale;
-    let y = layout.row_top(0) + UNIT / 2.0;
-    let wire = Stroke::new(1.2_f32, GREY);
-    // Wires along the main row: from each piece to the next.
-    let mut edges = vec![layout.input.right()];
-    for &(x, w) in &layout.cols {
-        edges.push(x);
-        edges.push(x + w);
-    }
-    edges.push(layout.output.left());
-    for pair in edges.chunks(2) {
-        if let [a, b] = *pair {
-            arrow(
-                p,
-                camera.p(pos2(a + 2.0, y)),
-                camera.p(pos2(b - 2.0, y)),
-                wire,
-            );
-        }
-    }
-    // Inside a column, the wire runs under an empty cell or a narrow block.
-    for (c, &(x, w)) in layout.cols.iter().enumerate() {
-        let cell = layout.cell(grid, 0, c);
-        if grid.is_empty(0, c) {
-            p.line_segment(
-                [camera.p(pos2(x, y)), camera.p(pos2(x + w, y))],
-                Stroke::new(1.0_f32, DIM),
-            );
-        } else {
-            for (a, b) in [(x, cell.left()), (cell.right(), x + w)] {
-                if b > a {
-                    p.line_segment([camera.p(pos2(a, y)), camera.p(pos2(b, y))], wire);
-                }
-            }
-        }
-    }
-    // Branches: down from the main row before their span, up after it.
-    for r in 1..layout.rows {
-        let Some(span) = grid.span(r) else { continue };
-        let (x0, _) = layout.cols[span.first as usize];
-        let (x1, w1) = layout.cols[span.last as usize];
-        let (a, b) = (x0 - WIRE / 2.0, x1 + w1 + WIRE / 2.0);
-        let yr = layout.row_top(r) + UNIT / 2.0;
-        let pts = [pos2(a, y), pos2(a, yr), pos2(b, yr), pos2(b, y)];
-        let pts: Vec<Pos2> = pts.iter().map(|&q| camera.p(q)).collect();
-        p.line_segment([pts[0], pts[1]], wire);
-        p.line_segment([pts[1], pts[2]], wire);
-        p.line_segment([pts[2], pts[3]], wire);
-    }
+    let wires = grid.wires();
+    let sums = draw_wires(host, p, camera, layout, grid, &wires);
 
     let mut changed = None;
     // The ends.
@@ -709,12 +698,29 @@ fn draw_chain(
                                     host.select(id);
                                     set_model(host, kind, i);
                                 } else {
+                                    if kind == BlockKind::Split {
+                                        g.give_branch(c);
+                                    }
                                     set_up(host, id, i);
                                     changed = Some(g);
                                 }
                             }
                         }
                         None => {}
+                    }
+                    if let Some(ports) = grid.ports(block)
+                        && let Some(ports) = port_dots(ui, &tp, rect, s, ports, live, cell_id)
+                    {
+                        let mut g = *grid;
+                        if g.set_ports(block, Some(ports)) {
+                            changed = Some(g);
+                        }
+                    }
+                    if r == 0 && grid.has_split_branch(c) {
+                        for side in [-SIDE, SIDE] {
+                            let at = pos2(rect.right(), rect.center().y + side * s);
+                            tp.circle_filled(at, DOT * s, ACCENT);
+                        }
                     }
                 }
                 None if !grid.is_empty(r, c) => {
@@ -723,13 +729,16 @@ fn draw_chain(
                         tp.multiply_opacity(0.3);
                     }
                     let mut g = *grid;
-                    match missing_tile(ui, host, &tp, rect, s, live, cell_id, grid) {
+                    match missing_tile(ui, host, &tp, rect, s, live, cell_id, grid, r == 0) {
                         Some(Action::Lift) => {
                             ui.data_mut(|d| d.insert_temp(drag_id, (r, c)));
                         }
                         Some(Action::Remove) if g.remove(r, c) => changed = Some(g),
                         Some(Action::Swap(kind, i)) => {
                             if let Some(id) = g.replace(r, c, kind) {
+                                if kind == BlockKind::Split {
+                                    g.give_branch(c);
+                                }
                                 set_up(host, id, i);
                                 changed = Some(g);
                             }
@@ -738,11 +747,14 @@ fn draw_chain(
                     }
                 }
                 None => {
-                    if let Some((kind, i)) = empty(ui, host, p, rect, grid, live, cell_id)
+                    if let Some((kind, i)) = empty(ui, host, p, rect, grid, live, cell_id, r == 0)
                         && let Some(block) = grid.free_copy(kind)
                     {
                         let mut g = *grid;
                         if g.place(block, r, c) {
+                            if kind == BlockKind::Split {
+                                g.give_branch(c);
+                            }
                             set_up(host, block, i);
                             changed = Some(g);
                         }
@@ -756,7 +768,12 @@ fn draw_chain(
         if let Some(g) = edit_grid(ui, p, camera, layout, grid, id) {
             changed = Some(g);
         }
-        mixer(ui, host, p, camera, layout, grid, id);
+        mixer(ui, host, p, camera, layout, grid, &wires, id);
+        for (k, &at) in sums.iter().enumerate() {
+            let hit = Rect::from_center_size(at, Vec2::splat(14.0 * s));
+            ui.interact(hit, id.with(("sum", k)), Sense::hover())
+                .on_hover_text("Stereo into a mono block: left and right are averaged");
+        }
     }
 
     // The tile being dragged follows the pointer; letting go over a cell moves it there.
@@ -774,7 +791,16 @@ fn draw_chain(
             let on = face_of(item, host)
                 .power
                 .is_none_or(|b| host.value(b) > 0.5);
-            draw_tile(&gp, host, ghost, s, item, on, false);
+            draw_tile(
+                &gp,
+                host,
+                ghost,
+                s,
+                item,
+                on,
+                false,
+                grid.ports(block).is_some(),
+            );
         }
         if released || !live {
             ui.data_mut(|d| d.remove::<(usize, usize)>(drag_id));
@@ -843,9 +869,9 @@ fn edit_grid(
     if grid.rows() < amp_ui::grid::MAX_ROWS {
         let at = pos2(layout.input.left() + 50.0, below + 26.0);
         if small_button(ui, p, camera, at, wide, id.with("row+"), "+ BRANCH") {
-            // Over every column before the stereo reverb, so that it stays stereo.
+            // Over every column before a reverb at the end, so that it hears both paths.
             let end = grid
-                .stereo_reverb()
+                .last_reverb()
                 .and_then(|id| grid.position(id))
                 .map_or(grid.cols(), |(_, c)| c);
             if end > 0 {
@@ -893,7 +919,9 @@ fn edit_grid(
 }
 
 /// Each path's level and pan, in a strip under the grid: the main row's at Out, a branch's
-/// where it merges (its pan counts when it runs on to Out).
+/// where it merges (its pan counts when it runs on to Out or joins in stereo). A path of a
+/// Split shows the place it ends up, which starts from its own side.
+#[allow(clippy::too_many_arguments)]
 fn mixer(
     ui: &mut Ui,
     host: &mut dyn Host,
@@ -901,6 +929,7 @@ fn mixer(
     camera: &Camera,
     layout: &Layout,
     grid: &Grid,
+    wires: &Wires,
     id: Id,
 ) {
     let y = layout.rows_bottom() + 60.0;
@@ -919,19 +948,35 @@ fn mixer(
             font.clone(),
             GREY,
         );
+        let mut from = 0.0;
+        if let Some(lane) = wires.lane(r) {
+            host.select(BlockId::new(BlockKind::Split, lane.split));
+            if by_side(host) {
+                from = amp_core::SplitMode::Sides.home(lane.right);
+            }
+        }
         for (k, binding) in [Binding::PathLevel(r as u8), Binding::PathPan(r as u8)]
             .into_iter()
             .enumerate()
         {
             let center = camera.p(pos2(x + 110.0 + k as f32 * 70.0, y));
             let rect = Rect::from_center_size(center, vec2(58.0, 18.0));
-            drag_value(ui, host, p, rect, id.with(("mix", r, k)), binding);
+            drag_value(ui, host, p, rect, id.with(("mix", r, k)), binding, from);
         }
     }
 }
 
-/// A value dragged sideways; a double click brings it back to its default.
-fn drag_value(ui: &mut Ui, host: &mut dyn Host, p: &Painter, rect: Rect, id: Id, binding: Binding) {
+/// A value dragged sideways; a double click brings it back to its default. A pan is shown as
+/// where it takes a path that starts at `from`.
+fn drag_value(
+    ui: &mut Ui,
+    host: &mut dyn Host,
+    p: &Painter,
+    rect: Rect,
+    id: Id,
+    binding: Binding,
+    from: f32,
+) {
     let response = ui.interact(rect, id, Sense::click_and_drag());
     let mut value = host.value(binding);
     if response.drag_started() {
@@ -959,13 +1004,358 @@ fn drag_value(ui: &mut Ui, host: &mut dyn Host, p: &Painter, rect: Rect, id: Id,
         Stroke::new(1.0_f32, edge),
         StrokeKind::Inside,
     );
+    let scale = binding.scale();
+    let shown = if matches!(binding, Binding::PathPan(_)) {
+        scale.travel(amp_core::mix::pan_from(from, scale.plain(value)))
+    } else {
+        value
+    };
     p.text(
         rect.center(),
         Align2::CENTER_CENTER,
-        binding.scale().format(value),
+        scale.format(shown),
         FontId::monospace(10.0),
         WHITE,
     );
+}
+
+/// Lines between two points of the chain, in its units.
+struct Pen<'a> {
+    p: &'a Painter,
+    camera: &'a Camera,
+}
+
+impl Pen<'_> {
+    fn line(&self, points: &[Pos2], colour: egui::Color32) {
+        let points = points.iter().map(|&q| self.camera.p(q)).collect();
+        self.p
+            .add(Shape::line(points, Stroke::new(1.3_f32, colour)));
+    }
+
+    /// Along `y`, from `a` to `b` (x and offset from `y`), with the step in the middle.
+    fn strand(&self, y: f32, a: (f32, f32), b: (f32, f32), colour: egui::Color32) {
+        let mid = (a.0 + b.0) / 2.0;
+        let half = ((b.1 - a.1).abs() / 2.0).min((b.0 - a.0) / 2.0);
+        self.line(
+            &[
+                pos2(a.0, y + a.1),
+                pos2(mid - half, y + a.1),
+                pos2(mid + half, y + b.1),
+                pos2(b.0, y + b.1),
+            ],
+            colour,
+        );
+    }
+
+    /// Both sides of a stereo wire, straight.
+    fn pair(&self, y: f32, a: f32, b: f32, colour: egui::Color32) {
+        for side in [-SIDE, SIDE] {
+            self.line(&[pos2(a, y + side), pos2(b, y + side)], colour);
+        }
+    }
+}
+
+/// Every wire: single where the signal is mono, double where it is stereo. Returns where a
+/// stereo wire is summed into a mono block, on screen.
+fn draw_wires(
+    host: &mut dyn Host,
+    p: &Painter,
+    camera: &Camera,
+    layout: &Layout,
+    grid: &Grid,
+    wires: &Wires,
+) -> Vec<Pos2> {
+    let pen = Pen { p, camera };
+    let cols = grid.cols();
+    let y_of = |r: usize| layout.row_top(r) + UNIT / 2.0;
+    // The middle of the space before a column, where branches leave and join.
+    let mid = |c: usize| layout.cols.get(c).map_or(layout.output.left(), |c| c.0) - WIRE / 2.0;
+    let left = |r: usize, c: usize| match layout.cols.get(c) {
+        None => layout.output.left(),
+        Some(&(x, _)) if grid.is_empty(r, c) => x,
+        _ => layout.cell(grid, r, c).left(),
+    };
+    let right = |r: usize, c: usize| {
+        let (x, w) = layout.cols[c];
+        if grid.is_empty(r, c) {
+            x + w
+        } else {
+            layout.cell(grid, r, c).right()
+        }
+    };
+    // Whether a path comes back to a side of its own.
+    let mut to_side = [false; amp_ui::grid::MAX_ROWS];
+    for (row, to_side) in to_side.iter_mut().enumerate().skip(1) {
+        if let Some(lane) = wires.lane(row) {
+            host.select(BlockId::new(BlockKind::Split, lane.split));
+            *to_side = by_side(host);
+        }
+    }
+    let joins = |c: usize| {
+        (1..grid.rows()).filter(move |&r| grid.span(r).is_some_and(|s| s.last as usize + 1 == c))
+    };
+
+    // Out of the block in column `c` and up to `end`: straight if stereo, else to `to`.
+    let depart = |r: usize, c: usize, end: f32, to: &[f32]| {
+        let (y, x) = (y_of(r), right(r, c));
+        if r == 0 && grid.has_split_branch(c) {
+            pen.strand(y, (x, -SIDE), (end, 0.0), GREY);
+        } else if wires.after(r, c) {
+            pen.pair(y, x, end, ACCENT);
+        } else {
+            let from = match grid.get(r, c).and_then(|id| grid.ports(id)) {
+                Some(ports) if ports.output == Side::Left => -SIDE,
+                Some(_) => SIDE,
+                None => 0.0,
+            };
+            for &to in to {
+                pen.strand(y, (x, from), (end, to), GREY);
+            }
+        }
+    };
+    let mut sums = Vec::new();
+    // Into column `c` (Out after the last) from `start`.
+    let mut arrive = |r: usize, c: usize, start: f32, wide: bool| {
+        let (y, x) = (y_of(r), left(r, c));
+        let block = (c < cols).then(|| grid.get(r, c)).flatten();
+        if let Some(ports) = block.and_then(|id| grid.ports(id)) {
+            for (side, on) in [(-SIDE, ports.input.left()), (SIDE, ports.input.right())] {
+                if wide {
+                    let colour = if on { ACCENT } else { DIM };
+                    pen.line(&[pos2(start, y + side), pos2(x, y + side)], colour);
+                } else if on {
+                    pen.strand(y, (start, 0.0), (x, side), GREY);
+                }
+            }
+        } else if !wide {
+            arrow(
+                p,
+                camera.p(pos2(start, y)),
+                camera.p(pos2(x - 2.0, y)),
+                Stroke::new(1.3_f32, GREY),
+            );
+        } else if block.is_some_and(|id| id.kind != BlockKind::Split) {
+            let at = x - 5.0;
+            for side in [-SIDE, SIDE] {
+                pen.line(&[pos2(start, y + side), pos2(at, y)], ACCENT);
+            }
+            sums.push(camera.p(pos2(at, y)));
+        } else {
+            pen.pair(y, start, x, ACCENT);
+        }
+    };
+
+    for r in 0..grid.rows() {
+        let Some(span) = grid.span(r) else { continue };
+        for c in span.first as usize..=span.last as usize {
+            // Under an empty cell the wire runs on.
+            if grid.is_empty(r, c) {
+                let (a, b, y) = (left(r, c), right(r, c), y_of(r));
+                if wires.before(r, c) {
+                    pen.pair(y, a, b, ACCENT.gamma_multiply(0.4));
+                } else {
+                    pen.line(&[pos2(a, y), pos2(b, y)], DIM);
+                }
+            }
+            if c > span.first as usize && r > 0 {
+                depart(r, c - 1, mid(c), &[0.0]);
+                arrive(r, c, mid(c), wires.before(r, c));
+            }
+        }
+    }
+    let y = y_of(0);
+    for c in 0..=cols {
+        // At Out, a branch still to join is panned, so the main row is stereo from there.
+        let joined = joins(c).next().is_some();
+        let wide = if c < cols {
+            wires.before(0, c)
+        } else {
+            wires.after(0, cols - 1) || joined
+        };
+        if c == 0 {
+            pen.line(&[pos2(layout.input.right(), y), pos2(mid(0), y)], GREY);
+        } else {
+            let to: &[f32] = if !wide {
+                &[0.0]
+            } else if joins(c).any(|r| to_side[r]) {
+                &[-SIDE]
+            } else {
+                &[-SIDE, SIDE]
+            };
+            depart(0, c - 1, mid(c), to);
+        }
+        arrive(0, c, mid(c), wide);
+    }
+    // Branches: down from the main row before their span, up after it. A stereo one goes down
+    // and up as two lines that do not cross.
+    let d = SIDE / 2.0;
+    for (r, &own_side) in to_side.iter().enumerate().take(grid.rows()).skip(1) {
+        let Some(span) = grid.span(r) else { continue };
+        let (first, last) = (span.first as usize, span.last as usize);
+        let yr = y_of(r);
+        let m = mid(first);
+        if first > 0 && grid.has_split_branch(first - 1) {
+            let x = right(0, first - 1);
+            let points = [pos2(x, y + SIDE), pos2(m, y + SIDE), pos2(m, yr)];
+            pen.line(&points, GREY);
+            arrive(r, first, m, false);
+        } else if wires.before(r, first) {
+            pen.line(&[pos2(m + d, y - SIDE), pos2(m + d, yr - SIDE)], ACCENT);
+            let points = [
+                pos2(m - d, y + SIDE),
+                pos2(m - d, yr + SIDE),
+                pos2(m + d, yr + SIDE),
+            ];
+            pen.line(&points, ACCENT);
+            arrive(r, first, m + d, true);
+        } else {
+            pen.line(&[pos2(m, y), pos2(m, yr)], GREY);
+            arrive(r, first, m, false);
+        }
+        let m = mid(last + 1);
+        if wires.after(r, last) {
+            depart(r, last, m - d, &[]);
+            pen.line(&[pos2(m - d, yr - SIDE), pos2(m - d, y - SIDE)], ACCENT);
+            let points = [
+                pos2(m - d, yr + SIDE),
+                pos2(m + d, yr + SIDE),
+                pos2(m + d, y + SIDE),
+            ];
+            pen.line(&points, ACCENT);
+        } else {
+            depart(r, last, m, &[0.0]);
+            let wide = last + 1 == cols || wires.before(0, last + 1);
+            let up = match (wide, own_side) {
+                (false, _) => 0.0,
+                (true, true) => SIDE,
+                (true, false) => -SIDE,
+            };
+            pen.line(&[pos2(m, yr), pos2(m, y + up)], GREY);
+        }
+    }
+    for &at in &sums {
+        let radius = 5.0 * camera.scale;
+        p.circle(
+            at,
+            radius,
+            egui::Color32::BLACK,
+            Stroke::new(1.2_f32, ACCENT),
+        );
+        let font = FontId::proportional((8.0 * camera.scale).max(7.0));
+        p.text(at, Align2::CENTER_CENTER, "Σ", font, ACCENT);
+    }
+    sums
+}
+
+/// The dots of a block with two sides, each in the middle of its half of the edge: the whole
+/// half takes the click. Returns the ports after it.
+fn port_dots(
+    ui: &mut Ui,
+    p: &Painter,
+    rect: Rect,
+    s: f32,
+    ports: Ports,
+    live: bool,
+    id: Id,
+) -> Option<Ports> {
+    let mut changed = None;
+    for (output, port) in [(false, ports.input), (true, ports.output)] {
+        for (side, on) in [(Side::Left, port.left()), (Side::Right, port.right())] {
+            let (x, inward) = if output {
+                (rect.right(), -1.0)
+            } else {
+                (rect.left(), 1.0)
+            };
+            let up = if side == Side::Left { -1.0 } else { 1.0 };
+            let c = pos2(x, rect.center().y + up * SIDE * s);
+            // Clear of the light and the × in the corners.
+            let hit = Rect::from_two_pos(
+                pos2(x + inward * 5.0 * s, rect.center().y),
+                pos2(
+                    x - inward * 12.0 * s,
+                    rect.center().y + up * rect.height() / 2.0,
+                ),
+            );
+            let (letter, name) = if side == Side::Left {
+                ("L", "Left")
+            } else {
+                ("R", "Right")
+            };
+            let response = live.then(|| {
+                let end = if output { "output" } else { "input" };
+                let turn = if on { "off" } else { "on" };
+                ui.interact(hit, id.with(("port", output, letter)), Sense::click())
+                    .on_hover_text(format!("{name} {end}: click to turn it {turn}"))
+            });
+            let hot = response.as_ref().is_some_and(Response::hovered);
+            let radius = DOT * s * if hot { 1.35 } else { 1.0 };
+            if on {
+                p.circle_filled(c, radius, ACCENT);
+            } else {
+                let edge = if hot { ACCENT } else { OFF };
+                p.circle(c, radius, egui::Color32::BLACK, Stroke::new(1.4_f32, edge));
+            }
+            if hot {
+                p.text(
+                    c + vec2(inward * 11.0 * s, 0.0),
+                    Align2::CENTER_CENTER,
+                    letter,
+                    FontId::proportional((10.0 * s).max(9.0)),
+                    ACCENT,
+                );
+            }
+            if response.is_some_and(|r| r.clicked()) {
+                let port = port.toggled(side);
+                changed = Some(if output {
+                    Ports {
+                        output: port,
+                        ..ports
+                    }
+                } else {
+                    Ports {
+                        input: port,
+                        ..ports
+                    }
+                });
+            }
+        }
+    }
+    changed
+}
+
+/// Mono or Stereo for the block open in the module view, above its face.
+fn mono_stereo(ui: &mut Ui, p: &Painter, center: Pos2, stereo: bool, id: Id) -> Option<bool> {
+    let mut picked = None;
+    let size = vec2(64.0, 20.0);
+    for (k, (label, wide)) in [("MONO", false), ("STEREO", true)].into_iter().enumerate() {
+        let x = center.x + (k as f32 - 0.5) * (size.x + 4.0);
+        let rect = Rect::from_center_size(pos2(x, center.y), size);
+        let response = ui.interact(rect, id.with(("stereo", wide)), Sense::click());
+        let on = stereo == wide;
+        let edge = if on || response.hovered() {
+            WHITE
+        } else {
+            BORDER
+        };
+        p.rect(
+            rect,
+            CornerRadius::same(2),
+            egui::Color32::BLACK,
+            Stroke::new(1.0_f32, edge),
+            StrokeKind::Inside,
+        );
+        p.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(10.0),
+            if on { ACCENT } else { GREY },
+        );
+        if response.clicked() && !on {
+            picked = Some(wide);
+        }
+    }
+    picked
 }
 
 fn arrow(p: &Painter, a: Pos2, b: Pos2, stroke: Stroke) {
@@ -1038,6 +1428,7 @@ fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
         BlockKind::Eq => vec!["7 bands".into()],
         BlockKind::Tone => vec!["Bass, Mid, Treble".into()],
         BlockKind::FiveBand => vec!["5 bands".into()],
+        BlockKind::Split => steps(Binding::SplitMode),
     }
 }
 
@@ -1057,6 +1448,7 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
         BlockKind::Delay => step(Binding::DelayKind),
         BlockKind::Reverb => step(Binding::ReverbType),
         BlockKind::Modulation => step(Binding::ModKind),
+        BlockKind::Split => step(Binding::SplitMode),
         BlockKind::Eq | BlockKind::Tone | BlockKind::FiveBand => Some(0),
     }
 }
@@ -1085,6 +1477,7 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
         BlockKind::Delay => step(host, Binding::DelayKind),
         BlockKind::Reverb => step(host, Binding::ReverbType),
         BlockKind::Modulation => step(host, Binding::ModKind),
+        BlockKind::Split => step(host, Binding::SplitMode),
         BlockKind::Eq | BlockKind::Tone | BlockKind::FiveBand => {}
     }
 }
@@ -1099,17 +1492,21 @@ fn set_up(host: &mut dyn Host, block: BlockId, i: usize) {
 }
 
 /// The menu to choose a block: a category per kind, its models inside. `here` is the kind of
-/// the block already in the cell, if any. Returns the kind and the model's place in its list.
+/// the block already in the cell, if any, and `main` whether that is on the main row, the only
+/// one a Split can sit on. Returns the kind and the model's place in its list.
 fn block_menu(
     ui: &mut Ui,
     host: &dyn Host,
     grid: &Grid,
     here: Option<BlockKind>,
+    main: bool,
 ) -> Option<(BlockKind, usize)> {
     let mut picked = None;
     for kind in BlockKind::ALL {
         // The EQ pedals share one category, drawn with the graphic one.
-        if matches!(kind, BlockKind::Tone | BlockKind::FiveBand) {
+        if matches!(kind, BlockKind::Tone | BlockKind::FiveBand)
+            || (kind == BlockKind::Split && !main)
+        {
             continue;
         }
         if kind == BlockKind::Eq {
@@ -1213,12 +1610,14 @@ fn tile(
     let hovered = body
         .as_ref()
         .is_some_and(|r| r.hovered() || r.contains_pointer());
-    draw_tile(p, host, rect, s, item, on, hovered);
+    let stereo = matches!((menu, item), (Some(g), Item::Block(b)) if g.ports(b).is_some());
+    draw_tile(p, host, rect, s, item, on, hovered, stereo);
 
     let mut action = None;
     if let (Some(b), Some(grid), Item::Block(block)) = (&body, menu, item) {
+        let main = grid.position(block).is_some_and(|(row, _)| row == 0);
         b.context_menu(|ui| {
-            if let Some((kind, i)) = block_menu(ui, host, grid, Some(block.kind)) {
+            if let Some((kind, i)) = block_menu(ui, host, grid, Some(block.kind), main) {
                 action = Some(Action::Swap(kind, i));
             }
         });
@@ -1287,6 +1686,7 @@ fn missing_tile(
     live: bool,
     id: Id,
     grid: &Grid,
+    main: bool,
 ) -> Option<Action> {
     let radius = CornerRadius::same((6.0 * s) as u8);
     p.rect_filled(rect, radius, egui::Color32::BLACK);
@@ -1313,7 +1713,7 @@ fn missing_tile(
         .on_hover_text("It makes no sound here, and SAVE keeps it in the preset");
     let mut action = body.drag_started().then_some(Action::Lift);
     body.context_menu(|ui| {
-        if let Some((kind, i)) = block_menu(ui, host, grid, None) {
+        if let Some((kind, i)) = block_menu(ui, host, grid, None, main) {
             action = Some(Action::Swap(kind, i));
         }
     });
@@ -1324,8 +1724,18 @@ fn missing_tile(
 }
 
 /// A tile's drawing: outline, name, a small picture of the block, what it is set to and the
-/// power light. A bypassed block is drawn in grey.
-fn draw_tile(p: &Painter, host: &dyn Host, rect: Rect, s: f32, item: Item, on: bool, hot: bool) {
+/// power light. A bypassed block is drawn in grey, a stereo one is marked ST.
+#[allow(clippy::too_many_arguments)]
+fn draw_tile(
+    p: &Painter,
+    host: &dyn Host,
+    rect: Rect,
+    s: f32,
+    item: Item,
+    on: bool,
+    hot: bool,
+    stereo: bool,
+) {
     let ink = if on { WHITE } else { GREY };
     let edge = if hot { ACCENT } else { ink };
     p.rect_filled(
@@ -1351,6 +1761,15 @@ fn draw_tile(p: &Painter, host: &dyn Host, rect: Rect, s: f32, item: Item, on: b
             FontId::proportional(font),
             ink,
         );
+        if matches!(item, Item::Block(_)) {
+            p.text(
+                pos2(rect.center().x, rect.bottom() - pad - small * 0.5),
+                Align2::CENTER_CENTER,
+                detail(item, host),
+                FontId::monospace(small * 0.9),
+                GREY,
+            );
+        }
     } else {
         let title_clip = Rect::from_min_max(
             rect.min,
@@ -1370,10 +1789,27 @@ fn draw_tile(p: &Painter, host: &dyn Host, rect: Rect, s: f32, item: Item, on: b
             FontId::proportional(font * (room / width).min(1.0)),
             ink,
         );
-        let detail_clip = Rect::from_min_max(
-            rect.min,
-            pos2(spot.remove.x - spot.radius - 4.0, rect.bottom()),
+        // The × takes the mark's place under the pointer.
+        let mark = Rect::from_min_max(
+            pos2(rect.right() - 27.0 * s, rect.bottom() - 21.0 * s),
+            rect.max - vec2(7.0, 7.0) * s,
         );
+        if stereo && !hot {
+            p.rect_stroke(
+                mark,
+                CornerRadius::same(2),
+                Stroke::new(1.0_f32, ACCENT),
+                StrokeKind::Inside,
+            );
+            let font = FontId::proportional((8.5 * s).max(7.0));
+            p.text(mark.center(), Align2::CENTER_CENTER, "ST", font, ACCENT);
+        }
+        let room = if stereo {
+            mark.left()
+        } else {
+            spot.remove.x - spot.radius - 4.0
+        };
+        let detail_clip = Rect::from_min_max(rect.min, pos2(room, rect.bottom()));
         let color =
             if matches!(item, Item::Block(id) if id.kind == BlockKind::Cab) && ir_missing(host) {
                 ACCENT
@@ -1570,6 +2006,17 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                 p.line_segment([mic, mic + vec2(18.0, 9.0) * u], line);
                 p.circle_filled(mic, 3.0 * u, ink);
             }
+            BlockKind::Split => {
+                for up in [-1.0, 1.0] {
+                    let points = [
+                        c + vec2(-14.0, 0.0) * u,
+                        c + vec2(-4.0, 0.0) * u,
+                        c + vec2(4.0, up * SIDE) * u,
+                        c + vec2(14.0, up * SIDE) * u,
+                    ];
+                    p.add(Shape::line(points.into(), line));
+                }
+            }
             BlockKind::Reverb => {
                 // A spring between its two transducers.
                 let half = 18.0 * u;
@@ -1610,6 +2057,7 @@ fn empty(
     grid: &Grid,
     live: bool,
     id: Id,
+    main: bool,
 ) -> Option<(BlockKind, usize)> {
     let any = BlockKind::ALL
         .into_iter()
@@ -1653,7 +2101,7 @@ fn empty(
     };
     let response = response?.on_hover_text(hint);
     egui::Popup::menu(&response)
-        .show(|ui| block_menu(ui, host, grid, None))?
+        .show(|ui| block_menu(ui, host, grid, None, main))?
         .inner
 }
 

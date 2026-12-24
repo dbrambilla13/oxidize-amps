@@ -869,6 +869,45 @@ static TONE: [Control; 6] = [
     .bound(Binding::ToneOn),
 ];
 
+/// The Split: how it takes the signal apart, and each path's level. By frequency, the crossover
+/// sits between them.
+const SPLIT_W: f32 = 260.0;
+const SPLIT_H: f32 = 230.0;
+
+static SPLIT_DRAWING: [Shape; 2] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, SPLIT_W - 10.0, SPLIT_H - 6.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(SPLIT_W / 2.0, 32.0),
+        text: "SPLIT",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+];
+
+const SPLIT_MODE: Control = Control::widget(
+    ControlKind::Choice,
+    "Mode",
+    Rect::new(30.0, 54.0, SPLIT_W - 30.0, 76.0),
+)
+.bound(Binding::SplitMode);
+
+static SPLIT_SIDES: [Control; 3] = [
+    SPLIT_MODE,
+    Control::knob("Level L", 85.0, 140.0, 24.0, Binding::SplitLeft),
+    Control::knob("Level R", 175.0, 140.0, 24.0, Binding::SplitRight),
+];
+
+static SPLIT_BANDS: [Control; 4] = [
+    SPLIT_MODE,
+    Control::knob("Low", 50.0, 146.0, 19.0, Binding::SplitLeft),
+    Control::knob("Crossover", 130.0, 134.0, 26.0, Binding::SplitCrossover),
+    Control::knob("High", 210.0, 146.0, 19.0, Binding::SplitRight),
+];
+
 /// A square 4x12 with a square grille: the speakers as far from each other as from the grille's
 /// edge, the same across and down. The IR loader sits under the cabinet.
 const CAB_W: f32 = 420.0;
@@ -1369,6 +1408,17 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             controls: &EQ,
             power: Some(Binding::EqOn),
         },
+        BlockKind::Split => Face {
+            width: SPLIT_W,
+            height: SPLIT_H,
+            drawing: &SPLIT_DRAWING,
+            controls: if model == 0 {
+                &SPLIT_SIDES
+            } else {
+                &SPLIT_BANDS
+            },
+            power: None,
+        },
     }
 }
 
@@ -1385,6 +1435,7 @@ mod tests {
         }
         faces.extend(OverdriveKind::ALL.map(pedal));
         faces.extend(ModulationKind::ALL.map(modulation));
+        faces.push(face(BlockKind::Split, Archetype::default(), 1));
         faces.push(input());
         faces.push(output());
         faces
