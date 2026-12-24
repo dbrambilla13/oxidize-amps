@@ -1,16 +1,16 @@
 //! A second opinion on a DI render against a reference's: what the distance does not say.
 //!
 //! The reference's render and ours are put on the same delay and the same RMS, then compared
-//! three ways: a multi-resolution STFT distance (magnitudes only, so a shifted phase does not
-//! count: the sample-by-sample error ratio of the literature, ESR, reads above 1 for a delay of
-//! 0.25 ms), the 1/3-octave level difference in dB with its sign (the direction of the error),
-//! and the correlation of the 20 ms RMS envelopes. It is shown next to `score`, never added to
-//! it, so old baselines stay comparable. See `docs/CALIBRATION.md`.
+//! two ways: the 1/3-octave level difference in dB with its sign (the direction of the error),
+//! and the 20 ms RMS envelope in dB (how much the level moves, and how far ours is from the
+//! reference's). It is shown next to `score`, never added to it, so old baselines stay
+//! comparable. Left out on purpose: the sample-by-sample error ratio (ESR, above 1 for a delay
+//! of 0.25 ms), the multi-resolution STFT distance (agrees with `score` at 0.76 rank
+//! correlation) and the envelope correlation (falls by itself when ours barely moves). See
+//! `docs/CALIBRATION.md`.
 
 use realfft::RealFftPlanner;
 
-/// STFT sizes of the distance; the hop is a quarter of each.
-const SIZES: [usize; 3] = [512, 1024, 2048];
 /// Longest delay looked for, in samples (about 40 ms at 48 kHz).
 const MAX_LAG: usize = 2000;
 /// 1/3-octave band centres, from 50 Hz up while below 14 kHz.
@@ -20,33 +20,20 @@ const ENVELOPE_SECS: f64 = 0.02;
 
 #[derive(Debug)]
 pub struct Detail {
-    /// Mean over the sizes of the relative spectral error (0 = same, about 0.4 = one Gain step).
-    pub mr_stft: f64,
     /// RMS over the bands of ours minus the reference's, in dB.
     pub eq_rms_db: f64,
     /// The band that differs most: its centre in Hz and ours minus the reference's, in dB.
     pub worst: (f64, f64),
-    /// Correlation of the 20 ms RMS envelopes (1 = the same dynamics).
-    pub envelope: f64,
+    /// How much the level moves in the reference and in ours: the 95th minus the 10th
+    /// percentile of the 20 ms RMS envelope in dB.
+    pub spread_db: (f64, f64),
+    /// Mean distance between the two envelopes, in dB.
+    pub envelope_db: f64,
 }
 
 pub fn compare(reference: &[f32], ours: &[f32], rate: u32) -> Detail {
     let (r, x) = aligned(reference, ours);
     let mut planner = RealFftPlanner::<f64>::new();
-    let mr_stft = SIZES
-        .iter()
-        .map(|&n| {
-            let (a, b) = (stft(&mut planner, &r, n), stft(&mut planner, &x, n));
-            let (mut diff, mut norm) = (0.0, 0.0);
-            for (p, q) in a.iter().zip(&b) {
-                diff += (p - q).powi(2);
-                norm += p * p;
-            }
-            (diff / norm.max(1e-30)).sqrt()
-        })
-        .sum::<f64>()
-        / SIZES.len() as f64;
-
     // The long window of `Phrase`: bins 5.9 Hz wide at 48 kHz, enough for the 50 Hz band.
     let n = 8192;
     let (a, b) = (stft(&mut planner, &r, n), stft(&mut planner, &x, n));
@@ -79,11 +66,22 @@ pub fn compare(reference: &[f32], ours: &[f32], rate: u32) -> Detail {
             worst = (c, d);
         }
     }
+    let (er, ex) = (envelope_db(&r, rate), envelope_db(&x, rate));
+    // Frames within 60 dB of the reference's loudest; the rest is silence.
+    let floor = er.iter().copied().fold(f64::MIN, f64::max) - 60.0;
+    let live: Vec<usize> = (0..er.len()).filter(|&i| er[i] > floor).collect();
+    let pick = |e: &[f64]| live.iter().map(|&i| e[i]).collect::<Vec<_>>();
+    let (live_r, live_x) = (pick(&er), pick(&ex));
     Detail {
-        mr_stft,
         eq_rms_db: (sum_sq / f64::max(count, 1.0)).sqrt(),
         worst,
-        envelope: correlation(&envelope(&r, rate), &envelope(&x, rate)),
+        spread_db: (spread(&live_r), spread(&live_x)),
+        envelope_db: live_r
+            .iter()
+            .zip(&live_x)
+            .map(|(p, q)| (p - q).abs())
+            .sum::<f64>()
+            / live.len().max(1) as f64,
     }
 }
 
@@ -159,23 +157,24 @@ fn stft(planner: &mut RealFftPlanner<f64>, x: &[f64], n: usize) -> Vec<f64> {
     out
 }
 
-fn envelope(x: &[f64], rate: u32) -> Vec<f64> {
+/// 20 ms RMS in dB, one value per frame.
+fn envelope_db(x: &[f64], rate: u32) -> Vec<f64> {
     let frame = ((ENVELOPE_SECS * rate as f64) as usize).max(1);
     x.chunks_exact(frame)
-        .map(|c| (c.iter().map(|v| v * v).sum::<f64>() / frame as f64).sqrt())
+        .map(|c| 10.0 * (c.iter().map(|v| v * v).sum::<f64>() / frame as f64 + 1e-18).log10())
         .collect()
 }
 
-fn correlation(a: &[f64], b: &[f64]) -> f64 {
-    let n = a.len().min(b.len()) as f64;
-    let (ma, mb) = (a.iter().sum::<f64>() / n, b.iter().sum::<f64>() / n);
-    let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
-    for (p, q) in a.iter().zip(b) {
-        ab += (p - ma) * (q - mb);
-        aa += (p - ma).powi(2);
-        bb += (q - mb).powi(2);
-    }
-    ab / (aa * bb).sqrt().max(1e-30)
+/// 95th minus 10th percentile.
+fn spread(e: &[f64]) -> f64 {
+    let mut s = e.to_vec();
+    s.sort_by(f64::total_cmp);
+    let at = |p: f64| {
+        s.get(((s.len() as f64 - 1.0) * p) as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    at(0.95) - at(0.10)
 }
 
 #[cfg(test)]
@@ -200,10 +199,16 @@ mod tests {
         let mut x = vec![0.0; 1200];
         x.extend(r.iter().map(|v| v * 0.3));
         let d = compare(&r, &x, 48_000);
-        assert!(
-            d.mr_stft < 0.01 && d.eq_rms_db < 0.1 && d.envelope > 0.999,
-            "{d:?}"
-        );
+        assert!(d.eq_rms_db < 0.1 && d.envelope_db < 0.1, "{d:?}");
+    }
+
+    #[test]
+    fn a_squashed_copy_shows_its_flat_envelope() {
+        let r = signal();
+        // Soft-clipped hard: the loud bursts and the quiet parts end up near the same level.
+        let x: Vec<f32> = r.iter().map(|v| (v * 40.0).tanh()).collect();
+        let d = compare(&r, &x, 48_000);
+        assert!(d.spread_db.1 < d.spread_db.0 - 5.0, "{d:?}");
     }
 
     #[test]

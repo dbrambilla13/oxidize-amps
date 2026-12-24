@@ -127,12 +127,13 @@ Negative is better.
 
 For every capture with a `di-ref`, `score` also prints a second opinion (`amp-cli/src/spectral.rs`),
 which is not part of the distance and not in `--save`, so old baselines stay comparable: the
-render and the reference are put on the same delay and RMS, then `MR-STFT` (relative spectral
-error over three window sizes, phase-blind; about 0.45 is one Gain step of a real amp away),
-`EQ` (RMS of the 1/3-octave level difference in dB, 50 Hz–14 kHz, bands 60 dB under the
-reference's loudest left out) with its worst band and sign (+ = ours is too loud there), and
-`envelope` (correlation of the 20 ms RMS envelopes, 1 = same dynamics). Plain ESR is not
-printed: a 0.25 ms delay alone makes it read above 1.
+render and the reference are put on the same delay and RMS, then `EQ` (RMS of the 1/3-octave
+level difference in dB, 50 Hz–14 kHz, bands 60 dB under the reference's loudest left out) with its
+worst band and sign (+ = ours is too loud there), and `dynamics` (how far the 20 ms level moves,
+95th minus 10th percentile in dB, the reference's and ours, then the mean distance between the
+two envelopes). A spread of 1 dB against 20 dB is an amp that sits at its ceiling. Plain ESR is
+not printed (a 0.25 ms delay alone makes it read above 1), nor an STFT distance (it agrees with
+the score) nor the envelope correlation (it falls by itself when ours barely moves).
 
 Each capture's Input (the level it was made at, usually not written down) is fitted once
 with `fit-set` and `free=input` on the starting model, then stays fixed in the manifests:

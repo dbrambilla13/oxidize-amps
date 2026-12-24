@@ -744,8 +744,14 @@ fn run_score(manifests: &[PathBuf], save: Option<&Path>, baseline: Option<&Path>
         for (c, d) in set.captures.iter().zip(set.details()) {
             if let Some(d) = d {
                 println!(
-                    "{stem:>8} {:<12} MR-STFT {:.2}  EQ {:.1} dB (worst {:+.1} dB at {:.0} Hz)  envelope {:.2}",
-                    c.name, d.mr_stft, d.eq_rms_db, d.worst.1, d.worst.0, d.envelope
+                    "{stem:>8} {:<12} EQ {:.1} dB (worst {:+.1} dB at {:.0} Hz)  dynamics {:.1} dB, ours {:.1} dB, off by {:.1} dB",
+                    c.name,
+                    d.eq_rms_db,
+                    d.worst.1,
+                    d.worst.0,
+                    d.spread_db.0,
+                    d.spread_db.1,
+                    d.envelope_db
                 );
             }
         }
