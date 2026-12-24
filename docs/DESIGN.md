@@ -949,8 +949,8 @@ Origin: the musician played with Input at +9 dB and his DI peaks at −3.4 dBFS,
 - **Tube curves** (`amp-core/src/curve.rs`): `exp`, `log1p` and `pow` were 40–60% of an amp's
   instructions. Koren's and Dempwolf's laws are both powers of a softplus, so they read
   `ln(softplus)` and its slope from one 20 kB table (cubic Hermite, error about 1e-8 of the
-  current) and take one logarithm and one exponential. Ayumi's EL34 keeps its formula, its two
-  powers merged into one.
+  current) and take one logarithm and one exponential. Ayumi's EL34 keeps its formula: merging its
+  two powers into one saved no measurable time.
 - **How precise the solvers need to be**: compare a change with a copy of the crate whose
   tolerances are all tightened until nothing moves, not only with the previous version. The
   feedback loop's tolerance leaves the engine about 90 to 100 dB away from that exact solution,

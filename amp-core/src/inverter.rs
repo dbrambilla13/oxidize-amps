@@ -165,26 +165,25 @@ impl PhaseInverter {
     /// Beyond about ±100 V the ends of the table hold.
     #[inline]
     pub fn process(&self, u: f64) -> (f64, f64) {
-        let [non, inv, _] = self.lookup(u);
-        (non, inv)
+        (self.lookup(u, 0), self.lookup(u, 1))
     }
 
     /// The first grid's current above its current at rest, for input `u`: what charges the
     /// coupling capacitor ([`InverterValues::c_in`]).
     #[inline]
     pub fn grid_current(&self, u: f64) -> f64 {
-        self.lookup(u)[2]
+        self.lookup(u, 2)
     }
 
     #[inline]
-    fn lookup(&self, u: f64) -> [f64; 3] {
+    fn lookup(&self, u: f64, column: usize) -> f64 {
         // Rest is exactly on the middle point, so silence stays silent.
         let pos = (u / U0).asinh() / STEP + (POINTS / 2) as f64;
         let pos = pos.clamp(0.0, (POINTS - 1) as f64);
         let i = (pos as usize).min(POINTS - 2);
         let f = (pos - i as f64) as f32;
-        let (a, b) = (self.table[i], self.table[i + 1]);
-        [0, 1, 2].map(|c| (a[c] + f * (b[c] - a[c])) as f64)
+        let (a, b) = (self.table[i][column], self.table[i + 1][column]);
+        (a + f * (b - a)) as f64
     }
 }
 

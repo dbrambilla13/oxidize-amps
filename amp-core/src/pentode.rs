@@ -36,10 +36,11 @@ pub struct Ayumi {
     /// Cathode current above the grid's zero: `k · (Vg + Vg2/mu)^1.5`.
     pub k: f64,
     pub mu: f64,
-    /// Below zero grid the current falls as `cold · Vg2^1.5 · (Vg/Vg2 + 1/mu2)^m2_ex`. Ayumi
-    /// writes it `ik · (m1 · Vg2)^m1_ex · (m2 · (Vg + Vg2/mu2))^m2_ex`; the exponents add up to
-    /// 1.5, so this is the same law with one power fewer to compute.
-    pub cold: f64,
+    /// Below zero grid the current falls as `ik · (m1 · Vg2)^m1_ex · (m2 · (Vg + Vg2/mu2))^m2_ex`.
+    pub ik: f64,
+    pub m1: f64,
+    pub m1_ex: f64,
+    pub m2: f64,
     pub mu2: f64,
     pub m2_ex: f64,
     /// Space-charge limit of the plate current: `child · Va^1.5`.
@@ -54,8 +55,10 @@ impl Pentode {
         grid_offset: 0.29360503,
         k: 0.0033402929,
         mu: 12.216969,
-        // 0.0019762451 · 0.040003405^-0.73308055 · 0.67171782^2.2330806
-        cold: 0.008604203785646863,
+        ik: 0.0019762451,
+        m1: 0.040003405,
+        m1_ex: -0.73308055,
+        m2: 0.67171782,
         mu2: 8.2063559,
         m2_ex: 2.2330806,
         child: 0.0020885491,
@@ -144,7 +147,13 @@ impl Ayumi {
         let ik = if gg.v > 0.0 {
             (gg + vs.scale(1.0 / self.mu)).pow15().scale(self.k)
         } else {
-            ((gg / vs).add(1.0 / self.mu2).pow(self.m2_ex) * vs.pow15()).scale(self.cold)
+            D::power_product(
+                (gg + vs.scale(1.0 / self.mu2)).scale(self.m2),
+                self.m2_ex,
+                vs.scale(self.m1),
+                self.m1_ex,
+            )
+            .scale(self.ik)
         };
         if ik.v <= 0.0 {
             // Cut off.
@@ -258,13 +267,19 @@ impl D {
         let r = self.v.sqrt();
         self.chain(self.v * r, 1.5 * r)
     }
-    /// `self^e`, 0 below 0.
-    fn pow(self, e: f64) -> D {
-        if self.v <= 0.0 {
+    /// `a^ea · b^eb` for `b > 0`, 0 where `a ≤ 0`: one exponential for both powers.
+    fn power_product(a: D, ea: f64, b: D, eb: f64) -> D {
+        if a.v <= 0.0 {
             return D::constant(0.0);
         }
-        let y = self.v.powf(e);
-        self.chain(y, e * y / self.v)
+        let y = (ea * a.v.ln() + eb * b.v.ln()).exp();
+        let (ka, kb) = (y * ea / a.v, y * eb / b.v);
+        D {
+            v: y,
+            g: ka * a.g + kb * b.g,
+            p: ka * a.p + kb * b.p,
+            s: ka * a.s + kb * b.s,
+        }
     }
     fn exp(self) -> D {
         let y = self.v.exp();

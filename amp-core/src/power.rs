@@ -1239,7 +1239,7 @@ mod tests {
     #[test]
     fn matches_ngspice_static_transfer() {
         // `ngspice -b spice/push_pull.cir`: two EL34s per side, grids at the idle bias ± a.
-        assert!((PowerValues::BRITISH_CRUNCH.idle().0 + 42.0168110740219).abs() < 1e-5);
+        assert!((PowerValues::BRITISH_CRUNCH.idle().0 + 42.0168110740219).abs() < 1e-6);
         let values = PowerValues::BRITISH_CRUNCH;
         let amp = PowerAmp::new(values, SR);
         let (vg, _) = values.idle();
