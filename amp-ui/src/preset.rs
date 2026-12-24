@@ -128,6 +128,15 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("treble", Binding::ToneTreble),
             ("level", Binding::ToneLevel),
         ],
+        BlockKind::FiveBand => &[
+            ("on", Binding::FiveBandOn),
+            ("band0", Binding::FiveBand(0)),
+            ("band1", Binding::FiveBand(1)),
+            ("band2", Binding::FiveBand(2)),
+            ("band3", Binding::FiveBand(3)),
+            ("band4", Binding::FiveBand(4)),
+            ("level", Binding::FiveBandLevel),
+        ],
         BlockKind::Eq => &[
             ("on", Binding::EqOn),
             ("band0", Binding::EqBand(0)),
@@ -225,6 +234,7 @@ fn kind_name(kind: BlockKind) -> &'static str {
         BlockKind::Modulation => "modulation",
         BlockKind::Eq => "eq",
         BlockKind::Tone => "tone",
+        BlockKind::FiveBand => "five_band",
     }
 }
 

@@ -108,6 +108,7 @@ struct Selected {
     modulation: usize,
     eq: usize,
     tone: usize,
+    five_band: usize,
 }
 
 impl App {
@@ -492,7 +493,7 @@ fn eq_band(i: u8) -> usize {
     usize::from(i).min(amp_core::eq::BANDS - 1)
 }
 
-/// The same for the amp's own equalizer.
+/// The same for the amp's own equalizer and the five-band pedal.
 fn amp_eq_band(i: u8) -> usize {
     usize::from(i).min(amp_core::AMP_EQ_BANDS - 1)
 }
@@ -560,6 +561,13 @@ impl Host for App {
             Binding::EqOn => f32::from(u8::from(amp.eqs[sel.eq].on)),
             Binding::EqBand(i) => binding.scale().travel(amp.eqs[sel.eq].bands_db[eq_band(i)]),
             Binding::EqLevel => binding.scale().travel(amp.eqs[sel.eq].level_db),
+            Binding::FiveBandOn => f32::from(u8::from(amp.five_bands[sel.five_band].on)),
+            Binding::FiveBand(i) => binding
+                .scale()
+                .travel(amp.five_bands[sel.five_band].bands_db[amp_eq_band(i)]),
+            Binding::FiveBandLevel => binding
+                .scale()
+                .travel(amp.five_bands[sel.five_band].level_db),
             Binding::ToneOn => f32::from(u8::from(amp.tones[sel.tone].on)),
             Binding::ToneBass => amp.tones[sel.tone].bass / 10.0,
             Binding::ToneMid => amp.tones[sel.tone].mid / 10.0,
@@ -688,6 +696,14 @@ impl Host for App {
                 amp.eqs[sel.eq].bands_db[eq_band(i)] = binding.scale().plain(value)
             }
             Binding::EqLevel => amp.eqs[sel.eq].level_db = binding.scale().plain(value),
+            Binding::FiveBandOn => amp.five_bands[sel.five_band].on = on,
+            Binding::FiveBand(i) => {
+                amp.five_bands[sel.five_band].bands_db[amp_eq_band(i)] =
+                    binding.scale().plain(value)
+            }
+            Binding::FiveBandLevel => {
+                amp.five_bands[sel.five_band].level_db = binding.scale().plain(value)
+            }
             Binding::ToneOn => amp.tones[sel.tone].on = on,
             Binding::ToneBass => amp.tones[sel.tone].bass = knob,
             Binding::ToneMid => amp.tones[sel.tone].mid = knob,
@@ -749,6 +765,7 @@ impl Host for App {
             BlockKind::Modulation => self.selected.modulation = copy,
             BlockKind::Eq => self.selected.eq = copy,
             BlockKind::Tone => self.selected.tone = copy,
+            BlockKind::FiveBand => self.selected.five_band = copy,
             BlockKind::Reverb => self.selected.reverb = copy,
         }
     }

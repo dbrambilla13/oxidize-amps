@@ -13,6 +13,8 @@ it for players, in English.
 - **New amp: Double Recto**, the high-gain channel of a big Californian head of the early 1990s:
   thick, dark, saturated rhythms. Two switches: **Modern** or **Vintage** (how tightly the power amp
   holds the speaker) and **Diodes** or **Tubes** (how much it gives way under hard chords).
+- **5-Band EQ**: the same five sliders as a pedal, with a level, for any amp and any place in the
+  chain. Up to two, under **EQ**.
 
 ## 0.5.0-beta.1
 

@@ -10,7 +10,9 @@ use amp_core::{
     GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
     PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
 };
-use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES};
+use amp_ir::{
+    CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES,
+};
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
@@ -297,6 +299,8 @@ pub struct Amp {
     pub eqs: [EqSettings; EQS],
     /// Each three-band tone EQ pedal.
     pub tones: [ToneSettings; TONES],
+    /// Each five-band EQ pedal.
+    pub five_bands: [FiveBandSettings; FIVE_BANDS],
     /// The Out block's filters.
     pub filters: Filters,
     /// Each IR block's own filters.
@@ -693,6 +697,15 @@ pub struct EqSettings {
     pub level_db: f32,
 }
 
+/// A five-band EQ pedal's settings: flat and off by default.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FiveBandSettings {
+    pub on: bool,
+    pub bands_db: [f32; amp_core::AMP_EQ_BANDS],
+    pub level_db: f32,
+}
+
 impl From<&Filters> for FilterControls {
     fn from(f: &Filters) -> Self {
         Self {
@@ -751,6 +764,7 @@ impl Default for Amp {
             more_reverbs: Default::default(),
             eq: EqSettings::default(),
             eqs: Default::default(),
+            five_bands: Default::default(),
             tones: Default::default(),
             filters: Filters::default(),
             cab_filters: Default::default(),
@@ -982,6 +996,14 @@ impl Amp {
                 let e = &self.eqs[i];
                 EqControls {
                     on: e.on && has(BlockKind::Eq, i),
+                    gains_db: e.bands_db,
+                    level_db: e.level_db,
+                }
+            }),
+            five_bands: std::array::from_fn(|i| {
+                let e = &self.five_bands[i];
+                EqControls {
+                    on: e.on && has(BlockKind::FiveBand, i),
                     gains_db: e.bands_db,
                     level_db: e.level_db,
                 }
