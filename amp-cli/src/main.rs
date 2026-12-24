@@ -153,8 +153,8 @@ struct FitArgs {
     /// The reference's render of `probe`'s signal.
     #[arg(long)]
     probe_reference: Option<PathBuf>,
-    /// Parameters to move, comma-separated: gain, bass, mid, treble, presence, master, input,
-    /// drive, feedback, resonance, coil, taper, mismatch, idle, screen, pi-leak, sag.
+    /// Parameters to move, comma-separated: gain, bass, mid, treble, presence, master, lead-drive,
+    /// eq80, eq240, eq750, eq2200, eq6600, input, drive, feedback, resonance, coil, taper, mismatch, idle, screen, pi-leak, sag.
     #[arg(long, default_value = "gain,bass,mid,treble,presence,master,input")]
     free: String,
     /// Starting values, e.g. `--start gain=8 --start input=-1.6`. Others start at noon (knobs),
@@ -234,6 +234,18 @@ struct Args {
     presence: f32,
     #[arg(long, default_value_t = 5.0)]
     master: f32,
+    /// The second gain pot (Landmark 2C+).
+    #[arg(long, default_value_t = 5.0)]
+    lead_drive: f32,
+    /// The amp's own equalizer (Landmark 2C+): 80, 240, 750, 2200 and 6600 Hz, in dB.
+    #[arg(
+        long,
+        value_delimiter = ',',
+        num_args = 5,
+        default_value = "0,0,0,0,0",
+        allow_negative_numbers = true
+    )]
+    eq: Vec<f32>,
     /// Output level in dB.
     #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
     output_db: f32,
@@ -496,6 +508,8 @@ enum Style {
     AmericanLead,
     /// Little Box (reference: Friedman Small Box, channel 2).
     BoutiqueLead,
+    /// Landmark 2C+ (reference: Mark IIC+, lead channel).
+    CaliforniaLead,
 }
 
 impl Style {
@@ -507,7 +521,9 @@ impl Style {
             Style::Crunch => "crunch",
             Style::Lead => "lead",
             Style::Boutique => "crunch",
-            Style::Modern | Style::AmericanLead | Style::BoutiqueLead => "lead",
+            Style::Modern | Style::AmericanLead | Style::BoutiqueLead | Style::CaliforniaLead => {
+                "lead"
+            }
         };
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../irs")
@@ -526,6 +542,7 @@ impl From<Style> for Archetype {
             Style::Modern => Archetype::ModernHighGain,
             Style::AmericanLead => Archetype::AmericanLead,
             Style::BoutiqueLead => Archetype::BoutiqueLead,
+            Style::CaliforniaLead => Archetype::CaliforniaLead,
         }
     }
 }
@@ -907,6 +924,8 @@ fn render(args: Args) -> Result<()> {
         treble: args.treble / 10.0,
         presence: args.presence / 10.0,
         master: args.master / 10.0,
+        lead_drive: args.lead_drive / 10.0,
+        eq_db: std::array::from_fn(|i| args.eq.get(i).copied().unwrap_or(0.0)),
         input_db: args.input_gain_db,
         output_db: args.output_db,
         speaker_load: !args.no_speaker_load,

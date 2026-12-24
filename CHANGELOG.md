@@ -4,6 +4,13 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## 0.5.0-beta.2
+
+- **New amp: Landmark 2C+**, the lead channel of a compact Californian head of the mid-1980s: liquid
+  leads and tight, scooped metal rhythms. Two gains in a row (**Volume 1** and **Drive**), tone
+  controls before the distortion, and the amp's own five-band **equalizer** after it (80, 240,
+  750 Hz, 2.2 and 6.6 kHz) as sliders on the panel.
+
 ## 0.5.0-beta.1
 
 Test version: a simulated cabinet, so you can play with no impulse response at all.

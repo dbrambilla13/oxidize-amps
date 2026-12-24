@@ -44,6 +44,10 @@ pub struct Controls {
     /// Low end of the power amp's feedback: Resonance, Depth or Thump. Only archetypes with the
     /// control ([`crate::PowerValues::depth`]) hear it; 0 takes nothing away from the feedback.
     pub resonance: f32,
+    /// The second gain pot, on archetypes with one ([`crate::Chain::lead_drive`]).
+    pub lead_drive: f32,
+    /// The amp's own five-band equalizer, in dB ([`crate::Chain::eq`]).
+    pub eq_db: [f32; crate::AMP_EQ_BANDS],
     /// The switch that puts a capacitor across the Gain pot ([`crate::Chain::bright`]).
     pub bright: Bright,
     /// Plug into the low-sensitivity input ([`crate::Chain::low_input`]).
@@ -71,6 +75,8 @@ impl Default for Controls {
             speaker_load: true,
             jumped: false,
             resonance: 0.0,
+            lead_drive: 0.5,
+            eq_db: [0.0; crate::AMP_EQ_BANDS],
             bright: Bright::Off,
             low_input: false,
             overdrive: OverdriveControls::default(),
@@ -114,6 +120,14 @@ impl Controls {
             treble: knob(self.treble),
             presence: knob(self.presence),
             master: knob(self.master),
+            lead_drive: knob(self.lead_drive),
+            eq_db: self.eq_db.map(|db| {
+                if db.is_nan() {
+                    0.0
+                } else {
+                    db.clamp(-crate::AMP_EQ_RANGE_DB, crate::AMP_EQ_RANGE_DB)
+                }
+            }),
             resonance: if self.resonance.is_nan() {
                 0.0
             } else {

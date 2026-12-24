@@ -492,6 +492,11 @@ fn eq_band(i: u8) -> usize {
     usize::from(i).min(amp_core::eq::BANDS - 1)
 }
 
+/// The same for the amp's own equalizer.
+fn amp_eq_band(i: u8) -> usize {
+    usize::from(i).min(amp_core::AMP_EQ_BANDS - 1)
+}
+
 impl Host for App {
     fn value(&self, binding: Binding) -> f32 {
         let amp = &self.settings.amp;
@@ -512,7 +517,9 @@ impl Host for App {
                 AmpControl::Presence => k.presence / 10.0,
                 AmpControl::Master => k.master / 10.0,
                 AmpControl::Resonance => k.resonance / 10.0,
+                AmpControl::LeadDrive => model.lead_drive / 10.0,
             },
+            Binding::AmpEq(i) => binding.scale().travel(model.eq_db[amp_eq_band(i)]),
             Binding::Output => binding.scale().travel(k.output_db),
             Binding::SpeakerLoad => f32::from(u8::from(amp.speaker_load)),
             Binding::Jumped => f32::from(u8::from(model.jumped)),
@@ -603,7 +610,11 @@ impl Host for App {
         let on = value > 0.5;
         match binding {
             Binding::Amp(control) => {
-                let k = amp.model_mut(sel.amp).knobs_mut();
+                let model = amp.model_mut(sel.amp);
+                if control == AmpControl::LeadDrive {
+                    model.lead_drive = knob;
+                }
+                let k = model.knobs_mut();
                 match control {
                     AmpControl::Gain => k.gain = knob,
                     AmpControl::Bass => k.bass = knob,
@@ -612,7 +623,11 @@ impl Host for App {
                     AmpControl::Presence => k.presence = knob,
                     AmpControl::Master => k.master = knob,
                     AmpControl::Resonance => k.resonance = knob,
+                    AmpControl::LeadDrive => {}
                 }
+            }
+            Binding::AmpEq(i) => {
+                amp.model_mut(sel.amp).eq_db[amp_eq_band(i)] = binding.scale().plain(value)
             }
             Binding::Output => {
                 amp.model_mut(sel.amp).knobs_mut().output_db = binding.scale().plain(value);

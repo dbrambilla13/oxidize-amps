@@ -60,6 +60,7 @@ pub enum Style {
     Modern,
     AmericanLead,
     BoutiqueLead,
+    CaliforniaLead,
 }
 
 impl Style {
@@ -73,6 +74,7 @@ impl Style {
             Style::Modern => Archetype::ModernHighGain,
             Style::AmericanLead => Archetype::AmericanLead,
             Style::BoutiqueLead => Archetype::BoutiqueLead,
+            Style::CaliforniaLead => Archetype::CaliforniaLead,
         }
     }
 }
@@ -88,6 +90,7 @@ impl From<Archetype> for Style {
             Archetype::ModernHighGain => Style::Modern,
             Archetype::AmericanLead => Style::AmericanLead,
             Archetype::BoutiqueLead => Style::BoutiqueLead,
+            Archetype::CaliforniaLead => Style::CaliforniaLead,
         }
     }
 }
@@ -174,6 +177,10 @@ pub struct AmpModel {
     pub modern: Knobs,
     pub american_lead: Knobs,
     pub boutique_lead: Knobs,
+    pub california_lead: Knobs,
+    /// Landmark 2C+'s second gain pot (0 to 10) and its own equalizer, in dB.
+    pub lead_drive: f32,
+    pub eq_db: [f32; amp_core::AMP_EQ_BANDS],
     /// The Crunch's inputs jumped.
     pub jumped: bool,
     /// The amp block on, or bypassed.
@@ -192,6 +199,9 @@ impl Default for AmpModel {
             modern: Knobs::default(),
             american_lead: Knobs::default(),
             boutique_lead: Knobs::default(),
+            california_lead: Knobs::default(),
+            lead_drive: 5.0,
+            eq_db: [0.0; amp_core::AMP_EQ_BANDS],
             jumped: false,
             amp_on: true,
         }
@@ -210,6 +220,7 @@ impl AmpModel {
             Style::Modern => &self.modern,
             Style::AmericanLead => &self.american_lead,
             Style::BoutiqueLead => &self.boutique_lead,
+            Style::CaliforniaLead => &self.california_lead,
         }
     }
 
@@ -223,6 +234,7 @@ impl AmpModel {
             Style::Modern => &mut self.modern,
             Style::AmericanLead => &mut self.american_lead,
             Style::BoutiqueLead => &mut self.boutique_lead,
+            Style::CaliforniaLead => &mut self.california_lead,
         }
     }
 }
@@ -861,6 +873,8 @@ impl Amp {
             speaker_load: self.speaker_load,
             jumped: m.jumped,
             resonance: k.resonance / 10.0,
+            lead_drive: m.lead_drive / 10.0,
+            eq_db: m.eq_db,
             bright: Bright::ALL
                 .get(usize::from(k.bright))
                 .copied()

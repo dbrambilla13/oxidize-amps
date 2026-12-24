@@ -41,6 +41,7 @@ trademarks and appear only as technical references. The shown name changes only 
 | Modern High Gain | Lead 6160 | Peavey 5150 (lead channel) | four cascaded 12AX7 triodes, the second a cold clipper; small capacitors between stages and on the plates; cathode follower | FMV after the cathode follower, 47k slope | 4× 6L6 with feedback and presence; Master is the post gain | all in the preamp |
 | American Lead | Solo 100 | Soldano SLO-100 (Overdrive channel) | four cascaded 12AX7 triodes, the third a 39k cold clipper behind a 470k / 1M divider; cathode follower | like the Lead, 47k slope | 4× 6L6 into 2.2k with strong feedback (14 dB from the schematic, 22 fitted to the NAM captures) and presence | all in the preamp |
 | Boutique Lead | Little Box | Friedman Small Box (channel 2) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback (22 dB, fitted to the NAM captures) and presence | all in the preamp |
+| California Lead | Landmark 2C+ | Mesa/Boogie Mark IIC+ (lead channel) | 12AX7: a Fender-like clean pair, then three more triodes in cascade behind a second gain pot; no cathode follower | FMV with Fender values right after the first triode: it shapes what gets distorted | 4× 6L6 with feedback and presence, after the amp's own five-band equalizer | all in the preamp |
 
 An archetype is a **configuration** of shared modules (which ones, in what order, with
 what values), not a separate engine. The British Lead was added that way: a new
@@ -326,6 +327,23 @@ The first stage takes the guitar without a coupling capacitor.
   with Presence at maximum. With those values the distance at Gain 5 falls to 13. It stays
   more dynamic than the real one (crest factor), and the level the captures were made at is
   unknown: the rest is in DBR-201.
+- **California Lead**: from a public SPICE netlist of the Mark IIC+ (github.com/jamesdunne/mkiicp-experiments,
+  `spice/mkiic+-full.net`), which other redraws of the schematic agree with. The first triode and
+  a Fender tone stack, Volume 1 with its 180 pF Bright switch and the second triode are the
+  clean channel; the lead circuit then runs through 680k into the 1M **Lead Drive**
+  (`Chain::lead_drive`, a second volume network solved with the grid it feeds) and three
+  more triodes (`Chain::v5` is the fifth) with 1 nF and 170 pF to ground at the last two grids
+  (`StageValues::c_grid`), which cut the fizz. No cathode follower: where a plate drives the next
+  network through a capacitor, `ra` is the two in parallel, with the `b_plus` that keeps the
+  operating point. The fourth cathode has the Lead Bright pull's 0.22 µF in: closer to the
+  captures at every gain than without. What the original has after the last triode (Lead Master,
+  a recovery stage at millivolts) is linear: the recovery stage is only its cathode's low shelf
+  (−3.9 dB), Lead Master is left out because with one channel Master does its job.
+  Then the **equalizer** (`FiveBand` in `eq.rs`), between Master and the power amp as on
+  the original: 80, 240, 750, 2200 and 6600 Hz, ±12 dB. Its band width (Q 1) is an estimate.
+  Left out too: the clean channel, the Treble Shift, Bass Shift and Deep pulls, the equalizer's switch
+  and Simul-Class (the power amp is the 100 W, four 6L6 version). Calibrated on NAM
+  captures of a 1984 head (CALIBRATION.md).
 - **Chime**: the values are typical, not a copy of one schematic. The "bright" capacitor on
   the volume is still missing.
 
@@ -335,7 +353,7 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
 
 - **Bright** (`Chain::bright`): a capacitor across the top of the 1M Gain pot. At low volume
   the highs skip the attenuation; at 10 it does nothing. Twin (AB763): 120 pF, on or off. Express:
-  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). The 2203, 5150 and SLO have
+  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). California Lead: 180 pF, on or off. The 2203, 5150 and SLO have
   theirs always in, in the volume network. The Small Box's switch belongs to channel 1.
   Checked on NAM captures of a Twin reissue, Bright on and off: at Volume 10 no change, at 8
   about +5 dB at 8 kHz. Our Twin's Volume is linear (`gain_taper`, fitted to the drive of a 1971
@@ -1103,6 +1121,7 @@ so the calibration tools still move them.
 | Modern High Gain | Input Hi/Lo, Pre Gain, Low, Mid, High, Post Gain, Resonance, Presence | |
 | American Lead | Preamp, Bass, Middle, Treble, Master, Presence, Depth | |
 | Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain, Thump | |
+| California Lead | Bright, Volume 1, Treble, Bass, Middle, Master, Lead Drive ("Drive": the slot is narrow), Presence, five-band equalizer | |
 
 Not there yet: the 1959's Volume II (two volumes instead of Gain plus Jumper: it touches the
 volume network in the DSP), the Twin's vibrato (out of scope); the reverb is a block of its own.

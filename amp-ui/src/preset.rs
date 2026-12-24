@@ -62,6 +62,12 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("presence", Binding::Amp(Presence)),
             ("master", Binding::Amp(Master)),
             ("resonance", Binding::Amp(Resonance)),
+            ("lead_drive", Binding::Amp(LeadDrive)),
+            ("eq80", Binding::AmpEq(0)),
+            ("eq240", Binding::AmpEq(1)),
+            ("eq750", Binding::AmpEq(2)),
+            ("eq2200", Binding::AmpEq(3)),
+            ("eq6600", Binding::AmpEq(4)),
             ("bright", Binding::Bright),
             ("low_input", Binding::LowInput),
             ("output", Binding::Output),
@@ -237,6 +243,7 @@ fn archetype_name(a: Archetype) -> &'static str {
         Archetype::ModernHighGain => "modern_high_gain",
         Archetype::AmericanLead => "american_lead",
         Archetype::BoutiqueLead => "boutique_lead",
+        Archetype::CaliforniaLead => "california_lead",
     }
 }
 

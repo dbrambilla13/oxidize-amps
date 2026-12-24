@@ -128,6 +128,9 @@ pub struct StageValues {
     /// Capacitor across the plate resistor, zero for none: it cuts the stage's highs above
     /// 1 / (2π ra c), as high-gain preamps do on almost every stage to tame fizz.
     pub c_plate: f64,
+    /// Capacitor from the grid to ground, zero for none: with what drives the grid it cuts the
+    /// highs before the stage clips them.
+    pub c_grid: f64,
     /// Fraction of the coupled signal that reaches the grid: a series resistor with a grid leak
     /// after it (the SLO's 470k into 1M) as its Thevenin equivalent, with `r_leak` and
     /// `r_stopper` set to the divider's total and parallel resistances. 1 for none.
@@ -148,6 +151,7 @@ impl StageValues {
         r_stopper: 68e3,
         c_stopper: 0.0,
         c_plate: 0.0,
+        c_grid: 0.0,
         divider: 1.0,
     };
 }
@@ -180,6 +184,9 @@ pub struct TriodeStage {
     /// The same for the capacitor across the plate resistor (supply to plate).
     gpl: f64,
     hpl: f64,
+    /// The same for the capacitor from the grid to ground.
+    ggr: f64,
+    hgr: f64,
     // Node voltages of the last sample: grid, plate, cathode.
     g: f64,
     p: f64,
@@ -214,6 +221,8 @@ impl TriodeStage {
             hs: 0.0,
             gpl: 0.0,
             hpl: 0.0,
+            ggr: 0.0,
+            hgr: 0.0,
             g: 0.0,
             p: values.b_plus * 0.6,
             k: 1.0,
@@ -287,6 +296,8 @@ impl TriodeStage {
         self.hs = 0.0;
         self.gpl = 0.0;
         self.hpl = 0.0;
+        self.ggr = 0.0;
+        self.hgr = 0.0;
         self.g = 0.0;
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
@@ -318,6 +329,8 @@ impl TriodeStage {
         self.hs = self.gs * (self.node_a(0.0) - self.g);
         self.gpl = 2.0 * self.v.c_plate / self.t;
         self.hpl = self.gpl * (self.v.b_plus - self.p);
+        self.ggr = 2.0 * self.v.c_grid / self.t;
+        self.hgr = self.ggr * self.g;
     }
 
     /// Voltages across the electrode capacitances: grid–plate, grid–cathode, plate–cathode.
@@ -374,13 +387,13 @@ impl TriodeStage {
         };
 
         // Residuals: grid, plate and cathode node currents.
-        let f1 = (va - self.g) * ys - self.hs - ig - c_gp - c_gk;
+        let f1 = (va - self.g) * ys - self.hs - ig - c_gp - c_gk - (self.ggr * self.g - self.hgr);
         let i_plate_c = self.gpl * (v.b_plus - self.p) - self.hpl;
         let f2 = (v.b_plus - self.p) / v.ra + i_plate_c - ip + c_gp - c_pk;
         let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k) + c_gk + c_pk;
 
         // Jacobian rows over (g, p, k).
-        let j11 = ys * (dva - 1.0) - dig - g_gp - g_gk;
+        let j11 = ys * (dva - 1.0) - dig - g_gp - g_gk - self.ggr;
         let j12 = g_gp;
         let j13 = dig + g_gk;
         let j21 = -dip_g + g_gp;
@@ -441,6 +454,7 @@ impl TriodeStage {
         let vpl = self.v.b_plus - self.p;
         let ipl = self.gpl * vpl - self.hpl;
         self.hpl = self.gpl * vpl + ipl;
+        self.hgr = 2.0 * self.ggr * self.g - self.hgr;
         let ik = self.gk * self.k - self.hist_k;
         self.hist_k = self.gk * self.k + ik;
         let across = self.across();
