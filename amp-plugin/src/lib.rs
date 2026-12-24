@@ -1822,13 +1822,9 @@ impl Plugin for AmpPlugin {
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
     // A guitar is mono. On a stereo track (or the app on a two-input interface) one channel,
-    // chosen with Input channel, is processed and copied to every output.
+    // chosen with Input channel, is processed. The first layout is the default: hosts name the
+    // plugin after it (Reaper adds "(mono)"), so it is the stereo one.
     const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[
-        AudioIOLayout {
-            main_input_channels: NonZeroU32::new(1),
-            main_output_channels: NonZeroU32::new(1),
-            ..AudioIOLayout::const_default()
-        },
         AudioIOLayout {
             main_input_channels: NonZeroU32::new(2),
             main_output_channels: NonZeroU32::new(2),
@@ -1838,6 +1834,11 @@ impl Plugin for AmpPlugin {
         AudioIOLayout {
             main_input_channels: NonZeroU32::new(1),
             main_output_channels: NonZeroU32::new(2),
+            ..AudioIOLayout::const_default()
+        },
+        AudioIOLayout {
+            main_input_channels: NonZeroU32::new(1),
+            main_output_channels: NonZeroU32::new(1),
             ..AudioIOLayout::const_default()
         },
     ];
@@ -2032,6 +2033,15 @@ nice_export_vst3!(AmpPlugin);
 mod tests {
     use super::*;
     use amp_ir::{AMPS, DELAYS, PEDALS, REVERBS};
+
+    #[test]
+    fn hosts_see_a_stereo_plugin_that_also_runs_in_mono() {
+        let layouts = AmpPlugin::AUDIO_IO_LAYOUTS.iter().map(|l| {
+            let count = |n: Option<NonZeroU32>| n.map_or(0, NonZeroU32::get);
+            (count(l.main_input_channels), count(l.main_output_channels))
+        });
+        assert_eq!(layouts.collect::<Vec<_>>(), [(2, 2), (1, 2), (1, 1)]);
+    }
 
     #[test]
     fn the_wiring_counts_only_for_the_grid_it_was_saved_with() {

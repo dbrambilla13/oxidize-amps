@@ -1083,7 +1083,8 @@ Rules of the audio path (`Amp::process` and everything it calls):
 - buffers are sized in `Amp::new` / `Amp::set_sample_rate`;
 - every control is smoothed (`Smoothed`), so turning a knob does not click;
 - mono input: on a stereo track (or in the app with a two-input interface) the plugin
-  processes the channel chosen with **Input channel** (Input 1 or Input 2, id `inch`). Layouts: 1→1, 2→2 and 1→2.
+  processes the channel chosen with **Input channel** (Input 1 or Input 2, id `inch`). Layouts: 2→2 (the default: hosts
+  label the plugin after it), 1→2 and 1→1.
 
 ## Tuner
 
