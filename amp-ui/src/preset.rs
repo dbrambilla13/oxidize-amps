@@ -70,6 +70,8 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("eq6600", Binding::AmpEq(4)),
             ("bright", Binding::Bright),
             ("low_input", Binding::LowInput),
+            ("vintage", Binding::Vintage),
+            ("tube_rectifier", Binding::TubeRectifier),
             ("output", Binding::Output),
         ],
         BlockKind::Cab => &[
@@ -254,6 +256,7 @@ fn archetype_name(a: Archetype) -> &'static str {
         Archetype::AmericanLead => "american_lead",
         Archetype::BoutiqueLead => "boutique_lead",
         Archetype::CaliforniaLead => "california_lead",
+        Archetype::RectifiedLead => "rectified_lead",
     }
 }
 

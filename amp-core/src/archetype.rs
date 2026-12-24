@@ -32,10 +32,14 @@ pub enum Archetype {
     /// triode, as on a Fender, then two gain pots (Volume 1 and Lead Drive) and four more stages
     /// with no cathode follower; its own five-band equalizer before four 6L6s.
     CaliforniaLead,
+    /// Reference: Mesa/Boogie Dual Rectifier Rev F, red channel. The Soldano's cascade with a 39k
+    /// cold clipper, a Presence that shunts the tone stack's output, and four 6L6s with their
+    /// feedback switched out (Modern) or in (Vintage).
+    RectifiedLead,
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 9] = [
+    pub const ALL: [Archetype; 10] = [
         Archetype::BritishChime,
         Archetype::AmericanClean,
         Archetype::BritishCrunch,
@@ -45,6 +49,7 @@ impl Archetype {
         Archetype::AmericanLead,
         Archetype::BoutiqueLead,
         Archetype::CaliforniaLead,
+        Archetype::RectifiedLead,
     ];
 
     /// Name shown to the musician.
@@ -59,6 +64,7 @@ impl Archetype {
             Archetype::AmericanLead => "Solo 100",
             Archetype::BoutiqueLead => "Little Box",
             Archetype::CaliforniaLead => "Landmark 2C+",
+            Archetype::RectifiedLead => "Double Recto",
         }
     }
 }

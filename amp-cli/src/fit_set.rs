@@ -68,6 +68,7 @@ pub fn parse(
 ) -> Result<Set> {
     let mut found: Option<Archetype> = None;
     let (mut speaker_load, mut jumped) = (true, false);
+    let mut vintage = false;
     let mut shared = Vec::new();
     let mut lines = Vec::new();
     let mut di = None;
@@ -88,6 +89,7 @@ pub fn parse(
             }
             "speaker-load" => speaker_load = words.next() != Some("off"),
             "jumped" => jumped = true,
+            "vintage" => vintage = true,
             "free" => {
                 for name in words {
                     let p = param(name).with_context(at)?;
@@ -117,6 +119,7 @@ pub fn parse(
     let setup = Setup {
         archetype,
         jumped,
+        vintage,
         speaker_load,
         oversampling: Factor::X2,
     };

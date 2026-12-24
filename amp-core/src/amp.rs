@@ -77,7 +77,11 @@ pub struct Amp {
     knobs: [Smoothed; 3],
     master: Smoothed,
     presence: Smoothed,
+    /// Presence is the stack's ([`crate::ToneStackValues::presence`]), not the power amp's.
+    stack_presence: bool,
     resonance: Smoothed,
+    /// The power amp's feedback: 0 out, 1 in ([`crate::PowerValues::feedback_switch`]).
+    feedback: Smoothed,
     /// The Bright switch's capacitor, in pF: 0 with the switch off.
     bright_pf: Smoothed,
     bright: BrightCap,
@@ -163,7 +167,9 @@ impl Amp {
                 sample_rate * 4.0,
             ),
             presence: Smoothed::new(controls.presence, SMOOTHING_MS, sample_rate * 4.0),
+            stack_presence: false,
             resonance: Smoothed::new(controls.resonance, SMOOTHING_MS, sample_rate * 4.0),
+            feedback: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
             bright_pf: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
             bright: BrightCap::default(),
             low_input: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
@@ -241,6 +247,7 @@ impl Amp {
         self.master.set_time(SMOOTHING_MS, rate);
         self.presence.set_time(SMOOTHING_MS, rate);
         self.resonance.set_time(SMOOTHING_MS, rate);
+        self.feedback.set_time(SMOOTHING_MS, rate);
         self.bright_pf.set_time(SMOOTHING_MS, rate);
         self.low_input.set_time(SMOOTHING_MS, rate);
         self.power.set_sample_rate(rate as f64);
@@ -309,6 +316,9 @@ impl Amp {
         }
         self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
         self.power.set_speaker_load(self.controls.speaker_load);
+        self.power.set_feedback(self.feedback.target() as f64);
+        self.power.set_tube_rectifier(self.controls.tube_rectifier);
+        self.stack_presence = chain.stack.presence.is_some();
         self.stack_first = chain.stack_first;
         self.bright_switch = chain.bright;
         self.has_low_input = chain.low_input;
@@ -346,6 +356,7 @@ impl Amp {
         }
         self.controls = controls;
         self.power.set_speaker_load(controls.speaker_load);
+        self.power.set_tube_rectifier(controls.tube_rectifier);
         for (knob, target) in
             self.knobs
                 .iter_mut()
@@ -381,6 +392,8 @@ impl Amp {
         self.bright_pf.set_target(pf as f32);
         let low = self.controls.low_input && self.has_low_input;
         self.low_input.set_target(if low { 1.0 } else { 0.0 });
+        self.feedback
+            .set_target(if self.controls.vintage { 1.0 } else { 0.0 });
     }
 
     /// Clear all internal state (on transport stop or a new file). Real-time safe.
@@ -418,8 +431,11 @@ impl Amp {
         self.low_input.snap();
         self.power.reset();
         self.power.set_resonance(self.resonance.target() as f64);
+        self.feedback.snap();
+        self.power.set_feedback(self.feedback.target() as f64);
         let [bass, mid, treble] = self.knobs.map(|k| k.target() as f64);
         self.stack.set_knobs(bass, mid, treble);
+        self.stack.set_presence(self.presence.target() as f64);
         self.stack.reset();
         self.dc_block.reset();
         self.input_gain.snap();
@@ -470,7 +486,9 @@ impl Amp {
             knob_clock,
             master,
             presence,
+            stack_presence,
             resonance,
+            feedback,
             bright_pf,
             bright,
             bright_switch,
@@ -484,7 +502,7 @@ impl Amp {
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
         let (has_v5, has_lead, has_eq) = (*has_v5, *has_lead, *has_eq);
-        let grid_coupled = *grid_coupled;
+        let (grid_coupled, stack_presence) = (*grid_coupled, *stack_presence);
         let drive_trim = *drive_trim;
         let dt = 1.0 / high_rate_hz;
         let bright_taper = bright_switch.map_or(1.0, |b| b.taper as f32);
@@ -496,6 +514,8 @@ impl Amp {
                 let gain_knob = knob as f64;
                 let gain = gain.next_value() as f64;
                 let resonance = resonance.next_value() as f64;
+                let presence = presence.next_value() as f64;
+                let feedback = feedback.next_value() as f64;
                 let bright_pf = bright_pf.next_value() as f64;
                 let low = low_input.next_value() as f64;
                 let lead_knob = lead_knob.next_value() as f64;
@@ -526,7 +546,9 @@ impl Amp {
                     if has_eq {
                         eq.set_gains(eq_db);
                     }
+                    stack.set_presence(presence);
                     power.set_resonance(resonance);
+                    power.set_feedback(feedback);
                     // The preamp's supply follows the power supply's sag.
                     let droop = power.droop();
                     for stage in [
@@ -598,7 +620,10 @@ impl Amp {
                     if has_eq {
                         drive = eq.process(drive);
                     }
-                    let out = power.process(drive, presence.next_value() as f64);
+                    // With the knob on the stack, the power amp's own Presence (the other
+                    // channel's knob on the original) stays at noon.
+                    let presence = if stack_presence { 0.5 } else { presence };
+                    let out = power.process(drive, presence);
                     out * output_scale
                 } else {
                     0.0
@@ -1148,10 +1173,14 @@ mod tests {
                 band(1.0, 0.5, 100.0) > 2.0 * band(0.0, 0.5, 100.0),
                 "{archetype:?} bass"
             );
-            assert!(
-                band(0.5, 1.0, 4_000.0) > 2.0 * band(0.5, 0.0, 4_000.0),
-                "{archetype:?} treble"
-            );
+            // The Rectified Lead's Presence shunts the stack's treble: its knob reaches less far.
+            let least = if archetype == Archetype::RectifiedLead {
+                1.7
+            } else {
+                2.0
+            };
+            let reach = band(0.5, 1.0, 4_000.0) / band(0.5, 0.0, 4_000.0);
+            assert!(reach > least, "{archetype:?} treble: {reach}");
         }
     }
 
@@ -1341,6 +1370,20 @@ mod tests {
                 ),
                 (
                     Controls {
+                        vintage: true,
+                        ..base
+                    },
+                    archetype == RectifiedLead,
+                ),
+                (
+                    Controls {
+                        tube_rectifier: true,
+                        ..base
+                    },
+                    archetype == RectifiedLead,
+                ),
+                (
+                    Controls {
                         lead_drive: 0.8,
                         ..base
                     },
@@ -1360,7 +1403,12 @@ mod tests {
                     },
                     !matches!(
                         archetype,
-                        BritishLead | BoutiqueCrunch | AmericanLead | BoutiqueLead | CaliforniaLead
+                        BritishLead
+                            | BoutiqueCrunch
+                            | AmericanLead
+                            | BoutiqueLead
+                            | CaliforniaLead
+                            | RectifiedLead
                     ),
                 ),
             ] {

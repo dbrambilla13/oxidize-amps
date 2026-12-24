@@ -294,6 +294,33 @@ const fn amp_eq(label: &'static str, i: u8) -> Control {
     .bound(Binding::AmpEq(i))
 }
 
+/// Reference: Dual Rectifier, red channel (Gain, Treble, Mid, Bass, Presence, Master), with the
+/// channel's Modern / Vintage switch over the one that picks the rectifier (on the back).
+static RECTIFIED_LEAD: [Control; 10] = [
+    MODEL,
+    head_choice("Mode", -14.0, Binding::Vintage),
+    head_choice("Rectifier", 14.0, Binding::TubeRectifier),
+    head_knob("Gain", 2, 8, Gain),
+    head_knob("Treble", 3, 8, Treble),
+    head_knob("Mid", 4, 8, Mid),
+    head_knob("Bass", 5, 8, Bass),
+    head_knob("Presence", 6, 8, Presence),
+    head_knob("Master", 7, 8, Master),
+    POWER,
+];
+
+/// A switch that names its positions, over the first two of eight places in the knob row, `dy`
+/// under its middle.
+const fn head_choice(label: &'static str, dy: f32, binding: Binding) -> Control {
+    let (x, y) = (row_x(0, 8) + 31.0, ROW_Y + dy);
+    Control::widget(
+        ControlKind::Choice,
+        label,
+        Rect::new(x - 42.0, y - 9.0, x + 42.0, y + 9.0),
+    )
+    .bound(binding)
+}
+
 /// The grille makes room for the equalizer.
 static EQ_HEAD_DRAWING: [Shape; 10] = {
     let grille = Rect::new(22.0, 34.0, 408.0, 130.0);
@@ -332,6 +359,7 @@ pub fn amp(archetype: Archetype) -> Face {
         Archetype::AmericanLead => &AMERICAN_LEAD,
         Archetype::BoutiqueLead => &BOUTIQUE_LEAD,
         Archetype::CaliforniaLead => &CALIFORNIA_LEAD,
+        Archetype::RectifiedLead => &RECTIFIED_LEAD,
     };
     Face {
         width: HEAD_W,
@@ -358,6 +386,7 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
         Archetype::AmericanLead => "American lead · 6L6",
         Archetype::BoutiqueLead => "Boutique lead · EL34",
         Archetype::CaliforniaLead => "California lead · 6L6",
+        Archetype::RectifiedLead => "Rectified lead · 6L6",
     }
 }
 
@@ -1605,6 +1634,11 @@ mod tests {
             assert_eq!(drawn(Binding::AmpEq(4)), chain.eq, "{archetype:?}");
             assert_eq!(drawn(Binding::Bright), chain.bright.is_some());
             assert_eq!(drawn(Binding::LowInput), chain.low_input);
+            assert_eq!(drawn(Binding::Vintage), chain.power.feedback_switch);
+            assert_eq!(
+                drawn(Binding::TubeRectifier),
+                chain.power.tube_rectifier.is_some()
+            );
         }
     }
 

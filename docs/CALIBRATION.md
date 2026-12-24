@@ -150,6 +150,14 @@ only the knobs, equalizer and `drive_db` free, `amp-cli fit` brings tone within 
 and envelopes within 1.2–1.8 dB. All three want both gain pots at 10 (more input beyond that
 changes nothing) and the same `drive_db`, about −6.5; feedback stays at 10 dB. Score 24.1.
 
+December 2026, Rectified Lead (`rectifiedlead-modern.set`, `rectifiedlead-vintage.set`: the `vintage`
+keyword closes the feedback): three calibrated captures of a Rev G head (18.995 dBu → Input
++19.8 dB; knobs unknown, Treble and Bass fitted) and a Gain series (2, 5, 8) of a 1998 one with its knobs
+published. With the drawing's values only `drive_db` was fitted: Vintage wants about −13, Modern
+−23, set to −20. Scores 14.4 (Modern) and 12.6 (Vintage). The Gain series has about 9 dB
+less low end than the drawing gives at its Bass 6, while the three others agree with the
+drawing: it is scored at Bass 1.3. A NAM capture cannot show supply sag, so Diodes / Tubes is unchecked.
+
 The captures, their renders, the DI and the manifests live in the project files (`nam/`),
 outside the repository. Alongside the numbers, a few renders to listen to always help.
 

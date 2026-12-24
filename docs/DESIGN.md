@@ -42,6 +42,7 @@ trademarks and appear only as technical references. The shown name changes only 
 | American Lead | Solo 100 | Soldano SLO-100 (Overdrive channel) | four cascaded 12AX7 triodes, the third a 39k cold clipper behind a 470k / 1M divider; cathode follower | like the Lead, 47k slope | 4× 6L6 into 2.2k with strong feedback (14 dB from the schematic, 22 fitted to the NAM captures) and presence | all in the preamp |
 | Boutique Lead | Little Box | Friedman Small Box (channel 2) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback (22 dB, fitted to the NAM captures) and presence | all in the preamp |
 | California Lead | Landmark 2C+ | Mesa/Boogie Mark IIC+ (lead channel) | 12AX7: a Fender-like clean pair, then three more triodes in cascade behind a second gain pot; no cathode follower | FMV with Fender values right after the first triode: it shapes what gets distorted | 4× 6L6 with feedback and presence, after the amp's own five-band equalizer | all in the preamp |
+| Rectified Lead | Double Recto | Mesa/Boogie Dual Rectifier Rev F (red channel) | the American Lead's cascade with other values: four 12AX7 triodes, the third a 39k cold clipper; cathode follower | 680 pF, 20 nF, 20 nF, 47k slope, with the channel's Presence shunting its output | 4× 6L6; feedback out (Modern) or in (Vintage); diodes or two 5U4s | all in the preamp |
 
 An archetype is a **configuration** of shared modules (which ones, in what order, with
 what values), not a separate engine. The British Lead was added that way: a new
@@ -344,6 +345,18 @@ The first stage takes the guitar without a coupling capacitor.
   Left out too: the clean channel, the Treble Shift, Bass Shift and Deep pulls, the equalizer's switch
   and Simul-Class (the power amp is the 100 W, four 6L6 version). Calibrated on NAM
   captures of a 1984 head (CALIBRATION.md).
+- **Rectified Lead**: from the factory drawing RF-1F (June 1993, Rev F), red channel; the operating
+  points come out within a few volts of the ones printed on it. The Presence of this channel is not
+  in the feedback loop: 22k, 3 nF and a 25k pot in series from the tone stack's output to ground
+  (`ToneStackValues::presence`), so the power amp's own (the orange channel's knob) stays at noon.
+  The **Modern / Vintage** switch lifts the 47k feedback resistor (`PowerValues::feedback_switch`):
+  in Modern the loop is open, and the speaker's resonance and rising treble come through. The
+  **Diodes / Tubes** switch changes the supply's source resistance (`PowerValues::tube_rectifier`,
+  45 to 250 Ω, an estimate for two 5U4s): from the same transformer, B+ idles lower and sags more.
+  Not on the drawing: the output transformer's impedance (2.2k, the SLO's) and the choke (5 H).
+  Left out: the orange channel, the effects loop, Bold / Spongy, EL34s, the phase inverter's 120 and
+  75 pF. Vintage is about 9 dB quieter than Modern at noon: the
+  loudness rule holds for Modern, the default. Calibrated on NAM captures (CALIBRATION.md).
 - **Chime**: the values are typical, not a copy of one schematic. The "bright" capacitor on
   the volume is still missing.
 
@@ -1122,6 +1135,7 @@ so the calibration tools still move them.
 | American Lead | Preamp, Bass, Middle, Treble, Master, Presence, Depth | |
 | Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain, Thump | |
 | California Lead | Bright, Volume 1, Treble, Bass, Middle, Master, Lead Drive ("Drive": the slot is narrow), Presence, five-band equalizer | |
+| Rectified Lead | Modern / Vintage, Gain, Treble, Mid, Bass, Presence, Master; Diodes / Tubes (on the back of the original) | |
 
 Not there yet: the 1959's Volume II (two volumes instead of Gain plus Jumper: it touches the
 volume network in the DSP), the Twin's vibrato (out of scope); the reverb is a block of its own.

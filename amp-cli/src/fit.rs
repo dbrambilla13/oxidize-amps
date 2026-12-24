@@ -210,6 +210,7 @@ impl Param {
 pub struct Setup {
     pub archetype: Archetype,
     pub jumped: bool,
+    pub vintage: bool,
     pub speaker_load: bool,
     pub oversampling: Factor,
 }
@@ -276,6 +277,9 @@ impl Values {
         if setup.jumped {
             s.push_str(" --jumped");
         }
+        if setup.vintage {
+            s.push_str(" --vintage");
+        }
         if !setup.speaker_load {
             s.push_str(" --no-speaker-load");
         }
@@ -316,6 +320,7 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
         output_db: 0.0,
         speaker_load: setup.speaker_load,
         jumped: setup.jumped,
+        vintage: setup.vintage,
         overdrive: OverdriveControls::default(),
         ..Controls::default()
     });

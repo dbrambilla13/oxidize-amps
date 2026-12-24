@@ -136,6 +136,10 @@ pub enum Binding {
     Jumped,
     /// The Bright switch: one of [`amp_core::Bright::ALL`]. A two-position switch uses its ends.
     Bright,
+    /// The power amp's feedback out (Modern) or in (Vintage).
+    Vintage,
+    /// Diodes or rectifier tubes in the amp's supply.
+    TubeRectifier,
     /// A slider of the amp's own equalizer ([`amp_core::AMP_EQ_HZ`]).
     AmpEq(u8),
     /// Which of the chosen amp's inputs the guitar is in.
@@ -344,6 +348,8 @@ impl Binding {
             Binding::ModVolume => modulation.volume,
             Binding::Jumped
             | Binding::Bright
+            | Binding::Vintage
+            | Binding::TubeRectifier
             | Binding::LowInput
             | Binding::Amp(AmpControl::Resonance)
             | Binding::DelayOn
@@ -422,6 +428,8 @@ impl Binding {
             | Binding::ReverbMix => Scale::Knob,
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
             Binding::LowInput => Scale::Steps(&["Hi", "Lo"]),
+            Binding::Vintage => Scale::Steps(&["Modern", "Vintage"]),
+            Binding::TubeRectifier => Scale::Steps(&["Diodes", "Tubes"]),
             Binding::SimCab(c) => {
                 let (min, max) = c.range();
                 match (c, c.names()) {
