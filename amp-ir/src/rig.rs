@@ -3,9 +3,9 @@
 //! and pan. The plugin and the app share it.
 
 use amp_core::{
-    Amp, Controls, Delay, DelayControls, EqControls, Fader, FilterControls, GateControls,
-    GraphicEq, Modulation, ModulationControls, NoiseGate, OutFilters, OverdriveControls,
-    PathControls, Pedal, Reverb, ReverbControls, ToneEq, ToneEqControls,
+    AMP_EQ_BANDS, Amp, Controls, Delay, DelayControls, EqControls, Fader, FilterControls,
+    GateControls, GraphicEq, Modulation, ModulationControls, NoiseGate, OutFilters,
+    OverdriveControls, PathControls, Pedal, Reverb, ReverbControls, ToneEq, ToneEqControls,
 };
 use amp_ui::{BlockKind, Grid, Step, grid::MAX_ROWS};
 
@@ -30,6 +30,7 @@ pub const REVERBS: usize = BlockKind::Reverb.copies() as usize;
 pub const MODULATIONS: usize = BlockKind::Modulation.copies() as usize;
 pub const EQS: usize = BlockKind::Eq.copies() as usize;
 pub const TONES: usize = BlockKind::Tone.copies() as usize;
+pub const FIVE_BANDS: usize = BlockKind::FiveBand.copies() as usize;
 
 /// Everything the rig's blocks are set to, as the audio thread needs it. Each copy of a block
 /// has its own controls, indexed by [`amp_ui::BlockId::copy`].
@@ -54,6 +55,8 @@ pub struct RigControls {
     pub eqs: [EqControls; EQS],
     /// The three-band tone EQ pedals.
     pub tones: [ToneEqControls; TONES],
+    /// The five-band EQ pedals.
+    pub five_bands: [EqControls<AMP_EQ_BANDS>; FIVE_BANDS],
     /// The Out block's equalizer, before its filters.
     pub eq: EqControls,
     pub filters: FilterControls,
@@ -75,6 +78,7 @@ impl Default for RigControls {
             modulations: [ModulationControls::default(); MODULATIONS],
             eqs: [EqControls::default(); EQS],
             tones: [ToneEqControls::default(); TONES],
+            five_bands: [EqControls::default(); FIVE_BANDS],
             eq: EqControls::default(),
             filters: FilterControls::default(),
             paths: [PathControls::default(); MAX_ROWS],
@@ -93,6 +97,7 @@ pub struct Rig {
     pub modulations: [Modulation; MODULATIONS],
     pub eqs: [GraphicEq; EQS],
     pub tones: [ToneEq; TONES],
+    pub five_bands: [GraphicEq<AMP_EQ_BANDS>; FIVE_BANDS],
     cabs_on: [bool; CAB_STAGES],
     /// The Out block's equalizer and filters, left and right.
     out_eq: [GraphicEq; 2],
@@ -127,6 +132,7 @@ impl Rig {
             modulations: std::array::from_fn(|_| Modulation::new(sample_rate)),
             eqs: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             tones: std::array::from_fn(|_| ToneEq::new(sample_rate)),
+            five_bands: std::array::from_fn(|_| GraphicEq::five_band(sample_rate)),
             cabs_on: [true; CAB_STAGES],
             out_eq: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
@@ -172,6 +178,9 @@ impl Rig {
         }
         for t in &mut self.tones {
             t.set_sample_rate(sample_rate);
+        }
+        for e in &mut self.five_bands {
+            e.set_sample_rate(sample_rate);
         }
         for e in &mut self.out_eq {
             e.set_sample_rate(sample_rate);
@@ -236,6 +245,9 @@ impl Rig {
         for (t, c) in self.tones.iter_mut().zip(rig.tones) {
             t.set_controls(c);
         }
+        for (e, c) in self.five_bands.iter_mut().zip(rig.five_bands) {
+            e.set_controls(c);
+        }
         for e in &mut self.out_eq {
             e.set_controls(rig.eq);
         }
@@ -273,6 +285,9 @@ impl Rig {
         }
         for t in &mut self.tones {
             t.reset();
+        }
+        for e in &mut self.five_bands {
+            e.reset();
         }
         for e in &mut self.out_eq {
             e.reset();
@@ -352,6 +367,7 @@ impl Rig {
             modulations,
             eqs,
             tones,
+            five_bands,
             cabs_on,
             faders,
             branches,
@@ -391,6 +407,7 @@ impl Rig {
                     BlockKind::Modulation => modulations[copy].process(buf),
                     BlockKind::Eq => eqs[copy].process(buf),
                     BlockKind::Tone => tones[copy].process(buf),
+                    BlockKind::FiveBand => five_bands[copy].process(buf),
                 }
             }
             Step::Merge { row, at_end: true } => at_end[row] = true,
@@ -577,6 +594,31 @@ mod tests {
                 ..controls()
             });
             let mut y: Vec<f32> = (0..48_000).map(|i| 0.1 * (i as f32 * 0.8).sin()).collect();
+            for chunk in y.chunks_mut(480) {
+                rig.process(&grid, chunk, None);
+            }
+            y[24_000..].iter().map(|v| v * v).sum::<f32>()
+        };
+        assert!(run(true) > run(false) * 2.0);
+    }
+
+    /// So does the five-band pedal.
+    #[test]
+    fn a_five_band_eq_acts_only_when_on() {
+        let mut grid = Grid::default();
+        assert!(grid.place(BlockId::new(BlockKind::FiveBand, 0), 0, 3));
+        let run = |on: bool| {
+            let mut rig = Rig::new(48_000.0);
+            let eq = EqControls {
+                on,
+                gains_db: [12.0; AMP_EQ_BANDS],
+                level_db: 0.0,
+            };
+            rig.set_controls(&RigControls {
+                five_bands: [eq; FIVE_BANDS],
+                ..controls()
+            });
+            let mut y: Vec<f32> = (0..48_000).map(|i| 0.1 * (i as f32 * 0.2).sin()).collect();
             for chunk in y.chunks_mut(480) {
                 rig.process(&grid, chunk, None);
             }

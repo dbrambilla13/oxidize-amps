@@ -10,6 +10,8 @@ it for players, in English.
   leads and tight, scooped metal rhythms. Two gains in a row (**Volume 1** and **Drive**), tone
   controls before the distortion, and the amp's own five-band **equalizer** after it (80, 240,
   750 Hz, 2.2 and 6.6 kHz) as sliders on the panel.
+- **5-Band EQ**: the same five sliders as a pedal, with a level, for any amp and any place in the
+  chain. Up to two, under **EQ**.
 
 ## 0.5.0-beta.1
 

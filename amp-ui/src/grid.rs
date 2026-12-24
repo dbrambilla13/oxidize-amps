@@ -44,6 +44,8 @@ pub enum BlockKind {
     Eq,
     /// The three-band tone EQ pedal.
     Tone,
+    /// The five-band equalizer pedal, with the bands of the California Lead's own.
+    FiveBand,
     /// The Cab block: a cabinet and its microphone, simulated.
     SimCab,
 }
@@ -73,7 +75,7 @@ impl Width {
 pub const END_WIDTH: Width = Width::Half;
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 9] = [
+    pub const ALL: [BlockKind; 10] = [
         BlockKind::Overdrive,
         BlockKind::Amp,
         BlockKind::SimCab,
@@ -83,6 +85,7 @@ impl BlockKind {
         BlockKind::Modulation,
         BlockKind::Eq,
         BlockKind::Tone,
+        BlockKind::FiveBand,
     ];
 
     /// Name shown to the musician.
@@ -97,6 +100,7 @@ impl BlockKind {
             BlockKind::Modulation => "Modulation",
             BlockKind::Eq => "Graphic EQ",
             BlockKind::Tone => "3-Band EQ",
+            BlockKind::FiveBand => "5-Band EQ",
         }
     }
 
@@ -111,6 +115,7 @@ impl BlockKind {
             BlockKind::Modulation => Width::One,
             BlockKind::Eq => Width::One,
             BlockKind::Tone => Width::One,
+            BlockKind::FiveBand => Width::One,
         }
     }
 
@@ -126,6 +131,7 @@ impl BlockKind {
             BlockKind::Modulation => 4,
             BlockKind::Eq => 2,
             BlockKind::Tone => 2,
+            BlockKind::FiveBand => 2,
         }
     }
 
@@ -142,6 +148,7 @@ impl BlockKind {
             BlockKind::Modulation => 'm',
             BlockKind::Eq => 'e',
             BlockKind::Tone => 't',
+            BlockKind::FiveBand => 'f',
         }
     }
 

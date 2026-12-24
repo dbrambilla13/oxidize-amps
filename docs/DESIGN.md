@@ -1075,7 +1075,7 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 
 | Rule | Why |
 | --- | --- |
-| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs and 2 3-band EQs | each copy has its own host parameters, which must be fixed |
+| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs, 2 3-band EQs and 2 5-band EQs | each copy has its own host parameters, which must be fixed |
 | parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; only the reverb at the end of the main row after all branches have merged is stereo, the other blocks are mono |
 | any block can be removed, the amp too | a block outside the grid is bypassed; its parameters remain |
 
@@ -1138,7 +1138,7 @@ the Out.
 | rows | up to 4: the main one and 3 branches |
 | columns | up to 8, In and Out excluded |
 | block width (height always 1) | In and Out ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
-| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, each with its own parameters (host parameters must be fixed) |
+| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, 5-band EQ 2, each with its own parameters (host parameters must be fixed) |
 | block off | always bypass, the amp too: the signal passes clean |
 | branch merge | level and pan per branch |
 
@@ -1233,7 +1233,7 @@ turns. Before them sits the Out **equalizer** (`amp_core::eq::GraphicEq`), seven
 octave apart (100 Hz to 6.4 kHz, about one octave wide, ±15 dB) and a Level of ±15 dB; flat and
 off by default. Gains are smoothed and the coefficients follow every 16 samples; switching off
 glides every band and the level to 0 dB, and once flat the module returns the signal untouched
-(bit for bit). The same module is the **EQ block** (`BlockKind::Eq`, grid code `e`, width 1, up to 2 copies, anywhere in the chain; host ids `eq_on`, `eq_b0`…`eq_b6`, `eq_level`, `eq2_eq_…` for the second; preset kind `eq` with keys `on`, `band0`…`band6`, `level`). The **3-band EQ pedal** (`amp_core::eq::ToneEq`, `BlockKind::Tone`, grid code `t`, width 1, up to 2 copies) is its own pedal, not a type of the graphic EQ, because its controls differ: Bass, Mid, Treble, Level as knobs 0–10 with 5 flat, (knob − 5) × 3 dB, so ±15 dB. A low shelf at 100 Hz (Q 0.71), a bell at 800 Hz (Q 0.8) and a high shelf at 4 kHz (Q 0.71), RBJ biquads smoothed like the graphic EQ; flat gives bit-for-bit passthrough. Host ids `tone_on`, `tone_bass`, `tone_mid`, `tone_treble`, `tone_level`, `tone2_tone_…`; preset kind `tone` with the same keys. It is a generic tone control, not a model of one unit. Out's panel is
+(bit for bit). The same module is the **EQ block** (`BlockKind::Eq`, grid code `e`, width 1, up to 2 copies, anywhere in the chain; host ids `eq_on`, `eq_b0`…`eq_b6`, `eq_level`, `eq2_eq_…` for the second; preset kind `eq` with keys `on`, `band0`…`band6`, `level`). The **3-band EQ pedal** (`amp_core::eq::ToneEq`, `BlockKind::Tone`, grid code `t`, width 1, up to 2 copies) is its own pedal, not a type of the graphic EQ, because its controls differ: Bass, Mid, Treble, Level as knobs 0–10 with 5 flat, (knob − 5) × 3 dB, so ±15 dB. A low shelf at 100 Hz (Q 0.71), a bell at 800 Hz (Q 0.8) and a high shelf at 4 kHz (Q 0.71), RBJ biquads smoothed like the graphic EQ; flat gives bit-for-bit passthrough. Host ids `tone_on`, `tone_bass`, `tone_mid`, `tone_treble`, `tone_level`, `tone2_tone_…`; preset kind `tone` with the same keys. It is a generic tone control, not a model of one unit. The **5-band EQ pedal** (`BlockKind::FiveBand`, grid code `f`, width 1, up to 2 copies) has the bands of the California Lead's own equalizer (80, 240, 750, 2200 and 6600 Hz, Q 1, ±12 dB) and a level (±12 dB), on the graphic EQ's module (`GraphicEq::five_band`); a test holds it to the amp's curve. Flat it changes nothing: the amp's recovery-stage shelf stays in the amp. Host ids `five_on`, `five_b0`…`five_b4`, `five_level`, `five2_five_…`; preset kind `five_band`. Out's panel is
 seven faders (`ControlKind::Slider`, double click: 0 dB), the equalizer's switch, then the two
 filters and the jack. Every block that is off is a
 **bypass**, with a short fade: the amp when off passes what it receives at input level,
