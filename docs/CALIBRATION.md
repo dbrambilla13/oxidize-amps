@@ -286,6 +286,20 @@ falls below 100 Hz more steeply than the 4x12, so its lows were left out and the
 Fitted on the 2x12 alone it was farther from the 4x12 (2.8) than the Green 25 is (2.2), so the 4x12
 went into the fit too. The 30 cm places, kept out, went from 3.6 to 2.7 (from 160 Hz up).
 
+The Shadow 90 came from 5735 and 5737 (`c90`): a C90 and a Vintage 30 in the same closed 4x12, 56 numbered
+places each and none written down. The same number is the same place on both (their differences from place to
+place correlate by 0.86), so the places were fitted on the Vintage 30, which is known (1.5 dB, a cabinet it had
+never seen), and frozen for the C90: 1.7 dB as a Vintage 30, 1.2 as itself, and 1.3 on places kept out of the fit.
+
+The Black 200 came from 5646 (`evm`, a closed 2x12 of the 300 W EVM12L Black Label) and 45237 (`evm80`, five IRs
+of the 1980s one the old combos had, with neither boxes nor places). On `evm` alone it was at 1.9 there, 2.2 on
+the cone kept out and 1.8 on the microphones kept out, but 3.4 on `evm80`, which has 4 to 14 dB more at 5 to 6.3 kHz.
+Both went into the fit with the same weight: 2.2 and 2.6. The British 75, the nearest before, is at 2.3 on `evm`,
+the Cream 65 at 2.6 on `evm80`. No measured cabinet is left to check it on.
+
+The `4x12 OS` box against a real one (32550, `os`, four IRs, places fitted): 2.7 dB, 2.8 as the usual 4x12. The IRs
+are 15 ms long, too short to judge the lows it changes.
+
 **Dips.** Between 300 Hz and 6 kHz (1/12 octave against a half-octave average) these 224 IRs have 4.2 dips
 deeper than 3 dB each, and the Cab had 2.3. Three causes, each now in the model:
 - the box's standing wave was 3 dB deep in `mesa` and `tv` against 7 to 9, and 20 Hz low;
