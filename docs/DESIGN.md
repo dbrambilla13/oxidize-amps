@@ -1592,8 +1592,8 @@ CI checks that the app builds for Windows (`x86_64-pc-windows-gnu`); the plugin 
 in the Windows workflow, because nice-plug's allocation check refuses that target.
 
 **Website.** `site/index.html` is a static page in English, published on Vercel (project
-`oxidize-amps`, linked to the repo, folder `site/`, no build) on every push to `main`:
-https://oxidizeamps.app/. The first address, `oxidize-amps.vercel.app`, redirects there
+`oxidize-amps`, linked to the repo, folder `site/`, no build) on every push to `main` that touches `site/` (`ignoreCommand` in
+`site/vercel.json` skips the build otherwise): https://oxidizeamps.app/. The first address, `oxidize-amps.vercel.app`, redirects there
 (`site/vercel.json`). The old GitHub Pages address stays as a redirect:
 `.github/workflows/pages.yml` publishes there only pages that lead to the new one. It reads
 the latest release's version, date and notes from the GitHub API, so a release does not
