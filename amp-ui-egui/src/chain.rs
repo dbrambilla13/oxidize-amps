@@ -234,7 +234,7 @@ fn pick(host: &mut dyn Host, item: Item) {
     }
 }
 
-/// One line on what the block is set to.
+/// What the block is set to, in a line or two.
 fn detail(item: Item, host: &dyn Host) -> String {
     use amp_ui::Binding as B;
     let fmt = |b: B| b.scale().format(host.value(b));
@@ -289,8 +289,9 @@ fn detail(item: Item, host: &dyn Host) -> String {
                     ir
                 }
             }
+            // Side by side they are wider than the tile.
             BlockKind::SimCab => format!(
-                "{} {}",
+                "{}\n{}",
                 fmt(B::SimCab(SimControl::Box)),
                 fmt(B::SimCab(SimControl::Speaker))
             ),
@@ -1373,17 +1374,25 @@ fn draw_tile(p: &Painter, host: &dyn Host, rect: Rect, s: f32, item: Item, on: b
             rect.min,
             pos2(spot.remove.x - spot.radius - 4.0, rect.bottom()),
         );
-        p.with_clip_rect(detail_clip.intersect(p.clip_rect())).text(
-            pos2(rect.left() + pad, rect.bottom() - pad - small / 2.0),
-            Align2::LEFT_CENTER,
-            detail(item, host),
-            FontId::monospace(small),
+        let color =
             if matches!(item, Item::Block(id) if id.kind == BlockKind::Cab) && ir_missing(host) {
                 ACCENT
             } else {
                 GREY
-            },
-        );
+            };
+        let p = p.with_clip_rect(detail_clip.intersect(p.clip_rect()));
+        for (up, line) in detail(item, host).lines().rev().enumerate() {
+            p.text(
+                pos2(
+                    rect.left() + pad,
+                    rect.bottom() - pad - small * (0.5 + 1.2 * up as f32),
+                ),
+                Align2::LEFT_CENTER,
+                line,
+                FontId::monospace(small),
+                color,
+            );
+        }
     }
     // The power light.
     let face = face_of(item, host);
