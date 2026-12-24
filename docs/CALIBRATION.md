@@ -125,6 +125,15 @@ amps of ±√(% change) of each, with regressions counted twice: an improvement 
 worth more than the same gain on one alone, and a change that makes one worse pays dearly.
 Negative is better.
 
+For every capture with a `di-ref`, `score` also prints a second opinion (`amp-cli/src/spectral.rs`),
+which is not part of the distance and not in `--save`, so old baselines stay comparable: the
+render and the reference are put on the same delay and RMS, then `MR-STFT` (relative spectral
+error over three window sizes, phase-blind; about 0.45 is one Gain step of a real amp away),
+`EQ` (RMS of the 1/3-octave level difference in dB, 50 Hz–14 kHz, bands 60 dB under the
+reference's loudest left out) with its worst band and sign (+ = ours is too loud there), and
+`envelope` (correlation of the 20 ms RMS envelopes, 1 = same dynamics). Plain ESR is not
+printed: a 0.25 ms delay alone makes it read above 1.
+
 Each capture's Input (the level it was made at, usually not written down) is fitted once
 with `fit-set` and `free=input` on the starting model, then stays fixed in the manifests:
 refitting it at every change would hide regressions.
