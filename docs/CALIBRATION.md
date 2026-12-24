@@ -168,6 +168,13 @@ published. With the drawing's values only `drive_db` was fitted: Vintage wants a
 less low end than the drawing gives at its Bass 6, while the three others agree with the
 drawing: it is scored at Bass 1.3. A NAM capture cannot show supply sag, so Diodes / Tubes is unchecked.
 
+The same amp's orange channel (`rectifiedlead-orange-vintage.set`, `rectifiedlead-orange-clean.set`: the
+`channel second` and `channel second-clean` keywords): one calibrated capture of each mode, knobs
+unknown and fitted, the circuit and `drive_db` left as the red channel's. Scores 9.5 (Vintage) and
+14.0 (Clean). A Gain series of its Modern mode, which the model leaves out, with its published knobs
+(Bass 1.3 again) and that mode's switching put in by hand, scores 12.3 with nothing fitted: tone within
+0.8–1.2 dB. Only `level_db` was set, by `amp-cli level`.
+
 The captures, their renders, the DI and the manifests live in the project files (`nam/`),
 outside the repository. Alongside the numbers, a few renders to listen to always help.
 

@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Controls, DelayControls,
-    DelayKind, EqControls, FilterControls, GateControls, ModulationControls, ModulationKind,
-    OverdriveControls, OverdriveKind, PathControls, ReverbControls, ReverbKind, SimCab, SimControl,
-    ToneEqControls, delay, eq, filters, gate, mix, modulation,
+    AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Channel, Controls,
+    DelayControls, DelayKind, EqControls, FilterControls, GateControls, ModulationControls,
+    ModulationKind, OverdriveControls, OverdriveKind, PathControls, ReverbControls, ReverbKind,
+    SimCab, SimControl, ToneEqControls, delay, eq, filters, gate, mix, modulation,
 };
-use amp_ui::{Binding, BlockId, BlockKind, Grid};
+use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
 
 mod editor;
@@ -417,6 +417,49 @@ impl AmpKnobs {
     }
 }
 
+/// The knobs an amp's second channel has of its own.
+#[derive(Params)]
+struct ChannelKnobs {
+    #[id = "gain"]
+    gain: FloatParam,
+    #[id = "bass"]
+    bass: FloatParam,
+    #[id = "mid"]
+    mid: FloatParam,
+    #[id = "treble"]
+    treble: FloatParam,
+    #[id = "presence"]
+    presence: FloatParam,
+    #[id = "master"]
+    master: FloatParam,
+}
+
+impl ChannelKnobs {
+    fn new(prefix: &str) -> Self {
+        let orange = |n: &str| knob(&format!("{prefix}Orange {n}"));
+        Self {
+            gain: orange("Gain"),
+            bass: orange("Bass"),
+            mid: orange("Mid"),
+            treble: orange("Treble"),
+            presence: orange("Presence"),
+            master: orange("Master"),
+        }
+    }
+
+    /// The knob of `control`: no face binds one that is not here.
+    fn knob(&self, control: AmpControl) -> &FloatParam {
+        match control {
+            AmpControl::Bass => &self.bass,
+            AmpControl::Mid => &self.mid,
+            AmpControl::Treble => &self.treble,
+            AmpControl::Presence => &self.presence,
+            AmpControl::Master => &self.master,
+            AmpControl::Gain | AmpControl::Resonance | AmpControl::LeadDrive => &self.gain,
+        }
+    }
+}
+
 /// Output level every style starts from, in dB: each archetype's own output level
 /// ([`amp_core::Chain::level_db`]) already brings it to [`amp_core::OUTPUT_TARGET_LUFS`] at noon.
 const DEFAULT_OUTPUT_DB: f32 = 0.0;
@@ -466,6 +509,13 @@ struct AmpBlock {
     vintage: BoolParam,
     #[id = "tube_rectifier"]
     tube_rectifier: BoolParam,
+    /// Double Recto's channel switch, and its orange channel's knobs and Clean switch.
+    #[id = "rectified_lead_channel"]
+    rectified_channel: BoolParam,
+    #[nested(id_prefix = "rectified_lead_ch2", group = "Double Recto Orange")]
+    rectified_ch2: ChannelKnobs,
+    #[id = "rectified_lead_ch2_clean"]
+    rectified_clean: BoolParam,
     #[id = "jumped"]
     jumped: BoolParam,
     /// The amp block on, or bypassed (the guitar passes clean).
@@ -497,6 +547,9 @@ impl AmpBlock {
             rectified_lead: AmpKnobs::new(prefix, Style::RectifiedLead),
             vintage: BoolParam::new(name("Vintage"), false),
             tube_rectifier: BoolParam::new(name("Tube rectifier"), false),
+            rectified_channel: BoolParam::new(name("Orange channel"), false),
+            rectified_ch2: ChannelKnobs::new(prefix),
+            rectified_clean: BoolParam::new(name("Orange clean"), false),
             jumped: BoolParam::new(name("Jumped inputs"), false),
             amp_on: BoolParam::new(name("Amp"), true),
         }
@@ -1487,7 +1540,7 @@ impl AmpParams {
         let style = amp.style.value();
         let k = amp.knobs(style);
         let knob = |param: &FloatParam| param.value() / 10.0;
-        Controls {
+        let controls = Controls {
             archetype: style.into(),
             gain: knob(&k.gain),
             bass: knob(&k.bass),
@@ -1509,8 +1562,23 @@ impl AmpParams {
             overdrive: OverdriveControls::default(),
             amp_on: amp.amp_on.value() && self.has_block(BlockKind::Amp, copy),
             gate: self.gate(),
+            channel: Channel::Main,
         }
-        .without_absent_knobs()
+        .without_absent_knobs();
+        if style != Style::RectifiedLead || !amp.rectified_channel.value() {
+            return controls;
+        }
+        let k = &amp.rectified_ch2;
+        Controls {
+            channel: Channel::from_switches(true, amp.rectified_clean.value()),
+            gain: knob(&k.gain),
+            bass: knob(&k.bass),
+            mid: knob(&k.mid),
+            treble: knob(&k.treble),
+            presence: knob(&k.presence),
+            master: knob(&k.master),
+            ..controls
+        }
     }
 
     fn pedal_controls(&self, copy: usize) -> OverdriveControls {
@@ -2056,6 +2124,10 @@ mod tests {
             "rectified_lead_gain",
             "vintage",
             "amp2_tube_rectifier",
+            "rectified_lead_channel",
+            "rectified_lead_ch2_gain",
+            "rectified_lead_ch2_clean",
+            "amp2_rectified_lead_ch2_master",
             "lead_drive",
             "amp_eq80",
             "amp2_amp_eq6600",

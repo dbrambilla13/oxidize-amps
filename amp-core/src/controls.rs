@@ -15,6 +15,29 @@ impl Bright {
     pub const ALL: [Self; 3] = [Self::Off, Self::Mild, Self::Full];
 }
 
+/// Which of the amp's channels plays ([`crate::Chain::for_channel`]). On archetypes with only one
+/// it is always the main one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Channel {
+    /// The one the archetype is named after.
+    #[default]
+    Main,
+    Second,
+    /// The second one with its mode switch on Clean.
+    SecondClean,
+}
+
+impl Channel {
+    /// From a panel's two switches: which channel, and the second one's mode.
+    pub fn from_switches(second: bool, clean: bool) -> Self {
+        match (second, clean) {
+            (false, _) => Self::Main,
+            (true, false) => Self::Second,
+            (true, true) => Self::SecondClean,
+        }
+    }
+}
+
 /// The controls every archetype shares.
 ///
 /// Knobs are normalised to `0.0..=1.0` (a real amp's 0–10); each archetype maps them onto its own
@@ -22,6 +45,8 @@ impl Bright {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Controls {
     pub archetype: Archetype,
+    /// The knobs here are this channel's: hosts keep the other's and send them when it changes.
+    pub channel: Channel,
     /// Preamp drive.
     pub gain: f32,
     pub bass: f32,
@@ -70,6 +95,7 @@ impl Default for Controls {
     fn default() -> Self {
         Self {
             archetype: Archetype::default(),
+            channel: Channel::Main,
             gain: 0.5,
             bass: 0.5,
             mid: 0.5,

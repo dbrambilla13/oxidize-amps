@@ -826,8 +826,9 @@ impl PowerAmp {
         self.beta = self.beta_on;
     }
 
-    /// How much of the feedback is in, in `0..=1`: 0 opens the loop
-    /// ([`PowerValues::feedback_switch`]; always all of it without the switch).
+    /// How much of the feedback is in: 0 opens the loop, 1 is all of it, more where a channel
+    /// adds its own ([`crate::Chain::feedback`]). Without a [`PowerValues::feedback_switch`] it is
+    /// always 1.
     pub fn set_feedback(&mut self, amount: f64) {
         if self.v.feedback_switch {
             self.beta = self.beta_on * amount;

@@ -1,3 +1,5 @@
+use crate::Channel;
+
 /// The amplifier styles the model reproduces.
 ///
 /// The user-facing names are descriptive; the reference circuits are noted on each variant.
@@ -51,6 +53,14 @@ impl Archetype {
         Archetype::CaliforniaLead,
         Archetype::RectifiedLead,
     ];
+
+    /// The channels it has ([`crate::Controls::channel`]), its main one first.
+    pub fn channels(self) -> &'static [Channel] {
+        match self {
+            Archetype::RectifiedLead => &[Channel::Main, Channel::Second, Channel::SecondClean],
+            _ => &[Channel::Main],
+        }
+    }
 
     /// Name shown to the musician.
     pub fn display_name(self) -> &'static str {

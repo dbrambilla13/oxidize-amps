@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use amp_core::{
-    Archetype, Bright, Controls, DelayControls, DelayKind, EqControls, FilterControls,
+    Archetype, Bright, Channel, Controls, DelayControls, DelayKind, EqControls, FilterControls,
     GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
     PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
 };
@@ -14,7 +14,7 @@ use amp_ir::{
     CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES,
 };
 use amp_ui::grid::MAX_ROWS;
-use amp_ui::{BlockId, BlockKind, Grid};
+use amp_ui::{AmpControl, BlockId, BlockKind, Grid};
 
 use crate::audio::Live;
 use serde::{Deserialize, Serialize};
@@ -137,6 +137,36 @@ impl Knobs {
     }
 }
 
+impl Knobs {
+    pub fn knob(&self, control: AmpControl) -> f32 {
+        match control {
+            AmpControl::Gain => self.gain,
+            AmpControl::Bass => self.bass,
+            AmpControl::Mid => self.mid,
+            AmpControl::Treble => self.treble,
+            AmpControl::Presence => self.presence,
+            AmpControl::Master => self.master,
+            AmpControl::Resonance => self.resonance,
+            // Kept outside: [`AmpModel::lead_drive`].
+            AmpControl::LeadDrive => 0.0,
+        }
+    }
+
+    /// The knob of `control`; `None` for the one kept outside ([`AmpModel::lead_drive`]).
+    pub fn knob_mut(&mut self, control: AmpControl) -> Option<&mut f32> {
+        Some(match control {
+            AmpControl::Gain => &mut self.gain,
+            AmpControl::Bass => &mut self.bass,
+            AmpControl::Mid => &mut self.mid,
+            AmpControl::Treble => &mut self.treble,
+            AmpControl::Presence => &mut self.presence,
+            AmpControl::Master => &mut self.master,
+            AmpControl::Resonance => &mut self.resonance,
+            AmpControl::LeadDrive => return None,
+        })
+    }
+}
+
 /// Every style starts at the same Output: the archetypes match in level at noon.
 impl Default for Knobs {
     fn default() -> Self {
@@ -190,6 +220,10 @@ pub struct AmpModel {
     /// Double Recto's two switches: Vintage instead of Modern, tubes instead of diodes.
     pub vintage: bool,
     pub tube_rectifier: bool,
+    /// Its channel switch, and the orange channel's knobs (Gain to Master) and Clean switch.
+    pub rectified_channel: bool,
+    pub rectified_ch2: Knobs,
+    pub rectified_clean: bool,
     /// The Crunch's inputs jumped.
     pub jumped: bool,
     /// The amp block on, or bypassed.
@@ -214,6 +248,9 @@ impl Default for AmpModel {
             rectified_lead: Knobs::default(),
             vintage: false,
             tube_rectifier: false,
+            rectified_channel: false,
+            rectified_ch2: Knobs::default(),
+            rectified_clean: false,
             jumped: false,
             amp_on: true,
         }
@@ -886,8 +923,9 @@ impl Amp {
         let m = self.model(copy);
         let k = m.knobs();
         let grid = self.grid();
-        Controls {
+        let controls = Controls {
             archetype: m.style.archetype(),
+            channel: Channel::Main,
             gain: k.gain / 10.0,
             bass: k.bass / 10.0,
             mid: k.mid / 10.0,
@@ -912,7 +950,21 @@ impl Amp {
             amp_on: m.amp_on && grid.contains(BlockId::new(BlockKind::Amp, copy as u8)),
             gate: self.gate(&grid),
         }
-        .without_absent_knobs()
+        .without_absent_knobs();
+        if m.style != Style::RectifiedLead || !m.rectified_channel {
+            return controls;
+        }
+        let k = &m.rectified_ch2;
+        Controls {
+            channel: Channel::from_switches(true, m.rectified_clean),
+            gain: k.gain / 10.0,
+            bass: k.bass / 10.0,
+            mid: k.mid / 10.0,
+            treble: k.treble / 10.0,
+            presence: k.presence / 10.0,
+            master: k.master / 10.0,
+            ..controls
+        }
     }
 
     fn gate(&self, grid: &Grid) -> GateControls {

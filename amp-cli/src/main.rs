@@ -24,7 +24,7 @@ mod synth;
 use std::path::{Path, PathBuf};
 
 use amp_core::{
-    Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
+    Amp, Archetype, Chain, Channel, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
     ReverbControls, ReverbKind, SimCab,
 };
@@ -166,6 +166,8 @@ struct FitArgs {
     jumped: bool,
     #[arg(long)]
     vintage: bool,
+    #[arg(long, value_enum, default_value = "main")]
+    channel: ChannelArg,
     #[arg(long)]
     no_speaker_load: bool,
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
@@ -216,6 +218,25 @@ impl From<BrightArg> for amp_core::Bright {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum ChannelArg {
+    Main,
+    /// Double Recto: Orange, Vintage.
+    Second,
+    /// Double Recto: Orange, Clean.
+    SecondClean,
+}
+
+impl From<ChannelArg> for Channel {
+    fn from(c: ChannelArg) -> Self {
+        match c {
+            ChannelArg::Main => Self::Main,
+            ChannelArg::Second => Self::Second,
+            ChannelArg::SecondClean => Self::SecondClean,
+        }
+    }
+}
+
 #[derive(clap::Args)]
 struct Args {
     /// Input WAV (dry guitar, ideally a DI recording). A sample of 1.0 is 1 V at the amp input.
@@ -224,6 +245,9 @@ struct Args {
     output: PathBuf,
     #[arg(long, value_enum, default_value_t = Style::Clean)]
     archetype: Style,
+    /// The amp's channel, on amps with more than one.
+    #[arg(long, value_enum, default_value = "main")]
+    channel: ChannelArg,
     /// Knobs go from 0 to 10, as on the amp.
     #[arg(long, default_value_t = 5.0)]
     gain: f32,
@@ -688,12 +712,13 @@ fn run_fit_set(manifest: &Path, oversampling: usize, rounds: usize) -> Result<()
 fn run_level(di: &Path) -> Result<()> {
     let (x, rate) = read_mono(di)?;
     let target = amp_core::OUTPUT_TARGET_LUFS - synth::CABINET_LOSS_DB;
-    let levels: Vec<(Archetype, f64)> = std::thread::scope(|s| {
+    let levels: Vec<(Archetype, Channel, f64)> = std::thread::scope(|s| {
         let jobs: Vec<_> = Archetype::ALL
             .iter()
-            .map(|&a| {
+            .flat_map(|&a| a.channels().iter().map(move |&c| (a, c)))
+            .map(|(a, c)| {
                 let x = &x;
-                s.spawn(move || (a, synth::noon_loudness(a, x, rate)))
+                s.spawn(move || (a, c, synth::noon_loudness(a, c, x, rate)))
             })
             .collect();
         jobs.into_iter()
@@ -701,21 +726,21 @@ fn run_level(di: &Path) -> Result<()> {
             .collect()
     });
     let mut off = 0;
-    for (a, lufs) in &levels {
+    for (a, c, lufs) in &levels {
         let add = target - lufs;
         if add.abs() > 0.5 {
             off += 1;
         }
         println!(
-            "{:<18} {lufs:6.2} LUFS  level_db {add:+.2} dB",
-            format!("{a:?}")
+            "{:<30} {lufs:6.2} LUFS  level_db {add:+.2} dB",
+            format!("{a:?} {c:?}")
         );
     }
     println!(
         "target {target:.1} LUFS (knobs at noon, Input as Input Auto sets it, filter cabinet)"
     );
     if off > 0 {
-        bail!("{off} archetypes are more than 0.5 dB off the target");
+        bail!("{off} channels are more than 0.5 dB off the target");
     }
     Ok(())
 }
@@ -856,6 +881,7 @@ fn report(
 fn run_fit(args: FitArgs) -> Result<()> {
     let setup = fit::Setup {
         archetype: args.archetype.into(),
+        channel: args.channel.into(),
         jumped: args.jumped,
         vintage: args.vintage,
         speaker_load: !args.no_speaker_load,
@@ -895,7 +921,7 @@ fn run_fit(args: FitArgs) -> Result<()> {
         .split(',')
         .map(|n| fit::Param::parse(n.trim()).with_context(|| format!("unknown parameter {n}")))
         .collect::<Result<Vec<_>>>()?;
-    let mut start = fit::Values::defaults(setup.archetype);
+    let mut start = fit::Values::defaults(setup.archetype, setup.channel);
     for entry in &args.start {
         let (name, value) = entry.split_once('=').context("--start takes name=value")?;
         let param = fit::Param::parse(name).with_context(|| format!("unknown parameter {name}"))?;
@@ -934,7 +960,7 @@ fn render(args: Args) -> Result<()> {
     amp.set_oversampling(Factor::from_ratio(args.oversampling).expect("validated by clap"));
     if args.speaker_peak.is_some() || args.speaker_coil.is_some() {
         let archetype = args.archetype.into();
-        let mut chain = Chain::for_archetype(archetype);
+        let mut chain = Chain::for_channel(archetype, args.channel.into());
         if let Some(ohms) = args.speaker_peak {
             chain.power.speaker = chain.power.speaker.with_peak(ohms);
         }
@@ -948,6 +974,7 @@ fn render(args: Args) -> Result<()> {
     }
     let controls = Controls {
         archetype: args.archetype.into(),
+        channel: args.channel.into(),
         gain: args.gain / 10.0,
         bass: args.bass / 10.0,
         mid: args.mid / 10.0,

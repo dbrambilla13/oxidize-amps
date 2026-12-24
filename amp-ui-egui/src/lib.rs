@@ -459,6 +459,8 @@ fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
         } else {
             (DIM, GREY)
         };
+        // On the grille, the cloth must not run through the name.
+        d.p.rect_filled(cell, CornerRadius::same(2), BLACK);
         d.p.rect_stroke(
             cell,
             CornerRadius::same(2),

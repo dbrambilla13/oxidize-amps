@@ -130,6 +130,12 @@ impl AmpControl {
 pub enum Binding {
     /// One of the chosen amp's knobs.
     Amp(AmpControl),
+    /// Which of the amp's two channels plays ([`amp_core::Channel`]).
+    Channel,
+    /// One of the second channel's own knobs, Gain to Master.
+    Second(AmpControl),
+    /// The second channel's mode: Vintage or Clean.
+    SecondClean,
     /// The chosen amp's Output, in dB: its place in the level the amps share.
     Output,
     /// Both channels of a 1959-style amp fed together.
@@ -347,6 +353,8 @@ impl Binding {
             Binding::ModMix => modulation.mix,
             Binding::ModVolume => modulation.volume,
             Binding::Jumped
+            | Binding::Channel
+            | Binding::SecondClean
             | Binding::Bright
             | Binding::Vintage
             | Binding::TubeRectifier
@@ -391,6 +399,7 @@ impl Binding {
             | Binding::EqBand(_)
             | Binding::EqLevel => s.travel(0.0),
             Binding::Amp(_)
+            | Binding::Second(_)
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
@@ -408,6 +417,7 @@ impl Binding {
         use amp_core::{delay, filters, gate};
         match self {
             Binding::Amp(_)
+            | Binding::Second(_)
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
@@ -427,6 +437,8 @@ impl Binding {
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
+            Binding::Channel => Scale::Steps(&["Red", "Orange"]),
+            Binding::SecondClean => Scale::Steps(&["Vintage", "Clean"]),
             Binding::LowInput => Scale::Steps(&["Hi", "Lo"]),
             Binding::Vintage => Scale::Steps(&["Modern", "Vintage"]),
             Binding::TubeRectifier => Scale::Steps(&["Diodes", "Tubes"]),

@@ -1,8 +1,8 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
 use crate::{
-    Archetype, FollowerValues, InverterValues, NormalChannel, PowerValues, StageValues, Taper,
-    ToneStackValues, Tube, VolumeValues,
+    Archetype, Channel, FollowerValues, InverterValues, NormalChannel, PowerValues, StageValues,
+    Taper, ToneStackValues, Tube, VolumeValues,
 };
 
 /// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
@@ -36,6 +36,11 @@ pub struct Chain {
     /// extra loading (136k instead of 1M) is left out, the DI was recorded into a high
     /// impedance; model the pickup to add it.
     pub low_input: bool,
+    /// How much of the power amp's feedback this channel puts in, where it is not the player's
+    /// Vintage switch ([`crate::PowerAmp::set_feedback`]).
+    pub feedback: Option<f64>,
+    /// A resistor round the top of the Master pot, from the stack to the wiper, in ohms.
+    pub master_bypass: Option<f64>,
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
     /// The amp's own five-band equalizer ([`crate::FiveBand`]), after the Master.
@@ -73,6 +78,28 @@ pub struct Jumped {
 /// The input stage takes the guitar directly: no coupling capacitor, so a large one.
 const INPUT_CIN: f64 = 1e-6;
 
+/// The Rectified Lead's last gain stage, V3a.
+const RECTIFIED_V3A: StageValues = StageValues {
+    ra: 220e3,
+    rk: 1.8e3,
+    ck: 1e-6,
+    cin: 20e-9,
+    r_leak: 330e3,
+    r_stopper: 220e3,
+    b_plus: 422.0,
+    ..StageValues::ECC83_PREAMP
+};
+
+/// The Rectified Lead's mixer and Gain pot.
+const RECTIFIED_GAIN: VolumeValues = VolumeValues {
+    c_couple: 20e-9,
+    c_bright: 1e-9,
+    r_mix: 519e3,
+    c_mix: 2.08e-9,
+    r_other: 10e6,
+    ..VolumeValues::LEAD
+};
+
 impl Chain {
     /// Reference: Twin Reverb AB763. Triode, tone stack, volume, triode; both cathodes fully
     /// bypassed by 25 µF.
@@ -101,6 +128,8 @@ impl Chain {
             taper: 20.0,
         }),
         low_input: true,
+        feedback: None,
+        master_bypass: None,
         stack_first: true,
         eq: false,
         power: PowerValues::AMERICAN_CLEAN,
@@ -159,6 +188,8 @@ impl Chain {
         stack: ToneStackValues::BRITISH_CRUNCH,
         bright: None,
         low_input: true,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
         power: PowerValues::BRITISH_CRUNCH,
@@ -198,6 +229,8 @@ impl Chain {
         stack: ToneStackValues::BRITISH_CHIME,
         bright: None,
         low_input: true,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
         power: PowerValues::BRITISH_CHIME,
@@ -248,6 +281,8 @@ impl Chain {
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
         power: PowerValues {
@@ -298,6 +333,8 @@ impl Chain {
             taper: 100.0,
         }),
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: true,
         eq: false,
         power: PowerValues::BOUTIQUE_CRUNCH,
@@ -353,6 +390,8 @@ impl Chain {
         stack: ToneStackValues::MODERN_HIGH_GAIN,
         bright: None,
         low_input: true,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
         power: PowerValues::MODERN_HIGH_GAIN,
@@ -415,6 +454,8 @@ impl Chain {
         stack: ToneStackValues::AMERICAN_LEAD,
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
         power: PowerValues::AMERICAN_LEAD,
@@ -458,6 +499,8 @@ impl Chain {
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
         power: PowerValues::BOUTIQUE_LEAD,
@@ -553,6 +596,8 @@ impl Chain {
             taper: 100.0,
         }),
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: true,
         eq: true,
         power: PowerValues::CALIFORNIA_LEAD,
@@ -600,16 +645,7 @@ impl Chain {
             b_plus: 406.0,
             ..StageValues::ECC83_PREAMP
         }),
-        v4: Some(StageValues {
-            ra: 220e3,
-            rk: 1.8e3,
-            ck: 1e-6,
-            cin: 20e-9,
-            r_leak: 330e3,
-            r_stopper: 220e3,
-            b_plus: 422.0,
-            ..StageValues::ECC83_PREAMP
-        }),
+        v4: Some(RECTIFIED_V3A),
         lead_drive: None,
         v5: None,
         // Straight on V3a's plate: only its output impedance in series.
@@ -618,17 +654,12 @@ impl Chain {
             r_series: 55e3,
             ..FollowerValues::ECC83_FOLLOWER
         }),
-        volume: Some(VolumeValues {
-            c_couple: 20e-9,
-            c_bright: 1e-9,
-            r_mix: 519e3,
-            c_mix: 2.08e-9,
-            r_other: 10e6,
-            ..VolumeValues::LEAD
-        }),
+        volume: Some(RECTIFIED_GAIN),
         stack: ToneStackValues::RECTIFIED_LEAD,
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
         power: PowerValues::RECTIFIED_LEAD,
@@ -637,6 +668,49 @@ impl Chain {
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -20.0,
         level_db: -9.50,
+    };
+
+    /// The same amp's orange channel in its vintage mode, from the same drawing: the red channel's
+    /// stages with the Gain pot, stack and Master of its own. The Presence knob is the power
+    /// amp's, whose feedback this mode always keeps in.
+    pub const RECTIFIED_ORANGE: Self = Self {
+        stack: ToneStackValues::RECTIFIED_ORANGE,
+        feedback: Some(1.0),
+        level_db: -0.85,
+        ..Self::RECTIFIED_LEAD
+    };
+
+    /// The orange channel in its clean mode. The switching takes the bypass capacitors off V1a,
+    /// V2a and V3a, leaves only 2.2M ∥ 82 pF before the Gain pot, puts 82k round the top of the
+    /// Master and doubles the feedback.
+    pub const RECTIFIED_ORANGE_CLEAN: Self = Self {
+        v1: StageValues {
+            ck: 0.0,
+            ..Self::RECTIFIED_LEAD.v1
+        },
+        v2: StageValues {
+            ck: 0.0,
+            ..Self::RECTIFIED_LEAD.v2
+        },
+        v4: Some(StageValues {
+            ck: 0.0,
+            ..RECTIFIED_V3A
+        }),
+        volume: Some(VolumeValues {
+            r_mix: 2.2e6,
+            c_mix: 82e-12,
+            ..RECTIFIED_GAIN
+        }),
+        // shortcut: the Master's load at noon (the 82k against the pot's top); it moves with the
+        // knob on the original, solve the pot with the stack if the treble at Master 10 matters.
+        stack: ToneStackValues {
+            load: 110e3,
+            ..ToneStackValues::RECTIFIED_ORANGE
+        },
+        feedback: Some(2.0),
+        master_bypass: Some(82e3),
+        level_db: -11.46,
+        ..Self::RECTIFIED_ORANGE
     };
 
     /// The stage whose plate drives the follower or the stack: the last one.
@@ -726,6 +800,8 @@ impl Chain {
         },
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         // Resonance at the setting that fits the recordings (unknown on the panel).
         eq: false,
@@ -753,6 +829,15 @@ impl Chain {
             Archetype::RectifiedLead => Self::RECTIFIED_LEAD,
         }
     }
+
+    /// The chain of one of the archetype's channels: the main one's where there is no other.
+    pub fn for_channel(archetype: Archetype, channel: Channel) -> Self {
+        match (archetype, channel) {
+            (Archetype::RectifiedLead, Channel::Second) => Self::RECTIFIED_ORANGE,
+            (Archetype::RectifiedLead, Channel::SecondClean) => Self::RECTIFIED_ORANGE_CLEAN,
+            _ => Self::for_archetype(archetype),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -762,8 +847,13 @@ mod tests {
 
     #[test]
     fn operating_points_are_sane() {
-        for archetype in Archetype::ALL {
-            let chain = Chain::for_archetype(archetype);
+        let channels = Archetype::ALL
+            .into_iter()
+            .flat_map(|a| a.channels().iter().map(move |&c| (a, c)));
+        for (archetype, channel) in channels {
+            let chain = Chain::for_channel(archetype, channel);
+            // The power amp plays on through a channel change.
+            assert_eq!(chain.power, Chain::for_archetype(archetype).power);
             for values in [chain.v1, chain.v2]
                 .into_iter()
                 .chain(chain.v3)

@@ -1,6 +1,6 @@
 use crate::{
-    AMP_EQ_BANDS, Archetype, Bright, BrightSwitch, CathodeFollower, Chain, Controls, Factor,
-    FiveBand, FollowerValues, Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack,
+    AMP_EQ_BANDS, Archetype, Bright, BrightSwitch, CathodeFollower, Chain, Channel, Controls,
+    Factor, FiveBand, FollowerValues, Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack,
     TriodeStage, Volume, VolumeValues,
 };
 
@@ -17,6 +17,9 @@ const KNOB_UPDATE_EVERY: u32 = 16;
 const TRIM_HZ: f64 = 500.0;
 /// High-pass on the output, to remove the DC that bias shift leaves behind.
 const DC_BLOCK_HZ: f64 = 5.0;
+/// Fade out before another channel and fade in after it, in ms.
+const CHANNEL_DOWN_MS: f32 = 5.0;
+const CHANNEL_UP_MS: f32 = 10.0;
 
 /// The whole amplifier: one instance per mono signal.
 ///
@@ -29,6 +32,10 @@ const DC_BLOCK_HZ: f64 = 5.0;
 pub struct Amp {
     sample_rate: f32,
     controls: Controls,
+    /// Controls with another channel, waiting for the output to fade down.
+    next_channel: Option<Controls>,
+    /// Output gain of that fade.
+    duck: f32,
     oversampler: Oversampler,
     v1: TriodeStage,
     /// The second channel's triode, with the inputs jumped ([`Chain::jumped`]).
@@ -74,6 +81,9 @@ pub struct Amp {
     gain_taper: f32,
     drive_trim: f64,
     level_trim: f64,
+    /// The current chain's [`Chain::feedback`] and [`Chain::master_bypass`].
+    fixed_feedback: Option<f64>,
+    master_bypass: Option<f64>,
     knobs: [Smoothed; 3],
     master: Smoothed,
     presence: Smoothed,
@@ -112,6 +122,8 @@ impl Amp {
         let mut amp = Self {
             sample_rate,
             controls,
+            next_channel: None,
+            duck: 1.0,
             oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
             v1: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
             v1_normal: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
@@ -157,6 +169,8 @@ impl Amp {
             gain_taper: DEFAULT_GAIN_TAPER,
             drive_trim: 1.0,
             level_trim: 1.0,
+            fixed_feedback: None,
+            master_bypass: None,
             knobs: [controls.bass, controls.mid, controls.treble]
                 .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
             knob_clock: 0,
@@ -184,7 +198,7 @@ impl Amp {
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
             amp_mix: Smoothed::new(1.0, SMOOTHING_MS, sample_rate * 4.0),
         };
-        amp.configure_archetype(controls.archetype, controls.jumped);
+        amp.configure_archetype(controls.archetype, controls.channel, controls.jumped);
         amp.set_sample_rate(sample_rate);
         amp
     }
@@ -254,11 +268,12 @@ impl Amp {
         self.dc_block.set(DC_BLOCK_HZ, self.sample_rate as f64);
     }
 
-    /// Real-time safe (no allocation). Resets the preamp: a style change is not glitch-free.
-    fn configure_archetype(&mut self, archetype: Archetype, jumped: bool) {
+    /// Real-time safe (no allocation). Resets the preamp: a style change is not glitch-free. The
+    /// power amp carries on when its values stay the same, as between an amp's channels.
+    fn configure_archetype(&mut self, archetype: Archetype, channel: Channel, jumped: bool) {
         let chain = match self.tuning {
             Some((tuned, chain)) if tuned == archetype => chain,
-            _ => Chain::for_archetype(archetype),
+            _ => Chain::for_channel(archetype, channel),
         };
         let rate = self.internal_rate() as f64;
         self.v1 = TriodeStage::new(chain.v1, rate);
@@ -306,19 +321,23 @@ impl Amp {
             self.follower = CathodeFollower::new(values, plate);
         }
         self.stack.set_values(chain.stack);
-        let index = Archetype::ALL
-            .iter()
-            .position(|&a| a == archetype)
-            .unwrap_or(0);
-        if self.inverters[index].values() != chain.power.inverter {
-            // Only a tuning changes the phase inverter: building it allocates.
-            self.inverters[index] = PhaseInverter::new(chain.power.inverter);
+        if self.power.values() != chain.power {
+            let index = Archetype::ALL
+                .iter()
+                .position(|&a| a == archetype)
+                .unwrap_or(0);
+            if self.inverters[index].values() != chain.power.inverter {
+                // Only a tuning changes the phase inverter: building it allocates.
+                self.inverters[index] = PhaseInverter::new(chain.power.inverter);
+            }
+            self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
         }
-        self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.power.set_feedback(self.feedback.target() as f64);
         self.power.set_tube_rectifier(self.controls.tube_rectifier);
-        self.stack_presence = chain.stack.presence.is_some();
+        self.stack_presence = chain.stack.presence.is_some_and(|p| p.pot.0 > 0.0);
+        self.fixed_feedback = chain.feedback;
+        self.master_bypass = chain.master_bypass;
         self.stack_first = chain.stack_first;
         self.bright_switch = chain.bright;
         self.has_low_input = chain.low_input;
@@ -339,7 +358,13 @@ impl Amp {
     /// the like are not knobs. Not real-time safe when the phase inverter's values change.
     pub fn set_tuning(&mut self, archetype: Archetype, chain: Option<Chain>) {
         self.tuning = chain.map(|c| (archetype, c));
-        self.configure_archetype(self.controls.archetype, self.controls.jumped);
+        let Controls {
+            archetype,
+            channel,
+            jumped,
+            ..
+        } = self.controls;
+        self.configure_archetype(archetype, channel, jumped);
         self.reset();
     }
 
@@ -347,12 +372,30 @@ impl Amp {
         self.controls
     }
 
-    /// Takes effect smoothly over the next few milliseconds. Real-time safe.
+    /// Takes effect smoothly over the next few milliseconds. Real-time safe. Another channel of
+    /// the same amp waits for the output to fade down: what follows the amp rings on.
     pub fn set_controls(&mut self, controls: Controls) {
         let controls = controls.clamped();
-        if controls.archetype != self.controls.archetype || controls.jumped != self.controls.jumped
+        let same_amp = controls.archetype == self.controls.archetype
+            && controls.jumped == self.controls.jumped;
+        let switching = self.next_channel.is_some() || controls.channel != self.controls.channel;
+        if same_amp && switching && self.amp_mix.current() > 1e-3 {
+            self.next_channel = Some(controls);
+        } else {
+            self.next_channel = None;
+            self.apply_controls(controls);
+            if switching {
+                self.reset_preamp();
+            }
+        }
+    }
+
+    fn apply_controls(&mut self, controls: Controls) {
+        if controls.archetype != self.controls.archetype
+            || controls.channel != self.controls.channel
+            || controls.jumped != self.controls.jumped
         {
-            self.configure_archetype(controls.archetype, controls.jumped);
+            self.configure_archetype(controls.archetype, controls.channel, controls.jumped);
         }
         self.controls = controls;
         self.power.set_speaker_load(controls.speaker_load);
@@ -392,14 +435,29 @@ impl Amp {
         self.bright_pf.set_target(pf as f32);
         let low = self.controls.low_input && self.has_low_input;
         self.low_input.set_target(if low { 1.0 } else { 0.0 });
+        let vintage = if self.controls.vintage { 1.0 } else { 0.0 };
         self.feedback
-            .set_target(if self.controls.vintage { 1.0 } else { 0.0 });
+            .set_target(self.fixed_feedback.unwrap_or(vintage) as f32);
     }
 
     /// Clear all internal state (on transport stop or a new file). Real-time safe.
     pub fn reset(&mut self) {
+        if let Some(controls) = self.next_channel.take() {
+            self.apply_controls(controls);
+        }
+        self.duck = 1.0;
         self.set_switches();
         self.oversampler.reset();
+        self.power.reset();
+        self.reset_preamp();
+        self.dc_block.reset();
+        self.input_gain.snap();
+        self.output_gain.snap();
+        self.amp_mix.snap();
+    }
+
+    /// Clear everything before the power amp, and put every knob where it is going.
+    fn reset_preamp(&mut self) {
         self.v1.reset();
         self.v1_normal.reset();
         self.v2.reset();
@@ -429,7 +487,6 @@ impl Amp {
         self.bright_pf.snap();
         self.bright = BrightCap::default();
         self.low_input.snap();
-        self.power.reset();
         self.power.set_resonance(self.resonance.target() as f64);
         self.feedback.snap();
         self.power.set_feedback(self.feedback.target() as f64);
@@ -437,10 +494,6 @@ impl Amp {
         self.stack.set_knobs(bass, mid, treble);
         self.stack.set_presence(self.presence.target() as f64);
         self.stack.reset();
-        self.dc_block.reset();
-        self.input_gain.snap();
-        self.output_gain.snap();
-        self.amp_mix.snap();
     }
 
     /// Process a block in place. Real-time safe.
@@ -482,6 +535,7 @@ impl Amp {
             stack_trim,
             drive_trim,
             level_trim,
+            master_bypass,
             knobs,
             knob_clock,
             master,
@@ -503,7 +557,7 @@ impl Amp {
         let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
         let (has_v5, has_lead, has_eq) = (*has_v5, *has_lead, *has_eq);
         let (grid_coupled, stack_presence) = (*grid_coupled, *stack_presence);
-        let drive_trim = *drive_trim;
+        let (drive_trim, master_bypass) = (*drive_trim, *master_bypass);
         let dt = 1.0 / high_rate_hz;
         let bright_taper = bright_switch.map_or(1.0, |b| b.taper as f32);
         let v1_output_impedance = *v1_output_impedance;
@@ -616,7 +670,11 @@ impl Amp {
                     if !stack_first {
                         x = stack.process(x) * stack_trim;
                     }
-                    let mut drive = x * master.next_value() as f64 * drive_trim;
+                    let mut master = master.next_value() as f64;
+                    if let Some(ohms) = master_bypass {
+                        master = bypassed_pot(master, ohms);
+                    }
+                    let mut drive = x * master * drive_trim;
                     if has_eq {
                         drive = eq.process(drive);
                     }
@@ -631,9 +689,35 @@ impl Amp {
                 *sample = (dry + mix * (wet - dry)) as f32;
             }
         });
-        for sample in block {
+        for sample in block.iter_mut() {
             let x = self.dc_block.process(*sample as f64) as f32;
             *sample = x * self.output_gain.next_value();
+        }
+        if self.next_channel.is_some() || self.duck < 1.0 {
+            self.change_channel(block);
+        }
+    }
+
+    /// Ramp the block down while another channel waits, change to it at silence, ramp up after.
+    fn change_channel(&mut self, block: &mut [f32]) {
+        let step = |ms: f32| 1.0 / (ms * 1e-3 * self.sample_rate);
+        let (down, up) = (step(CHANNEL_DOWN_MS), step(CHANNEL_UP_MS));
+        for i in 0..block.len() {
+            self.duck = if self.next_channel.is_some() {
+                (self.duck - down).max(0.0)
+            } else {
+                (self.duck + up).min(1.0)
+            };
+            block[i] *= self.duck;
+            if self.duck == 0.0
+                && let Some(controls) = self.next_channel.take()
+            {
+                self.apply_controls(controls);
+                self.reset_preamp();
+                // The rest of the block was run on the old channel.
+                block[i..].fill(0.0);
+                return;
+            }
         }
     }
 }
@@ -673,6 +757,14 @@ fn gain_pot_impedance(source: f64, fraction: f64) -> f64 {
 /// delivers tens of volts and the power amp clips with a few.
 fn master_taper(knob: f32) -> f32 {
     (1000f32.powf(knob) - 1.0) / 999.0
+}
+
+/// A 1M pot's `fraction` with `ohms` from its top to its wiper.
+fn bypassed_pot(fraction: f64, ohms: f64) -> f64 {
+    let bottom = fraction * GAIN_POT;
+    let top = (1.0 - fraction) * GAIN_POT;
+    let top = top * ohms / (top + ohms);
+    bottom / (top + bottom)
 }
 
 fn db_to_gain(db: f32) -> f32 {
@@ -868,6 +960,50 @@ mod tests {
         );
     }
 
+    /// Another channel comes in through silence, and ends up as if it had been on all along.
+    #[test]
+    fn a_channel_change_fades_through_silence() {
+        let sr = 48_000.0;
+        let on = |channel| Controls {
+            archetype: Archetype::RectifiedLead,
+            channel,
+            ..Controls::default()
+        };
+        let x = sine(220.0, 0.1, 1.5, sr);
+        let run = |from, to| {
+            let mut amp = Amp::new(sr);
+            amp.set_controls(on(from));
+            amp.reset();
+            let mut y = x.clone();
+            for (k, block) in y.chunks_mut(64).enumerate() {
+                if k == 375 {
+                    amp.set_controls(on(to));
+                }
+                amp.process(block);
+            }
+            assert_eq!(amp.controls().channel, to);
+            y
+        };
+        for (from, to) in [
+            (Channel::Main, Channel::SecondClean),
+            (Channel::SecondClean, Channel::Second),
+            (Channel::Second, Channel::Main),
+        ] {
+            let y = run(from, to);
+            let step = |r: &[f32]| r.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+            let steady = step(&y[12_000..24_000]).max(step(&y[60_000..]));
+            assert!(step(&y[24_000..60_000]) <= steady * 1.5, "{from:?} {to:?}");
+            let change = 24_000 + (sr * CHANNEL_DOWN_MS * 1e-3) as usize;
+            assert!(
+                y[change..change + 8]
+                    .iter()
+                    .all(|v| v.abs() < 0.01 * rms(&y))
+            );
+            let settled = rms(&y[60_000..]) / rms(&run(to, to)[60_000..]);
+            assert!((settled - 1.0).abs() < 0.02, "{from:?} {to:?}: {settled}");
+        }
+    }
+
     #[test]
     fn oversamples_by_default() {
         let amp = Amp::new(48_000.0);
@@ -895,15 +1031,18 @@ mod tests {
     fn survives_hard_attacks_flat_out() {
         let sr = 48_000.0;
         let freqs = [82.4f32, 110.0, 146.8, 196.0, 246.9, 329.6];
-        for archetype in [
-            Archetype::AmericanClean,
-            Archetype::BritishChime,
-            Archetype::BritishCrunch,
-            Archetype::BritishLead,
+        for (archetype, channel) in [
+            (Archetype::AmericanClean, Channel::Main),
+            (Archetype::BritishChime, Channel::Main),
+            (Archetype::BritishCrunch, Channel::Main),
+            (Archetype::BritishLead, Channel::Main),
+            (Archetype::RectifiedLead, Channel::Second),
+            (Archetype::RectifiedLead, Channel::SecondClean),
         ] {
             let mut amp = Amp::new(sr);
             amp.set_controls(Controls {
                 archetype,
+                channel,
                 gain: 1.0,
                 bass: 1.0,
                 mid: 1.0,
@@ -926,7 +1065,7 @@ mod tests {
             let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(x.iter().all(|v| v.is_finite()), "{archetype:?}");
             // Without the archetype's output level the plates stay within about twice B+.
-            let level = 10f32.powf(Chain::for_archetype(archetype).level_db as f32 / 20.0);
+            let level = 10f32.powf(Chain::for_channel(archetype, channel).level_db as f32 / 20.0);
             assert!(peak < 2.0 * level, "{archetype:?}: peak {peak}");
             assert!(
                 rms(&x[x.len() / 2..]) > 0.05 * level,

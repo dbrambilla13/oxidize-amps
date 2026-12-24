@@ -510,16 +510,11 @@ impl Host for App {
         let modulation = amp.modulation(sel.modulation);
         let sim = &amp.sim_cabs[sel.sim_cab];
         match binding {
-            Binding::Amp(control) => match control {
-                AmpControl::Gain => k.gain / 10.0,
-                AmpControl::Bass => k.bass / 10.0,
-                AmpControl::Mid => k.mid / 10.0,
-                AmpControl::Treble => k.treble / 10.0,
-                AmpControl::Presence => k.presence / 10.0,
-                AmpControl::Master => k.master / 10.0,
-                AmpControl::Resonance => k.resonance / 10.0,
-                AmpControl::LeadDrive => model.lead_drive / 10.0,
-            },
+            Binding::Amp(AmpControl::LeadDrive) => model.lead_drive / 10.0,
+            Binding::Amp(control) => k.knob(control) / 10.0,
+            Binding::Channel => f32::from(u8::from(model.rectified_channel)),
+            Binding::SecondClean => f32::from(u8::from(model.rectified_clean)),
+            Binding::Second(control) => model.rectified_ch2.knob(control) / 10.0,
             Binding::AmpEq(i) => binding.scale().travel(model.eq_db[amp_eq_band(i)]),
             Binding::Output => binding.scale().travel(k.output_db),
             Binding::SpeakerLoad => f32::from(u8::from(amp.speaker_load)),
@@ -619,21 +614,17 @@ impl Host for App {
         let knob = (value * 10.0).clamp(0.0, 10.0);
         let on = value > 0.5;
         match binding {
+            Binding::Amp(AmpControl::LeadDrive) => amp.model_mut(sel.amp).lead_drive = knob,
             Binding::Amp(control) => {
-                let model = amp.model_mut(sel.amp);
-                if control == AmpControl::LeadDrive {
-                    model.lead_drive = knob;
+                if let Some(k) = amp.model_mut(sel.amp).knobs_mut().knob_mut(control) {
+                    *k = knob;
                 }
-                let k = model.knobs_mut();
-                match control {
-                    AmpControl::Gain => k.gain = knob,
-                    AmpControl::Bass => k.bass = knob,
-                    AmpControl::Mid => k.mid = knob,
-                    AmpControl::Treble => k.treble = knob,
-                    AmpControl::Presence => k.presence = knob,
-                    AmpControl::Master => k.master = knob,
-                    AmpControl::Resonance => k.resonance = knob,
-                    AmpControl::LeadDrive => {}
+            }
+            Binding::Channel => amp.model_mut(sel.amp).rectified_channel = on,
+            Binding::SecondClean => amp.model_mut(sel.amp).rectified_clean = on,
+            Binding::Second(control) => {
+                if let Some(k) = amp.model_mut(sel.amp).rectified_ch2.knob_mut(control) {
+                    *k = knob;
                 }
             }
             Binding::AmpEq(i) => {
