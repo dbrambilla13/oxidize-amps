@@ -107,10 +107,12 @@ pub enum AmpControl {
     Master,
     /// The power amp's low end: Resonance, Depth or Thump. Starts at 0, not at noon.
     Resonance,
+    /// The second gain pot, on amps with one.
+    LeadDrive,
 }
 
 impl AmpControl {
-    pub const ALL: [AmpControl; 7] = [
+    pub const ALL: [AmpControl; 8] = [
         AmpControl::Gain,
         AmpControl::Bass,
         AmpControl::Mid,
@@ -118,6 +120,7 @@ impl AmpControl {
         AmpControl::Presence,
         AmpControl::Master,
         AmpControl::Resonance,
+        AmpControl::LeadDrive,
     ];
 }
 
@@ -133,6 +136,8 @@ pub enum Binding {
     Jumped,
     /// The Bright switch: one of [`amp_core::Bright::ALL`]. A two-position switch uses its ends.
     Bright,
+    /// A slider of the amp's own equalizer ([`amp_core::AMP_EQ_HZ`]).
+    AmpEq(u8),
     /// Which of the chosen amp's inputs the guitar is in.
     LowInput,
     /// The simulated speaker load behind the amps.
@@ -367,9 +372,11 @@ impl Binding {
             Binding::LowPassHz | Binding::CabLowPassHz | Binding::SimCabLowPassHz => {
                 s.travel(filters::DEFAULT_LOW_PASS_HZ)
             }
-            Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
-                s.travel(0.0)
-            }
+            Binding::AmpEq(_)
+            | Binding::OutEqBand(_)
+            | Binding::OutEqLevel
+            | Binding::EqBand(_)
+            | Binding::EqLevel => s.travel(0.0),
             Binding::Amp(_)
             | Binding::PedalDrive
             | Binding::PedalTone
@@ -472,6 +479,11 @@ impl Binding {
                     unit: "dB",
                 }
             }
+            Binding::AmpEq(_) => Scale::Linear {
+                min: -amp_core::AMP_EQ_RANGE_DB,
+                max: amp_core::AMP_EQ_RANGE_DB,
+                unit: "dB",
+            },
             Binding::GateThreshold => Scale::Linear {
                 min: gate::THRESHOLD_DB_RANGE.0,
                 max: gate::THRESHOLD_DB_RANGE.1,

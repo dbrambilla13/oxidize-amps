@@ -141,6 +141,13 @@ impl ToneStackValues {
         ..Self::BRITISH_LEAD
     };
 
+    /// Reference: Mesa/Boogie Mark IIC+: the Twin's stack (250 pF, 100 nF, 47 nF),
+    /// driven by the first triode's 150k plate, into the 1M Volume 1.
+    pub const CALIFORNIA_LEAD: Self = Self {
+        source: 36.5e3,
+        ..Self::AMERICAN_CLEAN
+    };
+
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,
@@ -152,6 +159,7 @@ impl ToneStackValues {
             Archetype::AmericanLead => Self::AMERICAN_LEAD,
             // The Marshall stack, as on the JCM800.
             Archetype::BoutiqueLead => Self::BRITISH_LEAD,
+            Archetype::CaliforniaLead => Self::CALIFORNIA_LEAD,
         }
     }
 

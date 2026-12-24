@@ -476,6 +476,19 @@ impl PowerValues {
         ..Self::BRITISH_CRUNCH
     };
 
+    /// Reference: Mesa/Boogie Mark IIC+, the 100 W version: four 6L6GCs in fixed bias with
+    /// feedback and presence. The Simul-Class one adds an outer pair in class A, not modelled.
+    /// Typical values.
+    pub const CALIFORNIA_LEAD: Self = Self {
+        tube: Pentode::L6GC,
+        b_plus: 460.0,
+        screen: 450.0,
+        raa: 2_200.0,
+        inverter: InverterValues::LEAD,
+        feedback_db: 10.0,
+        ..Self::BRITISH_CRUNCH
+    };
+
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.
     /// The bypass capacitor is chosen for a 25 ms bias recovery, not copied.
     pub const BRITISH_CHIME: Self = Self {

@@ -144,6 +144,12 @@ channel 2 (Gain 2–10, estimated Input). With `free drive feedback idle sag` bo
 feedback, 22 dB (14 and 8 from the schematic); the rest hardly matters. Score 22.5 → 21.2
 and 27.2 → 23.8; `level_db` realigned.
 
+December 2026, California Lead (`californialead.set`): three calibrated lead captures of a 1984
+Mark IIC+ head (13 dBu → Input +13.79 dB; knobs unknown). With the schematic's values and
+only the knobs, equalizer and `drive_db` free, `amp-cli fit` brings tone within 0.6–1.3 dB
+and envelopes within 1.2–1.8 dB. All three want both gain pots at 10 (more input beyond that
+changes nothing) and the same `drive_db`, about −6.5; feedback stays at 10 dB. Score 24.1.
+
 The captures, their renders, the DI and the manifests live in the project files (`nam/`),
 outside the repository. Alongside the numbers, a few renders to listen to always help.
 

@@ -100,6 +100,7 @@ fn style_of(archetype: Archetype) -> Style {
         Archetype::ModernHighGain => Style::Modern,
         Archetype::AmericanLead => Style::AmericanLead,
         Archetype::BoutiqueLead => Style::BoutiqueLead,
+        Archetype::CaliforniaLead => Style::CaliforniaLead,
     }
 }
 
@@ -162,7 +163,9 @@ impl PluginHost<'_> {
                 AmpControl::Presence => &k.presence,
                 AmpControl::Master => &k.master,
                 AmpControl::Resonance => &k.resonance,
+                AmpControl::LeadDrive => &amp.lead_drive,
             }),
+            Binding::AmpEq(i) => Target::Float(amp.eq_band(i)),
             Binding::Output => Target::Float(&k.output_db),
             Binding::SpeakerLoad => Target::Switch(&p.speaker_load),
             Binding::Jumped => Target::Switch(&amp.jumped),

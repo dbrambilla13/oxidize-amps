@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    Archetype, Bright, Chain, Controls, DelayControls, DelayKind, EqControls, FilterControls,
-    GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
-    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls, delay, eq,
-    filters, gate, mix, modulation,
+    AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Controls, DelayControls,
+    DelayKind, EqControls, FilterControls, GateControls, ModulationControls, ModulationKind,
+    OverdriveControls, OverdriveKind, PathControls, ReverbControls, ReverbKind, SimCab, SimControl,
+    ToneEqControls, delay, eq, filters, gate, mix, modulation,
 };
 use amp_ui::{Binding, BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -65,6 +65,9 @@ enum Style {
     #[id = "boutique_lead"]
     #[name = "Little Box"]
     BoutiqueLead,
+    #[id = "california_lead"]
+    #[name = "Lead 2C+"]
+    CaliforniaLead,
 }
 
 /// The delay block's kind. Ids are stored in hosts' projects: never rename them.
@@ -335,6 +338,7 @@ impl From<Style> for Archetype {
             Style::Modern => Archetype::ModernHighGain,
             Style::AmericanLead => Archetype::AmericanLead,
             Style::BoutiqueLead => Archetype::BoutiqueLead,
+            Style::CaliforniaLead => Archetype::CaliforniaLead,
         }
     }
 }
@@ -436,6 +440,21 @@ struct AmpBlock {
     american_lead: AmpKnobs,
     #[nested(id_prefix = "boutique_lead", group = "Little Box")]
     boutique_lead: AmpKnobs,
+    #[nested(id_prefix = "california_lead", group = "Lead 2C+")]
+    california_lead: AmpKnobs,
+    /// Lead 2C+'s second gain pot and its five-band equalizer.
+    #[id = "lead_drive"]
+    lead_drive: FloatParam,
+    #[id = "amp_eq80"]
+    eq80: FloatParam,
+    #[id = "amp_eq240"]
+    eq240: FloatParam,
+    #[id = "amp_eq750"]
+    eq750: FloatParam,
+    #[id = "amp_eq2200"]
+    eq2200: FloatParam,
+    #[id = "amp_eq6600"]
+    eq6600: FloatParam,
     #[id = "jumped"]
     jumped: BoolParam,
     /// The amp block on, or bypassed (the guitar passes clean).
@@ -446,6 +465,16 @@ struct AmpBlock {
 impl AmpBlock {
     fn new(prefix: &str) -> Self {
         let name = |n: &str| format!("{prefix}{n}");
+        let band = |i: usize| {
+            let range = FloatRange::Linear {
+                min: -AMP_EQ_RANGE_DB,
+                max: AMP_EQ_RANGE_DB,
+            };
+            FloatParam::new(name(&format!("Amp EQ {} Hz", AMP_EQ_HZ[i])), 0.0, range)
+                .with_unit(" dB")
+                .with_step_size(0.1)
+                .with_value_to_string(formatters::v2s_f32_rounded(1))
+        };
         Self {
             style: EnumParam::new(name("Style"), Style::Clean),
             clean: AmpKnobs::new(prefix, Style::Clean),
@@ -456,6 +485,13 @@ impl AmpBlock {
             modern: AmpKnobs::new(prefix, Style::Modern),
             american_lead: AmpKnobs::new(prefix, Style::AmericanLead),
             boutique_lead: AmpKnobs::new(prefix, Style::BoutiqueLead),
+            california_lead: AmpKnobs::new(prefix, Style::CaliforniaLead),
+            lead_drive: knob(&name("Lead Drive")),
+            eq80: band(0),
+            eq240: band(1),
+            eq750: band(2),
+            eq2200: band(3),
+            eq6600: band(4),
             jumped: BoolParam::new(name("Jumped inputs"), false),
             amp_on: BoolParam::new(name("Amp"), true),
         }
@@ -472,7 +508,22 @@ impl AmpBlock {
             Style::Modern => &self.modern,
             Style::AmericanLead => &self.american_lead,
             Style::BoutiqueLead => &self.boutique_lead,
+            Style::CaliforniaLead => &self.california_lead,
         }
+    }
+
+    fn eq_bands(&self) -> [&FloatParam; AMP_EQ_BANDS] {
+        [
+            &self.eq80,
+            &self.eq240,
+            &self.eq750,
+            &self.eq2200,
+            &self.eq6600,
+        ]
+    }
+
+    fn eq_band(&self, i: u8) -> &FloatParam {
+        self.eq_bands()[usize::from(i).min(AMP_EQ_BANDS - 1)]
     }
 
     /// The chosen style's knobs.
@@ -1382,6 +1433,8 @@ impl AmpParams {
             speaker_load: self.speaker_load.value(),
             jumped: amp.jumped.value(),
             resonance: knob(&k.resonance),
+            lead_drive: knob(&amp.lead_drive),
+            eq_db: amp.eq_bands().map(|p| p.value()),
             bright: k.bright.value().into(),
             low_input: k.low_input.value(),
             overdrive: OverdriveControls::default(),
@@ -1868,6 +1921,7 @@ mod tests {
             &p.amp.modern,
             &p.amp.american_lead,
             &p.amp.boutique_lead,
+            &p.amp.california_lead,
         ] {
             assert_eq!(k.output_db.value(), 0.0);
         }
@@ -1900,6 +1954,10 @@ mod tests {
             "bright",
             "low_input",
             "modern_resonance",
+            "california_lead_gain",
+            "lead_drive",
+            "amp_eq80",
+            "amp2_amp_eq6600",
             "boutique_bright",
             "amp2_lead_low_input",
             "amp_on",

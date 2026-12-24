@@ -263,6 +263,63 @@ static BOUTIQUE_LEAD: [Control; 9] = [
     POWER,
 ];
 
+/// Reference: Mark IIC+, lead channel (Volume 1 with its Bright switch, Treble, Bass, Middle,
+/// Master, Lead Drive; Presence is on the back), its equalizer beside the name plate. Lead Master
+/// is left out: with one channel it sets the level Master sets. "Lead Drive" is wider than its slot.
+static CALIFORNIA_LEAD: [Control; 15] = [
+    MODEL,
+    head_toggle("Bright", 0, 8, Binding::Bright),
+    head_knob("Volume 1", 1, 8, Gain),
+    head_knob("Treble", 2, 8, Treble),
+    head_knob("Bass", 3, 8, Bass),
+    head_knob("Middle", 4, 8, Mid),
+    head_knob("Master", 5, 8, Master),
+    head_knob("Drive", 6, 8, LeadDrive),
+    head_knob("Presence", 7, 8, Presence),
+    amp_eq("80", 0),
+    amp_eq("240", 1),
+    amp_eq("750", 2),
+    amp_eq("2.2k", 3),
+    amp_eq("6.6k", 4),
+    POWER,
+];
+
+const fn amp_eq(label: &'static str, i: u8) -> Control {
+    let x = 432.0 + 32.5 * i as f32;
+    Control::widget(
+        ControlKind::Slider,
+        label,
+        Rect::new(x - 7.0, 44.0, x + 7.0, 108.0),
+    )
+    .bound(Binding::AmpEq(i))
+}
+
+/// The grille makes room for the equalizer.
+static EQ_HEAD_DRAWING: [Shape; 10] = {
+    let grille = Rect::new(22.0, 34.0, 408.0, 130.0);
+    let mut drawing = [Shape::Rect {
+        rect: Rect::new(414.0, 34.0, HEAD_W - 22.0, 130.0),
+        radius: 3.0,
+        ink: Ink::Secondary,
+    }; 10];
+    let mut i = 0;
+    while i < HEAD.len() {
+        drawing[i] = HEAD[i];
+        i += 1;
+    }
+    drawing[2] = Shape::Hatch {
+        rect: grille,
+        spacing: 24.0,
+        ink: Ink::Faint,
+    };
+    drawing[3] = Shape::Rect {
+        rect: grille,
+        radius: 3.0,
+        ink: Ink::Secondary,
+    };
+    drawing
+};
+
 /// The face of `archetype`'s amp.
 pub fn amp(archetype: Archetype) -> Face {
     let controls: &'static [Control] = match archetype {
@@ -274,12 +331,14 @@ pub fn amp(archetype: Archetype) -> Face {
         Archetype::ModernHighGain => &MODERN,
         Archetype::AmericanLead => &AMERICAN_LEAD,
         Archetype::BoutiqueLead => &BOUTIQUE_LEAD,
+        Archetype::CaliforniaLead => &CALIFORNIA_LEAD,
     };
     Face {
         width: HEAD_W,
         height: HEAD_H,
         drawing: match archetype {
             Archetype::BoutiqueCrunch => &BRIGHT_HEAD_DRAWING,
+            Archetype::CaliforniaLead => &EQ_HEAD_DRAWING,
             _ => &HEAD_DRAWING,
         },
         controls,
@@ -298,6 +357,7 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
         Archetype::ModernHighGain => "Modern high gain · 6L6",
         Archetype::AmericanLead => "American lead · 6L6",
         Archetype::BoutiqueLead => "Boutique lead · EL34",
+        Archetype::CaliforniaLead => "California lead · 6L6",
     }
 }
 
@@ -1485,6 +1545,12 @@ mod tests {
                 chain.power.depth.is_some(),
                 "{archetype:?}"
             );
+            assert_eq!(
+                drawn(Binding::Amp(LeadDrive)),
+                chain.lead_drive.is_some(),
+                "{archetype:?}"
+            );
+            assert_eq!(drawn(Binding::AmpEq(4)), chain.eq, "{archetype:?}");
             assert_eq!(drawn(Binding::Bright), chain.bright.is_some());
             assert_eq!(drawn(Binding::LowInput), chain.low_input);
         }

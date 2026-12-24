@@ -1,6 +1,7 @@
 use crate::{
-    Archetype, Bright, BrightSwitch, CathodeFollower, Chain, Controls, Factor, FollowerValues,
-    Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
+    AMP_EQ_BANDS, Archetype, Bright, BrightSwitch, CathodeFollower, Chain, Controls, Factor,
+    FiveBand, FollowerValues, Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack,
+    TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -40,6 +41,17 @@ pub struct Amp {
     /// The fourth stage, on archetypes that have one ([`Chain::v4`]).
     v4: TriodeStage,
     has_v4: bool,
+    /// The fifth stage, on archetypes that have one ([`Chain::v5`]).
+    v5: TriodeStage,
+    has_v5: bool,
+    /// The second gain pot, before the third stage's grid ([`Chain::lead_drive`]).
+    lead: Volume,
+    has_lead: bool,
+    lead_knob: Smoothed,
+    /// The amp's own equalizer ([`Chain::eq`]).
+    eq: FiveBand,
+    has_eq: bool,
+    eq_db: [Smoothed; AMP_EQ_BANDS],
     /// The first stage's plate output impedance: with no Gain network, what drives the Gain pot.
     v1_output_impedance: f64,
     follower: CathodeFollower,
@@ -105,6 +117,20 @@ impl Amp {
             has_v3: false,
             v4: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v4: false,
+            v5: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
+            has_v5: false,
+            lead: Volume::new(
+                VolumeValues::SUPER_LEAD,
+                controls.lead_drive as f64,
+                sample_rate as f64 * 4.0,
+            ),
+            has_lead: false,
+            lead_knob: Smoothed::new(controls.lead_drive, SMOOTHING_MS, sample_rate * 4.0),
+            eq: FiveBand::new(sample_rate as f64 * 4.0),
+            has_eq: false,
+            eq_db: controls
+                .eq_db
+                .map(|db| Smoothed::new(db, SMOOTHING_MS, sample_rate * 4.0)),
             v1_output_impedance: 0.0,
             follower: CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 0.0),
             has_follower: false,
@@ -198,6 +224,13 @@ impl Amp {
         self.v2.set_sample_rate(rate as f64);
         self.v3.set_sample_rate(rate as f64);
         self.v4.set_sample_rate(rate as f64);
+        self.v5.set_sample_rate(rate as f64);
+        self.lead.set_sample_rate(rate as f64);
+        self.lead_knob.set_time(SMOOTHING_MS, rate);
+        self.eq.set_sample_rate(rate as f64);
+        for db in &mut self.eq_db {
+            db.set_time(SMOOTHING_MS, rate);
+        }
         self.gain.set_time(SMOOTHING_MS, rate);
         self.gain_knob.set_time(SMOOTHING_MS, rate);
         self.volume.set_sample_rate(rate as f64);
@@ -230,10 +263,20 @@ impl Amp {
         self.v3 = TriodeStage::new(chain.v3.unwrap_or(chain.v2), rate);
         self.has_v4 = chain.v4.is_some();
         self.v4 = TriodeStage::new(chain.v4.unwrap_or(chain.v2), rate);
+        self.has_v5 = chain.v5.is_some();
+        self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), rate);
+        self.has_eq = chain.eq;
         // Each stage's grid is driven from the plate before it; v2's source follows the knobs.
         self.v1_output_impedance = self.v1.output_impedance();
         self.v3.set_source_impedance(self.v2.output_impedance());
         self.v4.set_source_impedance(self.v3.output_impedance());
+        self.v5.set_source_impedance(self.v4.output_impedance());
+        self.has_lead = chain.lead_drive.is_some();
+        if let Some(values) = chain.lead_drive {
+            self.lead = Volume::new(values, self.lead_knob.target() as f64, rate);
+            self.v3.set_source_impedance(self.lead.grid_resistance());
+            self.v3.reset();
+        }
         self.has_follower = chain.follower.is_some();
         self.has_volume = chain.volume.is_some();
         self.grid_coupled = self.has_volume && chain.v2.cin == 0.0;
@@ -313,6 +356,10 @@ impl Amp {
         self.master.set_target(master_taper(controls.master));
         self.presence.set_target(controls.presence);
         self.resonance.set_target(controls.resonance);
+        self.lead_knob.set_target(controls.lead_drive);
+        for (db, target) in self.eq_db.iter_mut().zip(controls.eq_db) {
+            db.set_target(target);
+        }
         self.set_switches();
         self.gain
             .set_target(gain_taper(self.gain_taper, controls.gain));
@@ -345,6 +392,16 @@ impl Amp {
         self.v2.reset();
         self.v3.reset();
         self.v4.reset();
+        self.v5.reset();
+        self.lead_knob.snap();
+        self.lead.set_knob(self.lead_knob.target() as f64);
+        self.lead.reset();
+        for db in &mut self.eq_db {
+            db.snap();
+        }
+        self.eq
+            .set_gains(self.eq_db.each_ref().map(|db| db.target() as f64));
+        self.eq.reset();
         self.follower.reset();
         self.gain.snap();
         self.gain_knob.snap();
@@ -388,6 +445,14 @@ impl Amp {
             has_v3,
             v4,
             has_v4,
+            v5,
+            has_v5,
+            lead,
+            has_lead,
+            lead_knob,
+            eq,
+            has_eq,
+            eq_db,
             v1_output_impedance,
             follower,
             has_follower,
@@ -418,6 +483,7 @@ impl Amp {
         let output_scale = 0.5 / power.values().b_plus * *level_trim;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
+        let (has_v5, has_lead, has_eq) = (*has_v5, *has_lead, *has_eq);
         let grid_coupled = *grid_coupled;
         let drive_trim = *drive_trim;
         let dt = 1.0 / high_rate_hz;
@@ -432,6 +498,8 @@ impl Amp {
                 let resonance = resonance.next_value() as f64;
                 let bright_pf = bright_pf.next_value() as f64;
                 let low = low_input.next_value() as f64;
+                let lead_knob = lead_knob.next_value() as f64;
+                let eq_db = eq_db.each_mut().map(|db| db.next_value() as f64);
                 *knob_clock += 1;
                 if *knob_clock >= KNOB_UPDATE_EVERY {
                     *knob_clock = 0;
@@ -451,10 +519,24 @@ impl Amp {
                         gain_pot_impedance(plate, gain)
                     };
                     v2.set_source_impedance(source);
+                    if has_lead {
+                        lead.set_knob(lead_knob);
+                        v3.set_source_impedance(lead.grid_resistance());
+                    }
+                    if has_eq {
+                        eq.set_gains(eq_db);
+                    }
                     power.set_resonance(resonance);
                     // The preamp's supply follows the power supply's sag.
                     let droop = power.droop();
-                    for stage in [&mut *v1, &mut *v1_normal, &mut *v2, &mut *v3, &mut *v4] {
+                    for stage in [
+                        &mut *v1,
+                        &mut *v1_normal,
+                        &mut *v2,
+                        &mut *v3,
+                        &mut *v4,
+                        &mut *v5,
+                    ] {
                         stage.set_supply_droop(droop);
                     }
                     follower.set_supply_droop(droop);
@@ -492,11 +574,19 @@ impl Amp {
                             }
                         })
                     };
-                    if has_v3 {
+                    if has_lead {
+                        let grid = lead.open_circuit(x, 0.0);
+                        let y = v3.process(grid);
+                        lead.commit(x, 0.0, v3.input_current(grid));
+                        x = y;
+                    } else if has_v3 {
                         x = v3.process(x);
                     }
                     if has_v4 {
                         x = v4.process(x);
+                    }
+                    if has_v5 {
+                        x = v5.process(x);
                     }
                     if has_follower {
                         x = follower.process(x);
@@ -504,7 +594,10 @@ impl Amp {
                     if !stack_first {
                         x = stack.process(x) * stack_trim;
                     }
-                    let drive = x * master.next_value() as f64 * drive_trim;
+                    let mut drive = x * master.next_value() as f64 * drive_trim;
+                    if has_eq {
+                        drive = eq.process(drive);
+                    }
                     let out = power.process(drive, presence.next_value() as f64);
                     out * output_scale
                 } else {
@@ -1244,7 +1337,21 @@ mod tests {
                         bright: Bright::Full,
                         ..base
                     },
-                    matches!(archetype, AmericanClean | BoutiqueCrunch),
+                    matches!(archetype, AmericanClean | BoutiqueCrunch | CaliforniaLead),
+                ),
+                (
+                    Controls {
+                        lead_drive: 0.8,
+                        ..base
+                    },
+                    archetype == CaliforniaLead,
+                ),
+                (
+                    Controls {
+                        eq_db: [0.0, 0.0, -6.0, 0.0, 0.0],
+                        ..base
+                    },
+                    archetype == CaliforniaLead,
                 ),
                 (
                     Controls {
@@ -1253,7 +1360,7 @@ mod tests {
                     },
                     !matches!(
                         archetype,
-                        BritishLead | BoutiqueCrunch | AmericanLead | BoutiqueLead
+                        BritishLead | BoutiqueCrunch | AmericanLead | BoutiqueLead | CaliforniaLead
                     ),
                 ),
             ] {

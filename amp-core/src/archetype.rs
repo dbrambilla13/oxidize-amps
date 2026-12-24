@@ -28,10 +28,14 @@ pub enum Archetype {
     /// second biased cold but fully bypassed, a cathode follower into the Marshall stack, a
     /// master, two EL34s.
     BoutiqueLead,
+    /// Reference: Mesa/Boogie Mark IIC+, lead channel. The tone stack right after the first
+    /// triode, as on a Fender, then two gain pots (Volume 1 and Lead Drive) and four more stages
+    /// with no cathode follower; its own five-band equalizer before four 6L6s.
+    CaliforniaLead,
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 8] = [
+    pub const ALL: [Archetype; 9] = [
         Archetype::BritishChime,
         Archetype::AmericanClean,
         Archetype::BritishCrunch,
@@ -40,6 +44,7 @@ impl Archetype {
         Archetype::ModernHighGain,
         Archetype::AmericanLead,
         Archetype::BoutiqueLead,
+        Archetype::CaliforniaLead,
     ];
 
     /// Name shown to the musician.
@@ -53,6 +58,7 @@ impl Archetype {
             Archetype::ModernHighGain => "Lead 6160",
             Archetype::AmericanLead => "Solo 100",
             Archetype::BoutiqueLead => "Little Box",
+            Archetype::CaliforniaLead => "Lead 2C+",
         }
     }
 }
