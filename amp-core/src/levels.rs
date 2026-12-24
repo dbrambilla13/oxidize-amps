@@ -161,7 +161,7 @@ impl Loudness {
             let (sum, n) = blocks()
                 .filter(|&ms| lufs(ms) > gate)
                 .fold((0.0, 0usize), |(s, n), ms| (s + ms, n + 1));
-            (n > 0).then(|| sum / n as f64)
+            (n > 0).then_some(sum / n as f64)
         };
         let ungated = mean(f64::NEG_INFINITY)?;
         mean(lufs(ungated) - 10.0).map(lufs)
