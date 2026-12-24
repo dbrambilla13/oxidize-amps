@@ -19,7 +19,7 @@ pub use levels::{CalibrationState, LevelShared, LevelStage};
 pub mod rig;
 pub use rig::{
     AMPS, CAB_STAGES, CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RIG_BLOCK, Rig,
-    RigControls, SIM_CABS, TONES,
+    RigControls, SIM_CABS, SPLITS, TONES,
 };
 
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where `HOME` is usually unset.
@@ -258,8 +258,8 @@ pub struct CabStage {
     stale: bool,
     dry: Vec<f32>,
     fading: Vec<f32>,
-    /// The cabinet's own high-pass and low-pass, after the convolution.
-    filters: OutFilters,
+    /// The cabinet's own high-pass and low-pass, after the convolution: left (or mono) and right.
+    filters: [OutFilters; 2],
 }
 
 impl CabStage {
@@ -274,19 +274,23 @@ impl CabStage {
             stale: false,
             dry: vec![0.0; max_block],
             fading: vec![0.0; max_block],
-            filters: OutFilters::new(sample_rate),
+            filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
         }
     }
 
     /// The filters go with the cabinet: the caller passes them off when the cabinet is.
     pub fn set_filters(&mut self, filters: FilterControls) {
-        self.filters.set_controls(filters);
+        for f in &mut self.filters {
+            f.set_controls(filters);
+        }
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.mix.set_time(FADE_MS, sample_rate);
         self.swap_step = 1000.0 / (SWAP_MS * sample_rate);
-        self.filters.set_sample_rate(sample_rate);
+        for f in &mut self.filters {
+            f.set_sample_rate(sample_rate);
+        }
     }
 
     /// Install a cabinet directly (off the audio thread: at start-up).
@@ -299,7 +303,9 @@ impl CabStage {
             cab.reset();
         }
         self.swap = 1.0;
-        self.filters.reset();
+        for f in &mut self.filters {
+            f.reset();
+        }
     }
 
     /// Fade to a cabinet the GUI loaded, leaving the old one in the slot for the GUI to free.
@@ -325,11 +331,21 @@ impl CabStage {
     /// Run the cabinet and its filters on `block`, crossfading towards bypass when `on` is
     /// false. The filters work without an IR too.
     pub fn process(&mut self, block: &mut [f32], on: bool) {
-        self.convolve(block, on);
-        self.filters.process(block);
+        self.convolve(block, on, Cabinet::process);
+        self.filters[0].process(block);
     }
 
-    fn convolve(&mut self, block: &mut [f32], on: bool) {
+    /// [`CabStage::process`] on both sides of a stereo signal, through the same cabinet.
+    pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32], on: bool) {
+        // The right goes through the same fades as the left.
+        let fades = (self.swap, self.mix, self.stale);
+        self.process(left, on);
+        (self.swap, self.mix, self.stale) = fades;
+        self.convolve(right, on, Cabinet::process_right);
+        self.filters[1].process(right);
+    }
+
+    fn convolve(&mut self, block: &mut [f32], on: bool, run: fn(&mut Cabinet, &mut [f32])) {
         if self.cab.is_none() && self.swap >= 1.0 {
             return;
         }
@@ -349,14 +365,14 @@ impl CabStage {
         let dry = &mut self.dry[..block.len()];
         dry.copy_from_slice(block);
         if let Some(cab) = &mut self.cab {
-            cab.process(block);
+            run(cab, block);
         }
         if self.swap < 1.0 {
             // No cabinet, before or after, is the dry signal.
             let fading = &mut self.fading[..block.len()];
             fading.copy_from_slice(dry);
             if let Some(old) = &mut self.old {
-                old.process(fading);
+                run(old, fading);
             }
             for (new, &old) in block.iter_mut().zip(fading.iter()) {
                 *new = old + self.swap * (*new - old);

@@ -9,7 +9,7 @@ use amp_core::{
     AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Controls, DelayControls,
     DelayKind, EqControls, FilterControls, GateControls, ModulationControls, ModulationKind,
     OverdriveControls, OverdriveKind, PathControls, ReverbControls, ReverbKind, SimCab, SimControl,
-    ToneEqControls, delay, eq, filters, gate, mix, modulation,
+    SplitControls, SplitMode, ToneEqControls, delay, eq, filters, gate, mix, modulation, split,
 };
 use amp_ui::{Binding, BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -302,6 +302,26 @@ impl From<ReverbType> for ReverbKind {
             ReverbType::Room => ReverbKind::Room,
             ReverbType::Plate => ReverbKind::Plate,
             ReverbType::Hall => ReverbKind::Hall,
+        }
+    }
+}
+
+/// How a Split takes the signal apart, as the host shows it. Ids are saved in hosts' projects.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+pub(crate) enum SplitType {
+    #[id = "sides"]
+    #[name = "L / R"]
+    Sides,
+    #[id = "frequency"]
+    #[name = "Frequency"]
+    Frequency,
+}
+
+impl From<SplitType> for SplitMode {
+    fn from(t: SplitType) -> Self {
+        match t {
+            SplitType::Sides => SplitMode::Sides,
+            SplitType::Frequency => SplitMode::Frequency,
         }
     }
 }
@@ -1059,6 +1079,35 @@ impl ReverbParams {
     }
 }
 
+/// One Split.
+#[derive(Params)]
+struct SplitParams {
+    #[id = "split_mode"]
+    mode: EnumParam<SplitType>,
+    #[id = "split_hz"]
+    crossover: FloatParam,
+    #[id = "split_l"]
+    left: FloatParam,
+    #[id = "split_r"]
+    right: FloatParam,
+}
+
+impl SplitParams {
+    /// `name` is the copy's: "Split", "Split 2".
+    fn new(name: &str) -> Self {
+        Self {
+            mode: EnumParam::new(format!("{name} mode"), SplitType::Sides),
+            crossover: frequency(
+                &format!("{name} crossover"),
+                split::DEFAULT_CROSSOVER_HZ,
+                split::CROSSOVER_HZ_RANGE,
+            ),
+            left: path_level(&format!("{name} level L")),
+            right: path_level(&format!("{name} level R")),
+        }
+    }
+}
+
 /// Parameter ids are stored in hosts' projects: never rename them. The first copy of each
 /// block keeps its ids from before there were copies; later copies are prefixed.
 #[derive(Params)]
@@ -1135,6 +1184,10 @@ struct AmpParams {
     five_band: FiveBandParams,
     #[nested(id_prefix = "five2", group = "5-Band EQ 2")]
     five_band2: FiveBandParams,
+    #[nested(group = "Split")]
+    split: SplitParams,
+    #[nested(id_prefix = "split2", group = "Split 2")]
+    split2: SplitParams,
     #[nested]
     modulation: ModParams,
     #[nested(id_prefix = "mod2", group = "Modulation 2")]
@@ -1182,6 +1235,10 @@ struct AmpParams {
     /// the rack.
     #[persist = "grid"]
     grid: Arc<RwLock<String>>,
+    /// Which of the grid's blocks are stereo: the grid, `|` and [`Grid::encode_wiring`]. A
+    /// project from before leaves it as it was, about another grid: then it does not count.
+    #[persist = "wiring"]
+    wiring: Arc<RwLock<String>>,
     /// Which blocks are in the grid ([`Blocks`]), for the audio thread: set with the grid and
     /// in `activate`, after a project loads.
     blocks: Arc<AtomicU64>,
@@ -1372,6 +1429,8 @@ impl Default for AmpParams {
             eq2: EqParams::new("EQ 2"),
             five_band: FiveBandParams::new("5-Band EQ"),
             five_band2: FiveBandParams::new("5-Band EQ 2"),
+            split: SplitParams::new("Split"),
+            split2: SplitParams::new("Split 2"),
             modulation: ModParams::new("Modulation"),
             modulation2: ModParams::new("Modulation 2"),
             modulation3: ModParams::new("Modulation 3"),
@@ -1384,6 +1443,7 @@ impl Default for AmpParams {
             cab2_ir: Arc::new(RwLock::new(String::new())),
             rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
             grid: Arc::new(RwLock::new(String::new())),
+            wiring: Arc::new(RwLock::new(String::new())),
             blocks: Arc::new(AtomicU64::new(Blocks::of(&Grid::default()))),
             route: Arc::new(Mutex::new(Grid::default())),
             row0_level: path_level("Main level"),
@@ -1463,12 +1523,17 @@ impl AmpParams {
     /// thread: it reads [`AmpParams::blocks`].
     fn grid(&self) -> Grid {
         let text = self.grid.read().unwrap_or_else(|e| e.into_inner());
-        Grid::decode(&text)
+        let wiring = self.wiring.read().unwrap_or_else(|e| e.into_inner());
+        let wiring = wiring.split_once('|').filter(|(grid, _)| *grid == *text);
+        Grid::decode_wired(&text, wiring.map_or("", |(_, wiring)| wiring))
             .unwrap_or_else(|| Grid::from_rack_bits(self.rack.load(Ordering::Relaxed)))
     }
 
     fn set_grid(&self, grid: Grid) {
-        *self.grid.write().unwrap_or_else(|e| e.into_inner()) = grid.encode();
+        let text = grid.encode();
+        let wiring = format!("{text}|{}", grid.encode_wiring());
+        *self.grid.write().unwrap_or_else(|e| e.into_inner()) = text;
+        *self.wiring.write().unwrap_or_else(|e| e.into_inner()) = wiring;
         self.blocks.store(Blocks::of(&grid), Ordering::Relaxed);
         *self.route.lock().unwrap_or_else(|e| e.into_inner()) = grid;
     }
@@ -1658,6 +1723,23 @@ impl AmpParams {
         }
     }
 
+    fn split_params(&self, copy: usize) -> &SplitParams {
+        match copy {
+            0 => &self.split,
+            _ => &self.split2,
+        }
+    }
+
+    fn split_controls(&self, copy: usize) -> SplitControls {
+        let s = self.split_params(copy);
+        SplitControls {
+            mode: s.mode.value().into(),
+            crossover_hz: s.crossover.value(),
+            left_db: s.left.value(),
+            right_db: s.right.value(),
+        }
+    }
+
     /// For one of the rig's convolvers ([`CAB_STAGES`]).
     fn cab_filter_controls(&self, stage: usize) -> FilterControls {
         let f = match stage.checked_sub(CABS) {
@@ -1703,6 +1785,7 @@ impl AmpParams {
             eqs: std::array::from_fn(|i| self.eq_block_controls(i)),
             tones: std::array::from_fn(|i| self.tone_controls(i)),
             five_bands: std::array::from_fn(|i| self.five_band_controls(i)),
+            splits: std::array::from_fn(|i| self.split_controls(i)),
             eq: self.eq(),
             filters: self.filters(),
             paths: [
@@ -1739,13 +1822,9 @@ impl Plugin for AmpPlugin {
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
     // A guitar is mono. On a stereo track (or the app on a two-input interface) one channel,
-    // chosen with Input channel, is processed and copied to every output.
+    // chosen with Input channel, is processed. The first layout is the default: hosts name the
+    // plugin after it (Reaper adds "(mono)"), so it is the stereo one.
     const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[
-        AudioIOLayout {
-            main_input_channels: NonZeroU32::new(1),
-            main_output_channels: NonZeroU32::new(1),
-            ..AudioIOLayout::const_default()
-        },
         AudioIOLayout {
             main_input_channels: NonZeroU32::new(2),
             main_output_channels: NonZeroU32::new(2),
@@ -1755,6 +1834,11 @@ impl Plugin for AmpPlugin {
         AudioIOLayout {
             main_input_channels: NonZeroU32::new(1),
             main_output_channels: NonZeroU32::new(2),
+            ..AudioIOLayout::const_default()
+        },
+        AudioIOLayout {
+            main_input_channels: NonZeroU32::new(1),
+            main_output_channels: NonZeroU32::new(1),
             ..AudioIOLayout::const_default()
         },
     ];
@@ -1949,6 +2033,27 @@ nice_export_vst3!(AmpPlugin);
 mod tests {
     use super::*;
     use amp_ir::{AMPS, DELAYS, PEDALS, REVERBS};
+
+    #[test]
+    fn hosts_see_a_stereo_plugin_that_also_runs_in_mono() {
+        let layouts = AmpPlugin::AUDIO_IO_LAYOUTS.iter().map(|l| {
+            let count = |n: Option<NonZeroU32>| n.map_or(0, NonZeroU32::get);
+            (count(l.main_input_channels), count(l.main_output_channels))
+        });
+        assert_eq!(layouts.collect::<Vec<_>>(), [(2, 2), (1, 2), (1, 1)]);
+    }
+
+    #[test]
+    fn the_wiring_counts_only_for_the_grid_it_was_saved_with() {
+        let p = AmpParams::default();
+        let grid = Grid::decode_wired("g1;3;io;y0,d0,r0;1-1:m0", "w1;d0:br").unwrap();
+        p.set_grid(grid);
+        assert_eq!(p.grid(), grid);
+        // An older version edits the project: it saves its grid and leaves the wiring.
+        *p.grid.write().unwrap() = "g1;2;io;d0,r0".into();
+        assert_eq!(p.grid(), Grid::decode("g1;2;io;d0,r0").unwrap());
+        assert_eq!(p.grid().encode_wiring(), "w1;r0:bb");
+    }
 
     #[test]
     fn the_modulation_type_list_has_its_final_length_and_reserved_slots_play_safely() {

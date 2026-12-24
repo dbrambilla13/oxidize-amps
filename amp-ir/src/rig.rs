@@ -1,13 +1,17 @@
 //! Every block of the grid, run the way the grid draws them: the gate first, then column by
 //! column, with branches splitting off the main row and merging back, each path at its level
 //! and pan. The plugin and the app share it.
+//!
+//! A row is mono until a block makes it stereo, and a mono row runs one side only: a chain with
+//! nothing stereo in it costs what it did when every block was mono.
 
 use amp_core::{
     AMP_EQ_BANDS, Amp, Controls, Delay, DelayControls, EqControls, Fader, FilterControls,
     GateControls, GraphicEq, Modulation, ModulationControls, NoiseGate, OutFilters,
-    OverdriveControls, PathControls, Pedal, Reverb, ReverbControls, ToneEq, ToneEqControls,
+    OverdriveControls, PathControls, Pedal, Reverb, ReverbControls, SplitControls, Splitter,
+    ToneEq, ToneEqControls,
 };
-use amp_ui::{BlockKind, Grid, Step, grid::MAX_ROWS};
+use amp_ui::{BlockId, BlockKind, Grid, Side, Step, Wires, grid::MAX_ROWS};
 
 use crate::CabStage;
 
@@ -31,6 +35,7 @@ pub const MODULATIONS: usize = BlockKind::Modulation.copies() as usize;
 pub const EQS: usize = BlockKind::Eq.copies() as usize;
 pub const TONES: usize = BlockKind::Tone.copies() as usize;
 pub const FIVE_BANDS: usize = BlockKind::FiveBand.copies() as usize;
+pub const SPLITS: usize = BlockKind::Split.copies() as usize;
 
 /// Everything the rig's blocks are set to, as the audio thread needs it. Each copy of a block
 /// has its own controls, indexed by [`amp_ui::BlockId::copy`].
@@ -57,6 +62,7 @@ pub struct RigControls {
     pub tones: [ToneEqControls; TONES],
     /// The five-band EQ pedals.
     pub five_bands: [EqControls<AMP_EQ_BANDS>; FIVE_BANDS],
+    pub splits: [SplitControls; SPLITS],
     /// The Out block's equalizer, before its filters.
     pub eq: EqControls,
     pub filters: FilterControls,
@@ -79,6 +85,7 @@ impl Default for RigControls {
             eqs: [EqControls::default(); EQS],
             tones: [ToneEqControls::default(); TONES],
             five_bands: [EqControls::default(); FIVE_BANDS],
+            splits: [SplitControls::default(); SPLITS],
             eq: EqControls::default(),
             filters: FilterControls::default(),
             paths: [PathControls::default(); MAX_ROWS],
@@ -92,24 +99,31 @@ pub struct Rig {
     pub amps: [Amp; AMPS],
     /// Each cabinet's convolver; the caller loads their IRs.
     pub cabs: [CabStage; CAB_STAGES],
-    pub delays: [Delay; DELAYS],
+    /// Of a block that can be stereo, the left (or mono) side and the right.
+    pub delays: [[Delay; 2]; DELAYS],
     pub reverbs: [Reverb; REVERBS],
-    pub modulations: [Modulation; MODULATIONS],
-    pub eqs: [GraphicEq; EQS],
-    pub tones: [ToneEq; TONES],
-    pub five_bands: [GraphicEq<AMP_EQ_BANDS>; FIVE_BANDS],
+    pub modulations: [[Modulation; 2]; MODULATIONS],
+    pub eqs: [[GraphicEq; 2]; EQS],
+    pub tones: [[ToneEq; 2]; TONES],
+    pub five_bands: [[GraphicEq<AMP_EQ_BANDS>; 2]; FIVE_BANDS],
+    splitters: [Splitter; SPLITS],
     cabs_on: [bool; CAB_STAGES],
     /// The Out block's equalizer and filters, left and right.
     out_eq: [GraphicEq; 2],
     out_filters: [OutFilters; 2],
     faders: [Fader; MAX_ROWS],
-    /// Each branch's signal (row 0, the main row, runs in the caller's buffer).
+    paths: [PathControls; MAX_ROWS],
+    /// Each branch's signal, or its left side (row 0, the main row, runs in the caller's buffer).
     branches: [Vec<f32>; MAX_ROWS],
+    /// Each row's right side, while it is stereo.
+    rights: [Vec<f32>; MAX_ROWS],
     /// The stereo bus at Out.
     out: [Vec<f32>; 2],
     /// The grid in use. A new one is not run at once: the output fades down on the old one, the
     /// blocks are cleared (what they hold belongs to the old order) and it fades up.
     active: Option<Grid>,
+    /// Where `active` is stereo.
+    wires: Wires,
     next: Option<Grid>,
     /// Controls that wait for the same fade: an amp's style change rebuilds its stages.
     held: Option<RigControls>,
@@ -127,19 +141,23 @@ impl Rig {
             pedals: std::array::from_fn(|_| Pedal::new(sample_rate)),
             amps: std::array::from_fn(|_| Amp::new(sample_rate)),
             cabs: std::array::from_fn(|_| CabStage::new(sample_rate, RIG_BLOCK)),
-            delays: std::array::from_fn(|_| Delay::new(sample_rate)),
+            delays: std::array::from_fn(|_| pair(|| Delay::new(sample_rate))),
             reverbs: std::array::from_fn(|_| Reverb::new(sample_rate)),
-            modulations: std::array::from_fn(|_| Modulation::new(sample_rate)),
-            eqs: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
-            tones: std::array::from_fn(|_| ToneEq::new(sample_rate)),
-            five_bands: std::array::from_fn(|_| GraphicEq::five_band(sample_rate)),
+            modulations: std::array::from_fn(|_| pair(|| Modulation::new(sample_rate))),
+            eqs: std::array::from_fn(|_| pair(|| GraphicEq::new(sample_rate))),
+            tones: std::array::from_fn(|_| pair(|| ToneEq::new(sample_rate))),
+            five_bands: std::array::from_fn(|_| pair(|| GraphicEq::five_band(sample_rate))),
+            splitters: std::array::from_fn(|_| Splitter::new(sample_rate)),
             cabs_on: [true; CAB_STAGES],
             out_eq: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
+            paths: [PathControls::default(); MAX_ROWS],
+            rights: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
             branches: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
             out: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
             active: None,
+            wires: Wires::default(),
             next: None,
             held: None,
             duck: 1.0,
@@ -164,23 +182,26 @@ impl Rig {
         for cab in &mut self.cabs {
             cab.set_sample_rate(sample_rate);
         }
-        for d in &mut self.delays {
+        for d in self.delays.iter_mut().flatten() {
             d.set_sample_rate(sample_rate);
         }
         for r in &mut self.reverbs {
             r.set_sample_rate(sample_rate);
         }
-        for m in &mut self.modulations {
+        for m in self.modulations.iter_mut().flatten() {
             m.set_sample_rate(sample_rate);
         }
-        for e in &mut self.eqs {
+        for e in self.eqs.iter_mut().flatten() {
             e.set_sample_rate(sample_rate);
         }
-        for t in &mut self.tones {
+        for t in self.tones.iter_mut().flatten() {
             t.set_sample_rate(sample_rate);
         }
-        for e in &mut self.five_bands {
+        for e in self.five_bands.iter_mut().flatten() {
             e.set_sample_rate(sample_rate);
+        }
+        for s in &mut self.splitters {
+            s.set_sample_rate(sample_rate);
         }
         for e in &mut self.out_eq {
             e.set_sample_rate(sample_rate);
@@ -230,23 +251,33 @@ impl Rig {
                 ..f
             });
         }
-        for (d, c) in self.delays.iter_mut().zip(rig.delays) {
-            d.set_controls(c);
+        for (pair, c) in self.delays.iter_mut().zip(rig.delays) {
+            for d in pair {
+                d.set_controls(c);
+            }
         }
         for (r, c) in self.reverbs.iter_mut().zip(rig.reverbs) {
             r.set_controls(c);
         }
-        for (m, c) in self.modulations.iter_mut().zip(rig.modulations) {
-            m.set_controls(c);
+        for (pair, c) in self.modulations.iter_mut().zip(rig.modulations) {
+            for m in pair {
+                m.set_controls(c);
+            }
         }
-        for (e, c) in self.eqs.iter_mut().zip(rig.eqs) {
-            e.set_controls(c);
+        for (pair, c) in self.eqs.iter_mut().zip(rig.eqs) {
+            for e in pair {
+                e.set_controls(c);
+            }
         }
-        for (t, c) in self.tones.iter_mut().zip(rig.tones) {
-            t.set_controls(c);
+        for (pair, c) in self.tones.iter_mut().zip(rig.tones) {
+            for t in pair {
+                t.set_controls(c);
+            }
         }
-        for (e, c) in self.five_bands.iter_mut().zip(rig.five_bands) {
-            e.set_controls(c);
+        for (pair, c) in self.five_bands.iter_mut().zip(rig.five_bands) {
+            for e in pair {
+                e.set_controls(c);
+            }
         }
         for e in &mut self.out_eq {
             e.set_controls(rig.eq);
@@ -254,13 +285,36 @@ impl Rig {
         for f in &mut self.out_filters {
             f.set_controls(rig.filters);
         }
-        for (f, path) in self.faders.iter_mut().zip(rig.paths) {
-            f.set_controls(path);
+        for (s, c) in self.splitters.iter_mut().zip(rig.splits) {
+            s.set_controls(c);
+        }
+        self.paths = rig.paths;
+        self.set_faders();
+    }
+
+    /// A path that still carries a side of a Split goes back to it, or where its mode says.
+    fn set_faders(&mut self) {
+        for (row, (f, path)) in self.faders.iter_mut().zip(self.paths).enumerate() {
+            match self.wires.lane(row) {
+                Some(lane) => {
+                    let mode = self.splitters[usize::from(lane.split)].controls().mode;
+                    f.set_split_controls(path, mode.home(lane.right));
+                }
+                None => f.set_controls(path),
+            }
         }
     }
 
-    /// Clear all state. Real-time safe.
+    fn activate(&mut self, grid: Grid) {
+        self.active = Some(grid);
+        self.wires = grid.wires();
+        self.set_faders();
+    }
+
+    /// Clear all state. Real-time safe. The right side of a block that runs mono is left as it is:
+    /// it is cleared when a grid that uses it comes in.
     pub fn reset(&mut self) {
+        let active = self.active.as_ref();
         self.gate.reset();
         for pedal in &mut self.pedals {
             pedal.reset();
@@ -271,29 +325,26 @@ impl Rig {
         for cab in &mut self.cabs {
             cab.reset();
         }
-        for d in &mut self.delays {
-            d.reset();
-        }
+        reset_pairs(&mut self.delays, BlockKind::Delay, active, |d| d.reset());
         for r in &mut self.reverbs {
             r.reset();
         }
-        for m in &mut self.modulations {
-            m.reset();
-        }
-        for e in &mut self.eqs {
-            e.reset();
-        }
-        for t in &mut self.tones {
-            t.reset();
-        }
-        for e in &mut self.five_bands {
-            e.reset();
-        }
+        reset_pairs(&mut self.modulations, BlockKind::Modulation, active, |m| {
+            m.reset()
+        });
+        reset_pairs(&mut self.eqs, BlockKind::Eq, active, |e| e.reset());
+        reset_pairs(&mut self.tones, BlockKind::Tone, active, |t| t.reset());
+        reset_pairs(&mut self.five_bands, BlockKind::FiveBand, active, |e| {
+            e.reset()
+        });
         for e in &mut self.out_eq {
             e.reset();
         }
         for f in &mut self.out_filters {
             f.reset();
+        }
+        for s in &mut self.splitters {
+            s.reset();
         }
         for f in &mut self.faders {
             f.reset();
@@ -308,7 +359,10 @@ impl Rig {
             let n = (left.len() - done).min(RIG_BLOCK);
             let l = &mut left[done..done + n];
             let mut r = right.as_deref_mut().map(|r| &mut r[done..done + n]);
-            let active = *self.active.get_or_insert(*grid);
+            if self.active.is_none() {
+                self.activate(*grid);
+            }
+            let active = self.active.unwrap_or(*grid);
             // A fade already on its way goes to the latest grid.
             match &mut self.next {
                 Some(next) => *next = *grid,
@@ -345,7 +399,7 @@ impl Rig {
             if self.duck == 0.0
                 && let Some(next) = self.next.take()
             {
-                self.active = Some(next);
+                self.activate(next);
                 if let Some(held) = self.held.take() {
                     self.apply_controls(&held);
                 }
@@ -368,90 +422,206 @@ impl Rig {
             eqs,
             tones,
             five_bands,
+            splitters,
             cabs_on,
             faders,
             branches,
+            rights,
+            wires,
             out,
             ..
         } = self;
         let [out_l, out_r] = out;
         let (out_l, out_r) = (&mut out_l[..n], &mut out_r[..n]);
-        let stereo = right.is_some();
-        let stereo_reverb = if stereo { grid.stereo_reverb() } else { None };
-        // Branches that run on to Out, and whether the last reverb made the main row stereo.
-        let mut at_end = [false; MAX_ROWS];
-        let mut main_stereo = false;
+        let [_, b1, b2, b3] = branches;
+        let [r0, r1, r2, r3] = rights;
+        let mut rows = [
+            [&mut *main, &mut r0[..n]],
+            [&mut b1[..n], &mut r1[..n]],
+            [&mut b2[..n], &mut r2[..n]],
+            [&mut b3[..n], &mut r3[..n]],
+        ];
+        // Which rows are stereo now, whose left side the main row carries since a Split, and the
+        // rows that run on to Out.
+        let mut wide = [false; MAX_ROWS];
+        let mut lane: Option<usize> = None;
+        let mut at_end = [true, false, false, false];
         grid.for_each_step(|step| match step {
-            Step::Split { row } => branches[row][..n].copy_from_slice(main),
-            Step::Block { row, id } => {
-                let buf = if row == 0 {
-                    &mut *main
-                } else {
-                    &mut branches[row][..n]
+            Step::Split { row, splitter } => {
+                let ([[l, r], ..], branches) = rows.split_at_mut(1) else {
+                    return;
                 };
+                let [bl, br] = &mut branches[row - 1];
+                if let Some(id) = splitter {
+                    let copy = usize::from(id.copy);
+                    if lane != Some(copy) {
+                        if !wide[0] {
+                            r.copy_from_slice(l);
+                        }
+                        splitters[copy].process(l, r);
+                        lane = Some(copy);
+                        wide[0] = false;
+                    }
+                    bl.copy_from_slice(r);
+                } else {
+                    bl.copy_from_slice(l);
+                    if wide[0] {
+                        br.copy_from_slice(r);
+                    }
+                    wide[row] = wide[0];
+                }
+            }
+            Step::Block { row, id } => {
+                let [l, r] = &mut rows[row];
+                let ports = grid.ports(id);
+                match ports {
+                    Some(p) => feed(p.input, wide[row], l, r),
+                    None if wide[row] => fold(l, r),
+                    None => {}
+                }
                 let copy = usize::from(id.copy);
+                let sides = (&mut **l, ports.map(|_| &mut **r));
                 match id.kind {
-                    BlockKind::Overdrive => pedals[copy].process(buf),
-                    BlockKind::Amp => amps[copy].process(buf),
-                    BlockKind::Cab => cabs[copy].process(buf, cabs_on[copy]),
-                    BlockKind::SimCab => {
-                        cabs[CABS + copy].process(buf, cabs_on[CABS + copy]);
+                    BlockKind::Overdrive => pedals[copy].process(sides.0),
+                    BlockKind::Amp => amps[copy].process(sides.0),
+                    BlockKind::Cab | BlockKind::SimCab => {
+                        let first = if id.kind == BlockKind::Cab { 0 } else { CABS };
+                        let (cab, on) = (&mut cabs[first + copy], cabs_on[first + copy]);
+                        match sides {
+                            (l, Some(r)) => cab.process_stereo(l, r, on),
+                            (l, None) => cab.process(l, on),
+                        }
                     }
-                    BlockKind::Delay => delays[copy].process(buf),
-                    // Last on the main row, after every merge: nothing mono follows it.
-                    BlockKind::Reverb if stereo_reverb == Some(id) => {
-                        reverbs[copy].process_stereo(buf, out_r);
-                        main_stereo = true;
+                    BlockKind::Reverb => match sides {
+                        (l, Some(r)) => reverbs[copy].process_stereo(l, r),
+                        (l, None) => reverbs[copy].process(l),
+                    },
+                    BlockKind::Delay => run(&mut delays[copy], sides, Delay::process),
+                    BlockKind::Modulation => {
+                        run(&mut modulations[copy], sides, Modulation::process);
                     }
-                    BlockKind::Reverb => reverbs[copy].process(buf),
-                    BlockKind::Modulation => modulations[copy].process(buf),
-                    BlockKind::Eq => eqs[copy].process(buf),
-                    BlockKind::Tone => tones[copy].process(buf),
-                    BlockKind::FiveBand => five_bands[copy].process(buf),
+                    BlockKind::Eq => run(&mut eqs[copy], sides, GraphicEq::process),
+                    BlockKind::Tone => run(&mut tones[copy], sides, ToneEq::process),
+                    BlockKind::FiveBand => run(&mut five_bands[copy], sides, GraphicEq::process),
+                    // It acts where its branches start.
+                    BlockKind::Split => {}
+                }
+                let output = ports.map(|p| p.output);
+                if output == Some(Side::Right) {
+                    l.copy_from_slice(r);
+                }
+                wide[row] = output == Some(Side::Both);
+                if row == 0 && wide[0] {
+                    lane = None;
                 }
             }
             Step::Merge { row, at_end: true } => at_end[row] = true,
-            Step::Merge { row, .. } => faders[row].add_mono(&branches[row][..n], main),
+            Step::Merge { row, .. } => {
+                let ([[l, r], ..], branches) = rows.split_at_mut(1) else {
+                    return;
+                };
+                let [bl, br] = &mut branches[row - 1];
+                if !wide[row] && !wide[0] && wires.lane(row).is_none() {
+                    faders[row].add_mono(bl, l);
+                    return;
+                }
+                if !wide[0] {
+                    match lane.take() {
+                        Some(copy) => splitters[copy].rejoin(l, r),
+                        None => r.copy_from_slice(l),
+                    }
+                    wide[0] = true;
+                }
+                if wide[row] {
+                    faders[row].add_pair([bl, br], [l, r]);
+                } else {
+                    faders[row].add_stereo(bl, l, r);
+                }
+            }
         });
 
-        if let Some(right) = right {
-            if main_stereo {
-                faders[0].scale_stereo(main, out_r);
-                right.copy_from_slice(out_r);
-            } else {
-                out_l.fill(0.0);
-                out_r.fill(0.0);
-                faders[0].add_stereo(main, out_l, out_r);
-                for row in 1..MAX_ROWS {
-                    if at_end[row] {
-                        faders[row].add_stereo(&branches[row][..n], out_l, out_r);
+        let ends = rows.iter_mut().zip(faders).zip(wide).zip(at_end);
+        let ends = ends.enumerate().filter(|(_, (_, at_end))| *at_end);
+        out_l.fill(0.0);
+        out_r.fill(0.0);
+        for (row, ((([l, r], fader), wide), _)) in ends {
+            match (right.is_some(), wide) {
+                (true, true) => fader.add_pair([l, r], [out_l, out_r]),
+                (true, false) => fader.add_stereo(l, out_l, out_r),
+                (false, _) if wires.lane(row).is_some() => fader.add_folded(l, out_l),
+                (false, _) => {
+                    if wide {
+                        fold(l, r);
                     }
+                    fader.add_mono(l, out_l);
                 }
-                main.copy_from_slice(out_l);
-                right.copy_from_slice(out_r);
             }
+        }
+        main.copy_from_slice(out_l);
+        if let Some(right) = right {
+            right.copy_from_slice(out_r);
             self.out_eq[1].process(right);
             self.out_filters[1].process(right);
-        } else {
-            out_l.fill(0.0);
-            faders[0].add_mono(main, out_l);
-            for row in 1..MAX_ROWS {
-                if at_end[row] {
-                    faders[row].add_mono(&branches[row][..n], out_l);
-                }
-            }
-            main.copy_from_slice(out_l);
         }
         self.out_eq[0].process(main);
         self.out_filters[0].process(main);
     }
 }
 
+/// The two sides of a block, built alike.
+fn pair<T>(new: impl Fn() -> T) -> [T; 2] {
+    [new(), new()]
+}
+
+/// Reset each copy's left side, and its right one if `active` runs it in stereo (before the first
+/// grid, every one).
+fn reset_pairs<T>(pairs: &mut [[T; 2]], kind: BlockKind, active: Option<&Grid>, reset: fn(&mut T)) {
+    for (copy, [left, right]) in pairs.iter_mut().enumerate() {
+        reset(left);
+        if active.is_none_or(|g| g.ports(BlockId::new(kind, copy as u8)).is_some()) {
+            reset(right);
+        }
+    }
+}
+
+/// Run a block on its signal: both sides of a stereo one, each by its own copy of the block.
+fn run<T>(
+    [left, right]: &mut [T; 2],
+    sides: (&mut [f32], Option<&mut [f32]>),
+    process: fn(&mut T, &mut [f32]),
+) {
+    process(left, sides.0);
+    if let Some(r) = sides.1 {
+        process(right, r);
+    }
+}
+
+/// Bring a row's signal to the sides of a stereo input that are on; the other is silent.
+fn feed(input: Side, wide: bool, left: &mut [f32], right: &mut [f32]) {
+    if !wide && input.right() {
+        right.copy_from_slice(left);
+    }
+    if !input.right() {
+        right.fill(0.0);
+    }
+    if !input.left() {
+        left.fill(0.0);
+    }
+}
+
+/// A stereo signal into a mono block: the average of its sides.
+fn fold(left: &mut [f32], right: &[f32]) {
+    for (l, &r) in left.iter_mut().zip(right) {
+        *l = 0.5 * (*l + r);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use amp_core::SplitMode;
     use amp_core::{Archetype, Cabinet};
-    use amp_ui::{BlockId, Span};
+    use amp_ui::Span;
 
     fn sine(n: usize) -> Vec<f32> {
         (0..n).map(|i| 0.1 * (i as f32 * 0.05).sin()).collect()
@@ -787,42 +957,201 @@ mod tests {
         assert!((0..x.len()).all(|i| (l[i] - 2.0 * x[i]).abs() < 1e-5));
     }
 
-    /// Reverbs go anywhere: one mid-row or on a branch runs mono, only the main row's last one
-    /// spreads to both sides.
+    /// Run `grid` with `c` on a guitar of one sine; the two sides.
+    fn stereo(grid: &Grid, c: &RigControls, x: &[f32]) -> [Vec<f32>; 2] {
+        let mut rig = Rig::new(48_000.0);
+        rig.set_controls(c);
+        rig.process(grid, &mut [0.0; 1], Some(&mut [0.0; 1]));
+        rig.reset();
+        let (mut l, mut r) = (x.to_vec(), vec![0.0; x.len()]);
+        for (l, r) in l.chunks_mut(480).zip(r.chunks_mut(480)) {
+            rig.process(grid, l, Some(r));
+        }
+        [l, r]
+    }
+
+    fn grid(blocks: &str, wiring: &str) -> Grid {
+        Grid::decode_wired(blocks, wiring).expect("a valid grid")
+    }
+
+    fn near(a: &[f32], b: &[f32]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5)
+    }
+
+    /// Every block that can be stereo gives, on the same signal, what it gives in mono on each
+    /// side: nothing else is told apart yet. The reverb has two sides of its own.
     #[test]
-    fn only_the_last_reverb_is_stereo() {
+    fn a_stereo_block_treats_both_sides_alike() {
+        let on = RigControls {
+            delays: [DelayControls {
+                on: true,
+                time_ms: 40.0,
+                ..DelayControls::default()
+            }; DELAYS],
+            modulations: [ModulationControls {
+                on: true,
+                ..ModulationControls::default()
+            }; MODULATIONS],
+            eqs: [EqControls {
+                on: true,
+                gains_db: [6.0; 7],
+                level_db: 0.0,
+            }; EQS],
+            five_bands: [EqControls {
+                on: true,
+                gains_db: [6.0; AMP_EQ_BANDS],
+                level_db: 0.0,
+            }; FIVE_BANDS],
+            tones: [ToneEqControls {
+                on: true,
+                gains_db: [6.0; 3],
+                level_db: 0.0,
+            }; TONES],
+            ..controls()
+        };
+        let x = sine(9_600);
+        for kind in BlockKind::ALL {
+            if !kind.can_be_stereo() || kind == BlockKind::Reverb {
+                continue;
+            }
+            let mut g = grid("g1;1;io;-", "w1");
+            let id = BlockId::new(kind, 0);
+            assert!(g.place(id, 0, 0));
+            let mono = stereo(&g, &on, &x);
+            assert!(g.set_ports(id, Some(Default::default())));
+            assert_eq!(stereo(&g, &on, &x), mono, "{kind:?}");
+        }
+    }
+
+    /// Each port's side: a side that is off is silent inside, and one side of the output alone
+    /// goes on as a mono signal, at its own level.
+    #[test]
+    fn ports_connect_one_side_or_both() {
+        let x = sine(2_048);
+        let silence = vec![0.0; x.len()];
+        let run = |wiring| stereo(&grid("g1;1;io;e0", wiring), &controls(), &x);
+        for (wiring, l, r) in [
+            ("w1;e0:bb", &x, &x),
+            ("w1;e0:lb", &x, &silence),
+            ("w1;e0:rb", &silence, &x),
+            ("w1;e0:bl", &x, &x),
+            ("w1;e0:rr", &x, &x),
+            ("w1;e0:lr", &silence, &silence),
+        ] {
+            let [a, b] = run(wiring);
+            assert!(near(&a, l) && near(&b, r), "{wiring}");
+        }
+    }
+
+    /// A Split, alone, changes nothing; its two paths come back to their sides, or to the
+    /// centre by frequency, wherever they meet.
+    #[test]
+    fn a_split_goes_back_together_as_it_was() {
+        let x = sine(9_600);
+        let c = controls();
+        let [l, r] = stereo(&grid("g1;1;io;y0", "w1"), &c, &x);
+        assert!(near(&l, &x) && near(&r, &x));
+        // A left-only signal, taken apart and joined: before Out, at Out, and on into a mono
+        // block, which gets the average.
+        let left_only = "w1;e0:lb";
+        let half: Vec<f32> = x.iter().map(|v| 0.5 * v).collect();
+        let silence = vec![0.0; x.len()];
+        for (text, left, right) in [
+            ("g1;4;io;e0,y0,-,-;2-2:-", &x, &silence),
+            ("g1;4;io;e0,y0,-,-;2-3:-,-", &x, &silence),
+            ("g1;4;io;e0,y0,-,o0;2-2:-", &half, &half),
+        ] {
+            let [l, r] = stereo(&grid(text, left_only), &c, &x);
+            assert!(near(&l, left) && near(&r, right), "{text}");
+        }
+        // By frequency, the same on both sides and as loud as it was.
+        let c = RigControls {
+            splits: [SplitControls {
+                mode: SplitMode::Frequency,
+                ..SplitControls::default()
+            }; SPLITS],
+            ..controls()
+        };
+        let energy = |x: &[f32]| x[4_800..].iter().map(|v| v * v).sum::<f32>();
+        for text in ["g1;3;io;y0,-,-;1-1:-", "g1;3;io;y0,-,-;1-2:-,-"] {
+            let [l, r] = stereo(&grid(text, "w1"), &c, &x);
+            assert!(near(&l, &r), "{text}");
+            assert!((energy(&l) / energy(&x) - 1.0).abs() < 0.02, "{text}");
+        }
+    }
+
+    /// Two amps on the two sides of a Split stay apart into a stereo block, and the branch's pan
+    /// moves it across.
+    #[test]
+    fn a_splits_branch_is_the_right_side_until_panned() {
+        let x = sine(9_600);
+        let mut c = controls();
+        c.splits[0].right_db = -30.0;
+        let g = grid("g1;3;io;y0,-,d0;1-1:-", "w1;d0:bb");
+        let quiet = 10f32.powf(-30.0 / 20.0);
+        let at = |scale: f32| x.iter().map(|v| v * scale).collect::<Vec<_>>();
+        let [l, r] = stereo(&g, &c, &x);
+        assert!(near(&l, &x) && near(&r, &at(quiet)));
+        c.paths[1].pan = -1.0;
+        let [l, r] = stereo(&g, &c, &x);
+        assert!(near(&l, &at(1.0 + quiet)) && near(&r, &at(0.0)));
+    }
+
+    /// Into a mono Out both sides are averaged.
+    #[test]
+    fn a_mono_out_hears_both_sides() {
+        let x = sine(24_000);
+        for text in ["g1;2;io;y0,-;1-1:-", "g1;3;io;y0,-,e0;1-1:-"] {
+            let mut rig = Rig::new(48_000.0);
+            rig.set_controls(&controls());
+            let mut y = x.clone();
+            for y in y.chunks_mut(480) {
+                rig.process(&grid(text, "w1;e0:bb"), y, None);
+            }
+            // Once the faders settle.
+            assert!(near(&y[12_000..], &x[12_000..]), "{text}");
+        }
+    }
+
+    /// Switching a block to stereo while playing goes through the same fade as any other change.
+    #[test]
+    fn going_stereo_does_not_jump() {
+        let x: Vec<f32> = (0..48_000)
+            .map(|i| 0.3 * (i as f32 * 0.0586).sin())
+            .collect();
+        let mut rig = Rig::new(48_000.0);
+        rig.set_controls(&controls());
+        let a = grid("g1;3;io;y0,-,d0;1-1:-", "w1");
+        let b = grid("g1;3;io;y0,-,d0;1-1:-", "w1;d0:lb");
+        let (mut l, mut r) = (x.clone(), vec![0.0; x.len()]);
+        for (k, (l, r)) in l.chunks_mut(480).zip(r.chunks_mut(480)).enumerate() {
+            rig.process(if k < 50 { &a } else { &b }, l, Some(r));
+        }
+        let step = |r: &[f32]| r.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        for y in [&l, &r] {
+            assert!(step(&y[20_000..]) <= step(&l[10_000..20_000]) * 1.5);
+        }
+    }
+
+    /// A reverb saved last on the main row, before blocks could be stereo, still is: it spreads to
+    /// both sides. Every other one is mono until set.
+    #[test]
+    fn an_old_grids_last_reverb_is_stereo() {
         let mut c = controls();
         c.reverbs = [ReverbControls {
             on: true,
             mix: 1.0,
             ..ReverbControls::default()
         }; REVERBS];
-        let run = |grid: &Grid| {
-            let mut rig = Rig::new(48_000.0);
-            rig.set_controls(&c);
-            rig.reset();
-            let x = sine(8192);
-            let (mut l, mut r) = (x.clone(), vec![0.0; x.len()]);
-            rig.process(grid, &mut l, Some(&mut r));
-            let wet = (0..x.len()).any(|i| (l[i] - x[i]).abs() > 1e-3);
-            let wide = (0..x.len()).any(|i| (l[i] - r[i]).abs() > 1e-3);
-            (wet, wide)
+        let x = sine(8_192);
+        let run = |grid: Option<Grid>| {
+            let [l, r] = stereo(&grid.expect("a valid grid"), &c, &x);
+            let differ = |a: &[f32], b: &[f32]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > 1e-3);
+            (differ(&l, &x), differ(&l, &r))
         };
-        let mut grid = Grid::default();
-        for col in 0..3 {
-            assert!(grid.remove(0, col));
-        }
-        // Mid-row, before a cabinet: mono.
-        assert!(grid.place(BlockId::new(BlockKind::Reverb, 0), 0, 1));
-        assert!(grid.place(BlockId::new(BlockKind::Cab, 0), 0, 2));
-        assert_eq!(run(&grid), (true, false));
-        // On a branch: mono too.
-        assert!(grid.add_branch(Span { first: 3, last: 3 }));
-        assert!(grid.place(BlockId::new(BlockKind::Reverb, 1), 1, 3));
-        assert_eq!(run(&grid), (true, false));
-        // Last on the main row, after every merge: stereo.
-        assert!(grid.remove(1, 3) && grid.remove_branch(1));
-        assert!(grid.place(BlockId::new(BlockKind::Reverb, 2), 0, 4));
-        assert_eq!(run(&grid), (true, true));
+        assert_eq!(run(Grid::decode("g1;3;io;-,r0,c0")), (true, false));
+        assert_eq!(run(Grid::decode("g1;3;io;-,r0,-")), (true, true));
+        let mono = Grid::decode_wired("g1;3;io;-,r0,-", "w1");
+        assert_eq!(run(mono), (true, false));
     }
 }

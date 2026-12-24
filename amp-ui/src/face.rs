@@ -222,6 +222,11 @@ pub enum Binding {
     ReverbDecay,
     ReverbTone,
     ReverbMix,
+    /// The Split block: by side or by frequency, where it cuts, and each path's level.
+    SplitMode,
+    SplitCrossover,
+    SplitLeft,
+    SplitRight,
     /// A path's level where it merges: row 0 is the main row, at Out.
     PathLevel(u8),
     /// A path's pan, where it reaches Out.
@@ -370,7 +375,9 @@ impl Binding {
             | Binding::ToneOn
             | Binding::FiveBandOn
             | Binding::ReverbOn
-            | Binding::ReverbType => 0.0,
+            | Binding::ReverbType
+            | Binding::SplitMode => 0.0,
+            Binding::SplitCrossover => s.travel(amp_core::split::DEFAULT_CROSSOVER_HZ),
             Binding::SimCab(c) => s.travel(c.default_value()),
             Binding::ReverbDecay => amp_core::ReverbControls::default().decay,
             Binding::ReverbTone => amp_core::ReverbControls::default().tone,
@@ -399,7 +406,7 @@ impl Binding {
             | Binding::ToneMid
             | Binding::ToneTreble
             | Binding::ToneLevel => 0.5,
-            Binding::PathLevel(_) => s.travel(0.0),
+            Binding::PathLevel(_) | Binding::SplitLeft | Binding::SplitRight => s.travel(0.0),
             Binding::PathPan(_) => 0.5,
         }
     }
@@ -454,6 +461,12 @@ impl Binding {
                 }
             }
             Binding::ReverbType => Scale::Steps(&REVERB_NAMES),
+            Binding::SplitMode => Scale::Steps(&["L / R", "Frequency"]),
+            Binding::SplitCrossover => Scale::Log {
+                min: amp_core::split::CROSSOVER_HZ_RANGE.0,
+                max: amp_core::split::CROSSOVER_HZ_RANGE.1,
+                unit: "Hz",
+            },
             Binding::PedalType => Scale::Steps(&PEDAL_NAMES),
             Binding::DelayKind => Scale::Steps(&DELAY_KINDS),
             Binding::ModKind => Scale::Steps(&MOD_KINDS),
@@ -522,7 +535,7 @@ impl Binding {
                 max: filters::LOW_PASS_HZ_RANGE.1,
                 unit: "Hz",
             },
-            Binding::PathLevel(_) => Scale::Linear {
+            Binding::PathLevel(_) | Binding::SplitLeft | Binding::SplitRight => Scale::Linear {
                 min: amp_core::mix::LEVEL_DB_RANGE.0,
                 max: amp_core::mix::LEVEL_DB_RANGE.1,
                 unit: "dB",

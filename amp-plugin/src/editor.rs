@@ -18,7 +18,8 @@ use nice_plug_egui::{
 };
 
 use crate::{
-    AmpParams, BrightSwitch, DelayType, InputChannel, ModType, PedalType, ReverbType, Style,
+    AmpParams, BrightSwitch, DelayType, InputChannel, ModType, PedalType, ReverbType, SplitType,
+    Style,
 };
 use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CAB_STAGES, CABS, CabShared, CalibrationState, LevelShared};
@@ -61,6 +62,7 @@ struct Selected {
     eq: usize,
     tone: usize,
     five_band: usize,
+    split: usize,
 }
 
 /// The window's own state: the IR folder and the files found in it.
@@ -129,6 +131,8 @@ enum Target<'a> {
     ReverbType(&'a EnumParam<ReverbType>),
     /// The pedal's kind: the binding's steps are its variants.
     PedalType(&'a EnumParam<PedalType>),
+    /// The Split's mode: the binding's steps are its variants.
+    SplitType(&'a EnumParam<SplitType>),
 }
 
 /// How long a style set from the window is trusted over the parameter's value.
@@ -156,6 +160,7 @@ impl PluginHost<'_> {
         let eq = p.eq_params(sel.eq);
         let tone = p.tone_params(sel.tone);
         let five_band = p.five_band_params(sel.five_band);
+        let split = p.split_params(sel.split);
         let sim = p.sim_cab(sel.sim_cab);
         match binding {
             Binding::Amp(control) => Target::Float(match control {
@@ -234,6 +239,10 @@ impl PluginHost<'_> {
             Binding::ReverbDecay => Target::Float(&reverb.decay),
             Binding::ReverbTone => Target::Float(&reverb.tone),
             Binding::ReverbMix => Target::Float(&reverb.mix),
+            Binding::SplitMode => Target::SplitType(&split.mode),
+            Binding::SplitCrossover => Target::Float(&split.crossover),
+            Binding::SplitLeft => Target::Float(&split.left),
+            Binding::SplitRight => Target::Float(&split.right),
             Binding::PathLevel(row) => Target::Float(match row {
                 0 => &p.row0_level,
                 1 => &p.row1_level,
@@ -269,6 +278,7 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
             Target::Bright(p) => binding.scale().travel(p.value().to_index() as f32),
             Target::PedalType(p) => binding.scale().travel(pedal_step(p.value())),
+            Target::SplitType(p) => binding.scale().travel(p.value().to_index() as f32),
         }
     }
 
@@ -289,6 +299,9 @@ impl Host for PluginHost<'_> {
                 .scale()
                 .travel(p.default_plain_value().to_index() as f32),
             Target::PedalType(p) => binding.scale().travel(pedal_step(p.default_plain_value())),
+            Target::SplitType(p) => binding
+                .scale()
+                .travel(p.default_plain_value().to_index() as f32),
         }
     }
 
@@ -301,6 +314,7 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => self.setter.begin_set_parameter(p),
             Target::Bright(p) => self.setter.begin_set_parameter(p),
             Target::PedalType(p) => self.setter.begin_set_parameter(p),
+            Target::SplitType(p) => self.setter.begin_set_parameter(p),
         }
     }
 
@@ -324,6 +338,10 @@ impl Host for PluginHost<'_> {
                 let i = binding.scale().plain(value) as usize;
                 self.setter.set_parameter(p, PedalType::from_index(i));
             }
+            Target::SplitType(p) => {
+                let i = binding.scale().plain(value) as usize;
+                self.setter.set_parameter(p, SplitType::from_index(i));
+            }
             Target::DelayType(p) => {
                 let kind = face::delay_kind_at(binding.scale().plain(value));
                 self.setter.set_parameter(p, DelayType::from(kind));
@@ -340,6 +358,7 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => self.setter.end_set_parameter(p),
             Target::Bright(p) => self.setter.end_set_parameter(p),
             Target::PedalType(p) => self.setter.end_set_parameter(p),
+            Target::SplitType(p) => self.setter.end_set_parameter(p),
         }
     }
 
@@ -357,6 +376,7 @@ impl Host for PluginHost<'_> {
             BlockKind::Eq => sel.eq = copy,
             BlockKind::Tone => sel.tone = copy,
             BlockKind::FiveBand => sel.five_band = copy,
+            BlockKind::Split => sel.split = copy,
         }
     }
 

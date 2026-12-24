@@ -1,7 +1,8 @@
 //! The chain in a window of its own, with values held in memory: to work on the look without a
 //! plugin host. `cargo run -p amp-ui-egui --example preview`
 //!
-//! `AMP_UI_GRID=<text>` starts from another grid ([`Grid::encode`]) and `AMP_UI_STYLE=<0..5>`
+//! `AMP_UI_GRID=<text>` starts from another grid ([`Grid::encode`]), `AMP_UI_WIRING=<text>` with
+//! other stereo blocks ([`Grid::encode_wiring`]), and `AMP_UI_STYLE=<0..5>`
 //! from another archetype.
 
 use std::collections::HashMap;
@@ -76,7 +77,7 @@ impl eframe::App for Preview {
 fn main() -> eframe::Result {
     let env = |name: &str| std::env::var(name).ok();
     let grid = env("AMP_UI_GRID")
-        .and_then(|g| Grid::decode(&g))
+        .and_then(|g| Grid::decode_wired(&g, &env("AMP_UI_WIRING").unwrap_or_default()))
         .unwrap_or_default();
     let archetype = env("AMP_UI_STYLE")
         .and_then(|s| s.parse::<usize>().ok())

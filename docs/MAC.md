@@ -231,5 +231,6 @@ At the top of the window the green line says what is open (sample rate, buffer, 
 devices and channels), or in red why the audio does not start. The **In** and **Out** meters
 show the signal: if **In** does not move while you play, the chosen input is not the
 guitar's (or the microphone permission is missing); if **In** moves and you hear nothing,
-check **Outputs** and the interface's volume. **In** should reach about −12 dB on hard
+check **Outputs** and the interface's volume. **Out** shows left (L) and right (R), equal
+while the chain is mono. **In** should reach about −12 dB on hard
 picks: adjust the interface's gain.

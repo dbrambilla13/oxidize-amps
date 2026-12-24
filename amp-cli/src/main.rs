@@ -1054,7 +1054,7 @@ fn render(args: Args) -> Result<()> {
         reverb.reset();
         let tail = (reverb.rt60() as f64 * sample_rate as f64) as usize;
         out.resize(out.len() + tail, 0.0);
-        let mut r = vec![0.0; out.len()];
+        let mut r = out.clone();
         for (l, r) in out.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)) {
             reverb.process_stereo(l, r);
         }

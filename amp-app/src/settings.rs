@@ -8,10 +8,12 @@ use std::path::PathBuf;
 use amp_core::{
     Archetype, Bright, Controls, DelayControls, DelayKind, EqControls, FilterControls,
     GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
-    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
+    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, SplitControls, SplitMode,
+    ToneEqControls,
 };
 use amp_ir::{
-    CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES,
+    CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, SPLITS,
+    TONES,
 };
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
@@ -279,6 +281,8 @@ pub struct Amp {
     pub rack: u64,
     /// The block grid (`Grid::encode`); empty in settings saved with the rack.
     pub grid: String,
+    /// Which blocks are stereo (`Grid::encode_wiring`); empty in settings saved before that.
+    pub wiring: String,
     /// The In block's noise gate.
     pub gate: Gate,
     /// The first delay.
@@ -301,6 +305,8 @@ pub struct Amp {
     pub tones: [ToneSettings; TONES],
     /// Each five-band EQ pedal.
     pub five_bands: [FiveBandSettings; FIVE_BANDS],
+    /// Each Split.
+    pub splits: [SplitSettings; SPLITS],
     /// The Out block's filters.
     pub filters: Filters,
     /// Each IR block's own filters.
@@ -706,6 +712,29 @@ pub struct FiveBandSettings {
     pub level_db: f32,
 }
 
+/// A Split's settings, as saved.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SplitSettings {
+    /// By frequency; by side when off.
+    pub frequency: bool,
+    pub crossover_hz: f32,
+    pub left_db: f32,
+    pub right_db: f32,
+}
+
+impl Default for SplitSettings {
+    fn default() -> Self {
+        let s = SplitControls::default();
+        Self {
+            frequency: s.mode == SplitMode::Frequency,
+            crossover_hz: s.crossover_hz,
+            left_db: s.left_db,
+            right_db: s.right_db,
+        }
+    }
+}
+
 impl From<&Filters> for FilterControls {
     fn from(f: &Filters) -> Self {
         Self {
@@ -755,6 +784,7 @@ impl Default for Amp {
             cab2_ir: String::new(),
             rack: amp_ui::grid::DEFAULT_RACK_BITS,
             grid: String::new(),
+            wiring: String::new(),
             gate: Gate::default(),
             delay: Delay::default(),
             more_delays: Default::default(),
@@ -765,6 +795,7 @@ impl Default for Amp {
             eq: EqSettings::default(),
             eqs: Default::default(),
             five_bands: Default::default(),
+            splits: Default::default(),
             tones: Default::default(),
             filters: Filters::default(),
             cab_filters: Default::default(),
@@ -874,11 +905,13 @@ impl Amp {
 
     /// The grid, or for settings saved with the rack, the rack as a grid.
     pub fn grid(&self) -> Grid {
-        Grid::decode(&self.grid).unwrap_or_else(|| Grid::from_rack_bits(self.rack))
+        Grid::decode_wired(&self.grid, &self.wiring)
+            .unwrap_or_else(|| Grid::from_rack_bits(self.rack))
     }
 
     pub fn set_grid(&mut self, grid: Grid) {
         self.grid = grid.encode();
+        self.wiring = grid.encode_wiring();
     }
 
     /// Amp `copy`'s controls. A block out of the grid is off.
@@ -998,6 +1031,19 @@ impl Amp {
                     on: e.on && has(BlockKind::Eq, i),
                     gains_db: e.bands_db,
                     level_db: e.level_db,
+                }
+            }),
+            splits: std::array::from_fn(|i| {
+                let s = &self.splits[i];
+                SplitControls {
+                    mode: if s.frequency {
+                        SplitMode::Frequency
+                    } else {
+                        SplitMode::Sides
+                    },
+                    crossover_hz: s.crossover_hz,
+                    left_db: s.left_db,
+                    right_db: s.right_db,
                 }
             }),
             five_bands: std::array::from_fn(|i| {
@@ -1159,6 +1205,20 @@ mod tests {
         // Copies out of the grid are off too.
         assert!(!amp.live().rig.amps[1].amp_on);
         assert!(!amp.live().rig.cabs_on[1]);
+    }
+
+    #[test]
+    fn the_stereo_blocks_and_the_split_are_saved() {
+        let grid = Grid::decode_wired("g1;3;io;y0,d0,r0;1-1:m0", "w1;d0:br").unwrap();
+        let mut amp = Amp::default();
+        amp.set_grid(grid);
+        amp.splits[1].frequency = true;
+        amp.splits[1].crossover_hz = 900.0;
+        let back: Amp = serde_json::from_str(&serde_json::to_string(&amp).unwrap()).unwrap();
+        assert_eq!(back.grid(), grid);
+        let split = back.live().rig.splits[1];
+        assert_eq!(split.mode, SplitMode::Frequency);
+        assert_eq!(split.crossover_hz, 900.0);
     }
 
     #[test]

@@ -13,7 +13,7 @@ pub mod theme;
 use amp_core::Archetype;
 
 pub use face::{AmpControl, Binding, Control, ControlKind, Face, PEDAL_KINDS, REVERB_KINDS, Scale};
-pub use grid::{BlockId, BlockKind, Grid, Span, Step, Width};
+pub use grid::{BlockId, BlockKind, Grid, Lane, Ports, Side, Span, Step, Width, Wires};
 
 /// What a renderer reads and changes. The plugin implements it over its host parameters.
 pub trait Host {
