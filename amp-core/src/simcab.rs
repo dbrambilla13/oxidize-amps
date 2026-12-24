@@ -130,21 +130,26 @@ impl SimControl {
     }
 }
 
-const BOX_NAMES: [&str; 7] = ["1x8", "1x10", "1x12", "2x10", "2x12", "4x10", "4x12"];
-/// Speakers, diameter in inches, usual volume in litres (estimates from common boxes).
-const BOXES: [(usize, f64, f64); 7] = [
-    (1, 8.0, 18.0),
-    (1, 10.0, 28.0),
-    (1, 12.0, 45.0),
-    (2, 10.0, 60.0),
-    (2, 12.0, 90.0),
-    (4, 10.0, 120.0),
-    (4, 12.0, 150.0),
+const BOX_NAMES: [&str; 8] = [
+    "1x8", "1x10", "1x12", "2x10", "2x12", "4x10", "4x12", "4x12 OS",
+];
+/// Speakers, diameter in inches, usual volume in litres (estimates from common boxes), and how much
+/// taller than usual it is. The last is the American oversize 4x12, 32 7/8 inches high instead of
+/// 30 1/4 and no wider or deeper: more air, with the same standing wave front to back.
+const BOXES: [(usize, f64, f64, f64); 8] = [
+    (1, 8.0, 18.0, 1.0),
+    (1, 10.0, 28.0, 1.0),
+    (1, 12.0, 45.0, 1.0),
+    (2, 10.0, 60.0, 1.0),
+    (2, 12.0, 90.0, 1.0),
+    (4, 10.0, 120.0, 1.0),
+    (4, 12.0, 150.0, 1.0),
+    (4, 12.0, 163.5, 1.09),
 ];
 
 /// Columns, rows and diameter in inches of a [`SimControl::Box`] choice, to draw it.
 pub fn layout(choice: usize) -> (usize, usize, f32) {
-    let (count, inches, _) = BOXES[choice.min(BOXES.len() - 1)];
+    let (count, inches, ..) = BOXES[choice.min(BOXES.len() - 1)];
     let rows = if count > 2 { 2 } else { 1 };
     (count / rows, rows, inches as f32)
 }
@@ -861,7 +866,7 @@ impl SimCab {
 
     /// The box's panels ringing along, and the sound that comes back from the floor.
     fn add_body(&self, ir: &mut [f32], rate: f64) {
-        let (_, inches, litres) = BOXES[self.choice(SimControl::Box)];
+        let (_, inches, litres, _) = BOXES[self.choice(SimControl::Box)];
         let dry: Vec<f64> = ir.iter().map(|&v| f64::from(v)).collect();
         let amount = |c: SimControl| (f64::from(self.get(c)) / 10.0).powi(2);
 
@@ -907,7 +912,7 @@ impl SimCab {
 
     /// The speaker's resonance in its box, Hz, and its Q.
     fn resonance(&self) -> (f64, f64) {
-        let (count, inches, litres) = BOXES[self.choice(SimControl::Box)];
+        let (count, inches, litres, _) = BOXES[self.choice(SimControl::Box)];
         let (spring, _) = BACKS[self.choice(SimControl::Back)];
         let speaker = &SPEAKERS[self.choice(SimControl::Speaker)];
         // A smaller cone is lighter and stiffer: it resonates and breaks up higher.
@@ -919,7 +924,7 @@ impl SimCab {
 
     /// The response in dB on the grid ([`grid_hz`]), at no particular level.
     fn levels_db(&self, beside: bool) -> Vec<f64> {
-        let (count, inches, litres) = BOXES[self.choice(SimControl::Box)];
+        let (count, inches, litres, taller) = BOXES[self.choice(SimControl::Box)];
         let (spring, rear) = BACKS[self.choice(SimControl::Back)];
         let speaker = &SPEAKERS[self.choice(SimControl::Speaker)];
         let mic = &MICS[self.choice(SimControl::Mic)];
@@ -935,7 +940,7 @@ impl SimCab {
         let beside = beside && count > 1;
         let ripple_shift = voice_shift * if beside { NEIGHBOUR_RIPPLE } else { 1.0 };
         let breakup_hz = 3200.0 * small;
-        let depth = 0.7 * (litres / 1000.0).cbrt();
+        let depth = 0.7 * (litres / taller / 1000.0).cbrt();
         // The first standing wave between the baffle and a closed back; inside, the box is shallower.
         let box_mode = C / (2.0 * 0.8 * depth);
         // From the back of the cone, out of the box and round to the microphone.
@@ -1116,6 +1121,16 @@ mod tests {
         }
         let bad = cab(&[(SimControl::Mic, f32::NAN), (SimControl::Box, 99.0)]);
         assert!(bad.ir(48_000).iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn the_oversize_box_has_more_lows_and_the_same_standing_wave() {
+        let (usual, tall) = (SimCab::default(), cab(&[(SimControl::Box, 7.0)]));
+        let more = |hz| relative_db(&tall, hz) - relative_db(&usual, hz);
+        assert!((0.3..1.0).contains(&more(70.0)), "{}", more(70.0));
+        for hz in [500.0, 595.0, 700.0, 2000.0] {
+            assert!(more(hz).abs() < 0.2, "{hz} Hz: {}", more(hz));
+        }
     }
 
     #[test]

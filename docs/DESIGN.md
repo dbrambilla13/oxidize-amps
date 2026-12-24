@@ -1359,7 +1359,7 @@ ids of the IR block keep the name "cab", because saved projects and presets hold
 `Cabinet` plays it. No measured IR is in it: IRs are what its numbers
 were fitted to and are compared with.
 
-- **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (eight),
+- **Controls**: box (1x8 to 4x12 and an oversize 4x12, a real one's 9 % more air at the same depth), box volume, back (closed, semi-open, open), speaker (eight),
   microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
   (0–45°). No room: the reverbs do that.
 - **Second microphone**: off by default, on the speaker beside the first's when the box has one,
