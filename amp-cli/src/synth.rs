@@ -450,6 +450,8 @@ mod level_tests {
             Archetype::ModernHighGain,
             Archetype::AmericanLead,
             Archetype::BoutiqueLead,
+            Archetype::CaliforniaLead,
+            Archetype::RectifiedLead,
         ];
         let loudness =
             |archetype: Archetype, di: &[f32]| (archetype, noon_loudness(archetype, di, sr));

@@ -18,6 +18,7 @@ mod cab_set;
 mod fit;
 mod fit_set;
 mod probe;
+mod spectral;
 mod synth;
 
 use std::path::{Path, PathBuf};
@@ -153,8 +154,8 @@ struct FitArgs {
     /// The reference's render of `probe`'s signal.
     #[arg(long)]
     probe_reference: Option<PathBuf>,
-    /// Parameters to move, comma-separated: gain, bass, mid, treble, presence, master, input,
-    /// drive, feedback, resonance, coil, taper, mismatch, idle, screen, pi-leak, sag.
+    /// Parameters to move, comma-separated: gain, bass, mid, treble, presence, master, lead-drive,
+    /// eq80, eq240, eq750, eq2200, eq6600, input, drive, feedback, resonance, coil, taper, mismatch, idle, screen, pi-leak, sag.
     #[arg(long, default_value = "gain,bass,mid,treble,presence,master,input")]
     free: String,
     /// Starting values, e.g. `--start gain=8 --start input=-1.6`. Others start at noon (knobs),
@@ -163,6 +164,8 @@ struct FitArgs {
     start: Vec<String>,
     #[arg(long)]
     jumped: bool,
+    #[arg(long)]
+    vintage: bool,
     #[arg(long)]
     no_speaker_load: bool,
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
@@ -234,6 +237,18 @@ struct Args {
     presence: f32,
     #[arg(long, default_value_t = 5.0)]
     master: f32,
+    /// The second gain pot (Landmark 2C+).
+    #[arg(long, default_value_t = 5.0)]
+    lead_drive: f32,
+    /// The amp's own equalizer (Landmark 2C+): 80, 240, 750, 2200 and 6600 Hz, in dB.
+    #[arg(
+        long,
+        value_delimiter = ',',
+        num_args = 5,
+        default_value = "0,0,0,0,0",
+        allow_negative_numbers = true
+    )]
+    eq: Vec<f32>,
     /// Output level in dB.
     #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
     output_db: f32,
@@ -250,6 +265,12 @@ struct Args {
     /// Jump the inputs: the guitar feeds both channels (Plexi 59).
     #[arg(long)]
     jumped: bool,
+    /// Double Recto's Modern / Vintage switch: the power amp's feedback in.
+    #[arg(long)]
+    vintage: bool,
+    /// Double Recto's rectifier switch: tubes instead of diodes.
+    #[arg(long)]
+    tube_rectifier: bool,
     /// The power amp's low-end control, 0 to 10: Resonance (Lead 6160), Depth (Solo 100), Thump
     /// (Little Box).
     #[arg(long, default_value_t = 0.0)]
@@ -496,6 +517,10 @@ enum Style {
     AmericanLead,
     /// Little Box (reference: Friedman Small Box, channel 2).
     BoutiqueLead,
+    /// Landmark 2C+ (reference: Mark IIC+, lead channel).
+    CaliforniaLead,
+    /// Double Recto (reference: Dual Rectifier Rev F, red channel).
+    RectifiedLead,
 }
 
 impl Style {
@@ -507,7 +532,11 @@ impl Style {
             Style::Crunch => "crunch",
             Style::Lead => "lead",
             Style::Boutique => "crunch",
-            Style::Modern | Style::AmericanLead | Style::BoutiqueLead => "lead",
+            Style::Modern
+            | Style::AmericanLead
+            | Style::BoutiqueLead
+            | Style::CaliforniaLead
+            | Style::RectifiedLead => "lead",
         };
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../irs")
@@ -526,6 +555,8 @@ impl From<Style> for Archetype {
             Style::Modern => Archetype::ModernHighGain,
             Style::AmericanLead => Archetype::AmericanLead,
             Style::BoutiqueLead => Archetype::BoutiqueLead,
+            Style::CaliforniaLead => Archetype::CaliforniaLead,
+            Style::RectifiedLead => Archetype::RectifiedLead,
         }
     }
 }
@@ -709,7 +740,22 @@ fn run_score(manifests: &[PathBuf], save: Option<&Path>, baseline: Option<&Path>
         set.setup.oversampling = Factor::X4;
         let distances = set.distances()?;
         let names = set.captures.iter().map(|c| c.name.clone());
-        sets.push((stem(manifest), names.zip(distances).collect()));
+        let stem = stem(manifest);
+        for (c, d) in set.captures.iter().zip(set.details()) {
+            if let Some(d) = d {
+                println!(
+                    "{stem:>8} {:<12} EQ {:.1} dB (worst {:+.1} dB at {:.0} Hz)  dynamics {:.1} dB, ours {:.1} dB, off by {:.1} dB",
+                    c.name,
+                    d.eq_rms_db,
+                    d.worst.1,
+                    d.worst.0,
+                    d.spread_db.0,
+                    d.spread_db.1,
+                    d.envelope_db
+                );
+            }
+        }
+        sets.push((stem, names.zip(distances).collect()));
     }
     report(&sets, save, baseline)
 }
@@ -811,6 +857,7 @@ fn run_fit(args: FitArgs) -> Result<()> {
     let setup = fit::Setup {
         archetype: args.archetype.into(),
         jumped: args.jumped,
+        vintage: args.vintage,
         speaker_load: !args.no_speaker_load,
         oversampling: Factor::from_ratio(args.oversampling).expect("validated by clap"),
     };
@@ -907,10 +954,14 @@ fn render(args: Args) -> Result<()> {
         treble: args.treble / 10.0,
         presence: args.presence / 10.0,
         master: args.master / 10.0,
+        lead_drive: args.lead_drive / 10.0,
+        eq_db: std::array::from_fn(|i| args.eq.get(i).copied().unwrap_or(0.0)),
         input_db: args.input_gain_db,
         output_db: args.output_db,
         speaker_load: !args.no_speaker_load,
         jumped: args.jumped,
+        vintage: args.vintage,
+        tube_rectifier: args.tube_rectifier,
         resonance: args.resonance / 10.0,
         bright: args.bright.into(),
         low_input: args.low_input,

@@ -33,6 +33,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::fit::{Param, Phrase, Setup, Values, render};
 use crate::probe::{self, Profile};
+use crate::spectral::{self, Detail};
 
 /// How much the mean counts next to the worst capture.
 const MEAN_WEIGHT: f64 = 0.3;
@@ -44,6 +45,8 @@ pub struct Capture {
     pub reference: Profile,
     /// The reference's render of the manifest's DI, if it has one.
     pub phrase: Option<Phrase>,
+    /// The same render's samples, for [`spectral::compare`].
+    pub di_ref: Option<Vec<f32>>,
     pub values: Values,
     /// What this capture moves alone.
     pub free: Vec<Param>,
@@ -68,6 +71,7 @@ pub fn parse(
 ) -> Result<Set> {
     let mut found: Option<Archetype> = None;
     let (mut speaker_load, mut jumped) = (true, false);
+    let mut vintage = false;
     let mut shared = Vec::new();
     let mut lines = Vec::new();
     let mut di = None;
@@ -88,6 +92,7 @@ pub fn parse(
             }
             "speaker-load" => speaker_load = words.next() != Some("off"),
             "jumped" => jumped = true,
+            "vintage" => vintage = true,
             "free" => {
                 for name in words {
                     let p = param(name).with_context(at)?;
@@ -117,6 +122,7 @@ pub fn parse(
     let setup = Setup {
         archetype,
         jumped,
+        vintage,
         speaker_load,
         oversampling: Factor::X2,
     };
@@ -135,6 +141,7 @@ pub fn parse(
         let mut values = Values::defaults(archetype);
         let mut free = Vec::new();
         let mut phrase = None;
+        let mut di_ref = None;
         for setting in settings {
             let (key, value) = setting
                 .split_once('=')
@@ -158,6 +165,7 @@ pub fn parse(
                 }
                 let n = theirs.len().min(d.len());
                 phrase = Some(Phrase::analyse(&theirs[..n], their_rate));
+                di_ref = Some(theirs[..n].to_vec());
                 continue;
             }
             let p = param(key).with_context(at)?;
@@ -170,6 +178,7 @@ pub fn parse(
             name: name.clone(),
             reference,
             phrase,
+            di_ref,
             values,
             free,
         });
@@ -268,6 +277,32 @@ impl Set {
             .collect();
         let results = run(self, &jobs)?;
         Ok(results)
+    }
+
+    /// The second opinion of [`spectral`] for every capture that has a `di-ref`, in parallel.
+    pub fn details(&self) -> Vec<Option<Detail>> {
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let mut out = Vec::new();
+        for chunk in self.captures.chunks(threads) {
+            std::thread::scope(|s| {
+                let handles: Vec<_> = chunk
+                    .iter()
+                    .map(|c| {
+                        s.spawn(move || {
+                            let (reference, (x, rate)) = (c.di_ref.as_ref()?, self.di.as_ref()?);
+                            let ours = render(&self.setup, &c.values, x, *rate);
+                            Some(spectral::compare(reference, &ours, *rate))
+                        })
+                    })
+                    .collect();
+                out.extend(
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().expect("detail thread panicked")),
+                );
+            });
+        }
+        out
     }
 
     /// Coordinate search: every round tries one step up and down on every free value, keeps

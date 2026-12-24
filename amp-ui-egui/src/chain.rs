@@ -214,6 +214,7 @@ fn title(item: Item, host: &dyn Host) -> String {
                 BlockKind::Reverb => "REVERB".into(),
                 BlockKind::Eq => "GRAPHIC EQ".into(),
                 BlockKind::Tone => "3-BAND EQ".into(),
+                BlockKind::FiveBand => "5-BAND EQ".into(),
             };
             // Copies after the first carry their number, but not a pedal with a name of its own.
             let own_name = pedal_name(id.kind, host) != id.kind.display_name();
@@ -233,7 +234,7 @@ fn pick(host: &mut dyn Host, item: Item) {
     }
 }
 
-/// One line on what the block is set to.
+/// What the block is set to, in a line or two.
 fn detail(item: Item, host: &dyn Host) -> String {
     use amp_ui::Binding as B;
     let fmt = |b: B| b.scale().format(host.value(b));
@@ -288,8 +289,9 @@ fn detail(item: Item, host: &dyn Host) -> String {
                     ir
                 }
             }
+            // Side by side they are wider than the tile.
             BlockKind::SimCab => format!(
-                "{} {}",
+                "{}\n{}",
                 fmt(B::SimCab(SimControl::Box)),
                 fmt(B::SimCab(SimControl::Speaker))
             ),
@@ -298,6 +300,13 @@ fn detail(item: Item, host: &dyn Host) -> String {
             BlockKind::Tone => {
                 if on(B::ToneOn) {
                     "Bass · Mid · Treble".into()
+                } else {
+                    "Off".into()
+                }
+            }
+            BlockKind::FiveBand => {
+                if on(B::FiveBandOn) {
+                    "5 bands".into()
                 } else {
                     "Off".into()
                 }
@@ -1028,6 +1037,7 @@ fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
         BlockKind::Modulation => steps(Binding::ModKind),
         BlockKind::Eq => vec!["7 bands".into()],
         BlockKind::Tone => vec!["Bass, Mid, Treble".into()],
+        BlockKind::FiveBand => vec!["5 bands".into()],
     }
 }
 
@@ -1047,7 +1057,7 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
         BlockKind::Delay => step(Binding::DelayKind),
         BlockKind::Reverb => step(Binding::ReverbType),
         BlockKind::Modulation => step(Binding::ModKind),
-        BlockKind::Eq | BlockKind::Tone => Some(0),
+        BlockKind::Eq | BlockKind::Tone | BlockKind::FiveBand => Some(0),
     }
 }
 
@@ -1075,7 +1085,7 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
         BlockKind::Delay => step(host, Binding::DelayKind),
         BlockKind::Reverb => step(host, Binding::ReverbType),
         BlockKind::Modulation => step(host, Binding::ModKind),
-        BlockKind::Eq | BlockKind::Tone => {}
+        BlockKind::Eq | BlockKind::Tone | BlockKind::FiveBand => {}
     }
 }
 
@@ -1098,14 +1108,14 @@ fn block_menu(
 ) -> Option<(BlockKind, usize)> {
     let mut picked = None;
     for kind in BlockKind::ALL {
-        // The two EQ pedals share one category, drawn with the graphic one.
-        if kind == BlockKind::Tone {
+        // The EQ pedals share one category, drawn with the graphic one.
+        if matches!(kind, BlockKind::Tone | BlockKind::FiveBand) {
             continue;
         }
         if kind == BlockKind::Eq {
             let open = |k: BlockKind| here == Some(k) || grid.free_copy(k).is_some();
             ui.menu_button("EQ", |ui| {
-                for k in [BlockKind::Eq, BlockKind::Tone] {
+                for k in [BlockKind::Eq, BlockKind::FiveBand, BlockKind::Tone] {
                     let label = if open(k) {
                         k.display_name().to_string()
                     } else {
@@ -1364,17 +1374,25 @@ fn draw_tile(p: &Painter, host: &dyn Host, rect: Rect, s: f32, item: Item, on: b
             rect.min,
             pos2(spot.remove.x - spot.radius - 4.0, rect.bottom()),
         );
-        p.with_clip_rect(detail_clip.intersect(p.clip_rect())).text(
-            pos2(rect.left() + pad, rect.bottom() - pad - small / 2.0),
-            Align2::LEFT_CENTER,
-            detail(item, host),
-            FontId::monospace(small),
+        let color =
             if matches!(item, Item::Block(id) if id.kind == BlockKind::Cab) && ir_missing(host) {
                 ACCENT
             } else {
                 GREY
-            },
-        );
+            };
+        let p = p.with_clip_rect(detail_clip.intersect(p.clip_rect()));
+        for (up, line) in detail(item, host).lines().rev().enumerate() {
+            p.text(
+                pos2(
+                    rect.left() + pad,
+                    rect.bottom() - pad - small * (0.5 + 1.2 * up as f32),
+                ),
+                Align2::LEFT_CENTER,
+                line,
+                FontId::monospace(small),
+                color,
+            );
+        }
     }
     // The power light.
     let face = face_of(item, host);
@@ -1482,7 +1500,7 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                 }
                 p.circle_stroke(body.center() + vec2(0.0, 8.0) * u, 5.0 * u, line);
             }
-            BlockKind::Eq => {
+            BlockKind::Eq | BlockKind::FiveBand => {
                 // A row of faders at different heights.
                 let body = Rect::from_center_size(c, vec2(40.0, 40.0) * u);
                 p.rect_stroke(

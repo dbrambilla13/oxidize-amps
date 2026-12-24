@@ -125,6 +125,16 @@ amps of ±√(% change) of each, with regressions counted twice: an improvement 
 worth more than the same gain on one alone, and a change that makes one worse pays dearly.
 Negative is better.
 
+For every capture with a `di-ref`, `score` also prints a second opinion (`amp-cli/src/spectral.rs`),
+which is not part of the distance and not in `--save`, so old baselines stay comparable: the
+render and the reference are put on the same delay and RMS, then `EQ` (RMS of the 1/3-octave
+level difference in dB, 50 Hz–14 kHz, bands 60 dB under the reference's loudest left out) with its
+worst band and sign (+ = ours is too loud there), and `dynamics` (how far the 20 ms level moves,
+95th minus 10th percentile in dB, the reference's and ours, then the mean distance between the
+two envelopes). A spread of 1 dB against 20 dB is an amp that sits at its ceiling. Plain ESR is
+not printed (a 0.25 ms delay alone makes it read above 1), nor an STFT distance (it agrees with
+the score) nor the envelope correlation (it falls by itself when ours barely moves).
+
 Each capture's Input (the level it was made at, usually not written down) is fitted once
 with `fit-set` and `free=input` on the starting model, then stays fixed in the manifests:
 refitting it at every change would hide regressions.
@@ -143,6 +153,20 @@ calibrated captures of an SLO-100 (estimated gain 5.25 and 5.5) and five of a Sm
 channel 2 (Gain 2–10, estimated Input). With `free drive feedback idle sag` both want more
 feedback, 22 dB (14 and 8 from the schematic); the rest hardly matters. Score 22.5 → 21.2
 and 27.2 → 23.8; `level_db` realigned.
+
+December 2026, California Lead (`californialead.set`): three calibrated lead captures of a 1984
+Mark IIC+ head (13 dBu → Input +13.79 dB; knobs unknown). With the schematic's values and
+only the knobs, equalizer and `drive_db` free, `amp-cli fit` brings tone within 0.6–1.3 dB
+and envelopes within 1.2–1.8 dB. All three want both gain pots at 10 (more input beyond that
+changes nothing) and the same `drive_db`, about −6.5; feedback stays at 10 dB. Score 24.1.
+
+December 2026, Rectified Lead (`rectifiedlead-modern.set`, `rectifiedlead-vintage.set`: the `vintage`
+keyword closes the feedback): three calibrated captures of a Rev G head (18.995 dBu → Input
++19.8 dB; knobs unknown, Treble and Bass fitted) and a Gain series (2, 5, 8) of a 1998 one with its knobs
+published. With the drawing's values only `drive_db` was fitted: Vintage wants about −13, Modern
+−23, set to −20. Scores 14.4 (Modern) and 12.6 (Vintage). The Gain series has about 9 dB
+less low end than the drawing gives at its Bass 6, while the three others agree with the
+drawing: it is scored at Bass 1.3. A NAM capture cannot show supply sag, so Diodes / Tubes is unchecked.
 
 The captures, their renders, the DI and the manifests live in the project files (`nam/`),
 outside the repository. Alongside the numbers, a few renders to listen to always help.
@@ -271,6 +295,20 @@ The Cream 65 came from 5004 (`cream`, a 2x12 with one microphone at 2.5 to 60 cm
 falls below 100 Hz more steeply than the 4x12, so its lows were left out and the resonance is the datasheet's.
 Fitted on the 2x12 alone it was farther from the 4x12 (2.8) than the Green 25 is (2.2), so the 4x12
 went into the fit too. The 30 cm places, kept out, went from 3.6 to 2.7 (from 160 Hz up).
+
+The Shadow 90 came from 5735 and 5737 (`c90`): a C90 and a Vintage 30 in the same closed 4x12, 56 numbered
+places each and none written down. The same number is the same place on both (their differences from place to
+place correlate by 0.86), so the places were fitted on the Vintage 30, which is known (1.5 dB, a cabinet it had
+never seen), and frozen for the C90: 1.7 dB as a Vintage 30, 1.2 as itself, and 1.3 on places kept out of the fit.
+
+The Black 200 came from 5646 (`evm`, a closed 2x12 of the 300 W EVM12L Black Label) and 45237 (`evm80`, five IRs
+of the 1980s one the old combos had, with neither boxes nor places). On `evm` alone it was at 1.9 there, 2.2 on
+the cone kept out and 1.8 on the microphones kept out, but 3.4 on `evm80`, which has 4 to 14 dB more at 5 to 6.3 kHz.
+Both went into the fit with the same weight: 2.2 and 2.6. The British 75, the nearest before, is at 2.3 on `evm`,
+the Cream 65 at 2.6 on `evm80`. No measured cabinet is left to check it on.
+
+The `4x12 OS` box against a real one (32550, `os`, four IRs, places fitted): 2.7 dB, 2.8 as the usual 4x12. The IRs
+are 15 ms long, too short to judge the lows it changes.
 
 **Dips.** Between 300 Hz and 6 kHz (1/12 octave against a half-octave average) these 224 IRs have 4.2 dips
 deeper than 3 dB each, and the Cab had 2.3. Three causes, each now in the model:

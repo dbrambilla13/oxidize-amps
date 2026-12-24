@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    Archetype, Bright, Chain, Controls, DelayControls, DelayKind, EqControls, FilterControls,
-    GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
-    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls, delay, eq,
-    filters, gate, mix, modulation,
+    AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Controls, DelayControls,
+    DelayKind, EqControls, FilterControls, GateControls, ModulationControls, ModulationKind,
+    OverdriveControls, OverdriveKind, PathControls, ReverbControls, ReverbKind, SimCab, SimControl,
+    ToneEqControls, delay, eq, filters, gate, mix, modulation,
 };
 use amp_ui::{Binding, BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -65,6 +65,12 @@ enum Style {
     #[id = "boutique_lead"]
     #[name = "Little Box"]
     BoutiqueLead,
+    #[id = "california_lead"]
+    #[name = "Landmark 2C+"]
+    CaliforniaLead,
+    #[id = "rectified_lead"]
+    #[name = "Double Recto"]
+    RectifiedLead,
 }
 
 /// The delay block's kind. Ids are stored in hosts' projects: never rename them.
@@ -335,6 +341,8 @@ impl From<Style> for Archetype {
             Style::Modern => Archetype::ModernHighGain,
             Style::AmericanLead => Archetype::AmericanLead,
             Style::BoutiqueLead => Archetype::BoutiqueLead,
+            Style::CaliforniaLead => Archetype::CaliforniaLead,
+            Style::RectifiedLead => Archetype::RectifiedLead,
         }
     }
 }
@@ -436,6 +444,28 @@ struct AmpBlock {
     american_lead: AmpKnobs,
     #[nested(id_prefix = "boutique_lead", group = "Little Box")]
     boutique_lead: AmpKnobs,
+    #[nested(id_prefix = "california_lead", group = "Landmark 2C+")]
+    california_lead: AmpKnobs,
+    /// Landmark 2C+'s second gain pot and its five-band equalizer.
+    #[id = "lead_drive"]
+    lead_drive: FloatParam,
+    #[id = "amp_eq80"]
+    eq80: FloatParam,
+    #[id = "amp_eq240"]
+    eq240: FloatParam,
+    #[id = "amp_eq750"]
+    eq750: FloatParam,
+    #[id = "amp_eq2200"]
+    eq2200: FloatParam,
+    #[id = "amp_eq6600"]
+    eq6600: FloatParam,
+    #[nested(id_prefix = "rectified_lead", group = "Double Recto")]
+    rectified_lead: AmpKnobs,
+    /// Double Recto's two switches: Vintage instead of Modern, tubes instead of diodes.
+    #[id = "vintage"]
+    vintage: BoolParam,
+    #[id = "tube_rectifier"]
+    tube_rectifier: BoolParam,
     #[id = "jumped"]
     jumped: BoolParam,
     /// The amp block on, or bypassed (the guitar passes clean).
@@ -446,6 +476,7 @@ struct AmpBlock {
 impl AmpBlock {
     fn new(prefix: &str) -> Self {
         let name = |n: &str| format!("{prefix}{n}");
+        let band = |i: usize| amp_eq_gain(name(&format!("Amp EQ {} Hz", AMP_EQ_HZ[i])));
         Self {
             style: EnumParam::new(name("Style"), Style::Clean),
             clean: AmpKnobs::new(prefix, Style::Clean),
@@ -456,6 +487,16 @@ impl AmpBlock {
             modern: AmpKnobs::new(prefix, Style::Modern),
             american_lead: AmpKnobs::new(prefix, Style::AmericanLead),
             boutique_lead: AmpKnobs::new(prefix, Style::BoutiqueLead),
+            california_lead: AmpKnobs::new(prefix, Style::CaliforniaLead),
+            lead_drive: knob(&name("Lead Drive")),
+            eq80: band(0),
+            eq240: band(1),
+            eq750: band(2),
+            eq2200: band(3),
+            eq6600: band(4),
+            rectified_lead: AmpKnobs::new(prefix, Style::RectifiedLead),
+            vintage: BoolParam::new(name("Vintage"), false),
+            tube_rectifier: BoolParam::new(name("Tube rectifier"), false),
             jumped: BoolParam::new(name("Jumped inputs"), false),
             amp_on: BoolParam::new(name("Amp"), true),
         }
@@ -472,7 +513,23 @@ impl AmpBlock {
             Style::Modern => &self.modern,
             Style::AmericanLead => &self.american_lead,
             Style::BoutiqueLead => &self.boutique_lead,
+            Style::CaliforniaLead => &self.california_lead,
+            Style::RectifiedLead => &self.rectified_lead,
         }
+    }
+
+    fn eq_bands(&self) -> [&FloatParam; AMP_EQ_BANDS] {
+        [
+            &self.eq80,
+            &self.eq240,
+            &self.eq750,
+            &self.eq2200,
+            &self.eq6600,
+        ]
+    }
+
+    fn eq_band(&self, i: u8) -> &FloatParam {
+        self.eq_bands()[usize::from(i).min(AMP_EQ_BANDS - 1)]
     }
 
     /// The chosen style's knobs.
@@ -765,6 +822,18 @@ fn eq_gain(name: String) -> FloatParam {
     .with_value_to_string(formatters::v2s_f32_rounded(1))
 }
 
+/// The same for the amp's own equalizer and the five-band pedal.
+fn amp_eq_gain(name: String) -> FloatParam {
+    let range = FloatRange::Linear {
+        min: -AMP_EQ_RANGE_DB,
+        max: AMP_EQ_RANGE_DB,
+    };
+    FloatParam::new(name, 0.0, range)
+        .with_unit(" dB")
+        .with_step_size(0.1)
+        .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+
 impl OutEqParams {
     fn new() -> Self {
         let band = |hz: f32| eq_gain(format!("EQ {hz} Hz"));
@@ -862,6 +931,45 @@ impl EqParams {
         [
             &self.b0, &self.b1, &self.b2, &self.b3, &self.b4, &self.b5, &self.b6,
         ][usize::from(i).min(eq::BANDS - 1)]
+    }
+}
+
+/// One five-band EQ pedal: five bands and a level, flat and off by default.
+#[derive(Params)]
+struct FiveBandParams {
+    #[id = "five_on"]
+    on: BoolParam,
+    #[id = "five_b0"]
+    b0: FloatParam,
+    #[id = "five_b1"]
+    b1: FloatParam,
+    #[id = "five_b2"]
+    b2: FloatParam,
+    #[id = "five_b3"]
+    b3: FloatParam,
+    #[id = "five_b4"]
+    b4: FloatParam,
+    #[id = "five_level"]
+    level: FloatParam,
+}
+
+impl FiveBandParams {
+    /// `name` is the copy's: "5-Band EQ", "5-Band EQ 2".
+    fn new(name: &str) -> Self {
+        let [b0, b1, b2, b3, b4] = AMP_EQ_HZ.map(|hz| amp_eq_gain(format!("{name} {hz} Hz")));
+        Self {
+            on: BoolParam::new(name, false),
+            b0,
+            b1,
+            b2,
+            b3,
+            b4,
+            level: amp_eq_gain(format!("{name} level")),
+        }
+    }
+
+    fn band(&self, i: u8) -> &FloatParam {
+        [&self.b0, &self.b1, &self.b2, &self.b3, &self.b4][usize::from(i).min(AMP_EQ_BANDS - 1)]
     }
 }
 
@@ -1023,6 +1131,10 @@ struct AmpParams {
     eq: EqParams,
     #[nested(id_prefix = "eq2", group = "EQ 2")]
     eq2: EqParams,
+    #[nested(group = "5-Band EQ")]
+    five_band: FiveBandParams,
+    #[nested(id_prefix = "five2", group = "5-Band EQ 2")]
+    five_band2: FiveBandParams,
     #[nested]
     modulation: ModParams,
     #[nested(id_prefix = "mod2", group = "Modulation 2")]
@@ -1258,6 +1370,8 @@ impl Default for AmpParams {
             tone2: ToneParams::new("3-Band EQ 2"),
             eq: EqParams::new("EQ"),
             eq2: EqParams::new("EQ 2"),
+            five_band: FiveBandParams::new("5-Band EQ"),
+            five_band2: FiveBandParams::new("5-Band EQ 2"),
             modulation: ModParams::new("Modulation"),
             modulation2: ModParams::new("Modulation 2"),
             modulation3: ModParams::new("Modulation 3"),
@@ -1385,7 +1499,11 @@ impl AmpParams {
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
             jumped: amp.jumped.value(),
+            vintage: amp.vintage.value(),
+            tube_rectifier: amp.tube_rectifier.value(),
             resonance: knob(&k.resonance),
+            lead_drive: knob(&amp.lead_drive),
+            eq_db: amp.eq_bands().map(|p| p.value()),
             bright: k.bright.value().into(),
             low_input: k.low_input.value(),
             overdrive: OverdriveControls::default(),
@@ -1524,6 +1642,22 @@ impl AmpParams {
         }
     }
 
+    fn five_band_params(&self, copy: usize) -> &FiveBandParams {
+        match copy {
+            0 => &self.five_band,
+            _ => &self.five_band2,
+        }
+    }
+
+    fn five_band_controls(&self, copy: usize) -> EqControls<AMP_EQ_BANDS> {
+        let e = self.five_band_params(copy);
+        EqControls {
+            on: e.on.value() && self.has_block(BlockKind::FiveBand, copy),
+            gains_db: std::array::from_fn(|i| e.band(i as u8).value()),
+            level_db: e.level.value(),
+        }
+    }
+
     /// For one of the rig's convolvers ([`CAB_STAGES`]).
     fn cab_filter_controls(&self, stage: usize) -> FilterControls {
         let f = match stage.checked_sub(CABS) {
@@ -1568,6 +1702,7 @@ impl AmpParams {
             modulations: std::array::from_fn(|i| self.modulation_controls(i)),
             eqs: std::array::from_fn(|i| self.eq_block_controls(i)),
             tones: std::array::from_fn(|i| self.tone_controls(i)),
+            five_bands: std::array::from_fn(|i| self.five_band_controls(i)),
             eq: self.eq(),
             filters: self.filters(),
             paths: [
@@ -1883,6 +2018,8 @@ mod tests {
             &p.amp.modern,
             &p.amp.american_lead,
             &p.amp.boutique_lead,
+            &p.amp.california_lead,
+            &p.amp.rectified_lead,
         ] {
             assert_eq!(k.output_db.value(), 0.0);
         }
@@ -1915,6 +2052,13 @@ mod tests {
             "bright",
             "low_input",
             "modern_resonance",
+            "california_lead_gain",
+            "rectified_lead_gain",
+            "vintage",
+            "amp2_tube_rectifier",
+            "lead_drive",
+            "amp_eq80",
+            "amp2_amp_eq6600",
             "boutique_bright",
             "amp2_lead_low_input",
             "amp_on",
@@ -2001,6 +2145,10 @@ mod tests {
             "tone_bass",
             "tone_level",
             "tone2_tone_on",
+            "five_on",
+            "five_b4",
+            "five_level",
+            "five2_five_on",
             "mod4_mod_mix",
             "protect",
         ] {

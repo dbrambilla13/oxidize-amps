@@ -4,6 +4,23 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## 0.5.0-beta.2
+
+- **New amp: Landmark 2C+**, the lead channel of a compact Californian head of the mid-1980s: liquid
+  leads and tight, scooped metal rhythms. Two gains in a row (**Volume 1** and **Drive**), tone
+  controls before the distortion, and the amp's own five-band **equalizer** after it (80, 240,
+  750 Hz, 2.2 and 6.6 kHz) as sliders on the panel.
+- **New amp: Double Recto**, the high-gain channel of a big Californian head of the early 1990s:
+  thick, dark, saturated rhythms. Two switches: **Modern** or **Vintage** (how tightly the power amp
+  holds the speaker) and **Diodes** or **Tubes** (how much it gives way under hard chords).
+- **5-Band EQ**: the same five sliders as a pedal, with a level, for any amp and any place in the
+  chain. Up to two, under **EQ**.
+- **Cab**: a new box, **4x12 OS**, the taller American oversize, with slightly deeper lows. With
+  **Vintage 30** and a closed back it is the usual partner of the Double Recto.
+- **Cab**: two new speakers for Californian combos such as the Landmark 2C+, to try in an open 1x12:
+  **Black 200**, big, clean and even, and **Shadow 90**, tighter and more forward in the mids.
+- **Chain**: the Cab's box and speaker names are no longer cut off.
+
 ## 0.5.0-beta.1
 
 Test version: a simulated cabinet, so you can play with no impulse response at all.

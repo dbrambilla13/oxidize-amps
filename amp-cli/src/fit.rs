@@ -28,6 +28,10 @@ pub enum Param {
     Treble,
     Presence,
     Master,
+    /// The second gain pot, on amps with one.
+    Lead,
+    /// A slider of the amp's own equalizer, in dB.
+    Eq(u8),
     /// Input gain in dB: where the reference's input level sits against ours.
     Input,
     /// [`Chain::drive_db`]: how hard the power amp is driven.
@@ -53,13 +57,19 @@ pub enum Param {
 }
 
 impl Param {
-    pub const ALL: [Param; 17] = [
+    pub const ALL: [Param; 23] = [
         Param::Gain,
         Param::Bass,
         Param::Mid,
         Param::Treble,
         Param::Presence,
         Param::Master,
+        Param::Lead,
+        Param::Eq(0),
+        Param::Eq(1),
+        Param::Eq(2),
+        Param::Eq(3),
+        Param::Eq(4),
         Param::Input,
         Param::Drive,
         Param::Feedback,
@@ -81,6 +91,8 @@ impl Param {
             Param::Treble => "treble",
             Param::Presence => "presence",
             Param::Master => "master",
+            Param::Lead => "lead-drive",
+            Param::Eq(i) => ["eq80", "eq240", "eq750", "eq2200", "eq6600"][i as usize],
             Param::Input => "input",
             Param::Drive => "drive",
             Param::Feedback => "feedback",
@@ -149,6 +161,8 @@ impl Param {
                 | Param::Treble
                 | Param::Presence
                 | Param::Master
+                | Param::Lead
+                | Param::Eq(_)
                 | Param::Input
         )
     }
@@ -160,6 +174,7 @@ impl Param {
     fn range(self) -> (f64, f64) {
         match self {
             Param::Input => (-24.0, 24.0),
+            Param::Eq(_) => (-12.0, 12.0),
             Param::Drive => (-40.0, 40.0),
             Param::Feedback => (0.0, 24.0),
             Param::Resonance => (0.5, 60.0),
@@ -176,7 +191,7 @@ impl Param {
 
     pub fn first_step(self) -> f64 {
         match self {
-            Param::Drive | Param::Input => 3.0,
+            Param::Drive | Param::Input | Param::Eq(_) => 3.0,
             Param::Resonance => 6.0,
             Param::Coil => 0.2,
             Param::Taper => 20.0,
@@ -195,6 +210,7 @@ impl Param {
 pub struct Setup {
     pub archetype: Archetype,
     pub jumped: bool,
+    pub vintage: bool,
     pub speaker_load: bool,
     pub oversampling: Factor,
 }
@@ -212,7 +228,7 @@ impl Values {
                 .into_iter()
                 .map(|p| {
                     let v = match p {
-                        Param::Input => 0.0,
+                        Param::Input | Param::Eq(_) => 0.0,
                         p if p.is_control() => 5.0,
                         p => p.of_chain(&chain).unwrap_or(0.0),
                     };
@@ -240,17 +256,33 @@ impl Values {
     /// code change).
     pub fn describe(&self, setup: &Setup) -> String {
         let mut s = String::new();
-        for p in &self.0[..6] {
-            let _ = write!(s, "--{} {:.2} ", p.0.name(), p.1);
+        let chain = Chain::for_archetype(setup.archetype);
+        for (p, v) in &self.0 {
+            match p {
+                Param::Lead if chain.lead_drive.is_none() => {}
+                Param::Input | Param::Eq(_) => {}
+                p if p.is_control() => {
+                    let _ = write!(s, "--{} {v:.2} ", p.name());
+                }
+                _ => {}
+            }
+        }
+        if chain.eq {
+            let db: Vec<String> = (0..5)
+                .map(|i| format!("{:.1}", self.get(Param::Eq(i))))
+                .collect();
+            let _ = write!(s, "--eq={} ", db.join(","));
         }
         let _ = write!(s, "--input-gain-db {:.2}", self.get(Param::Input));
         if setup.jumped {
             s.push_str(" --jumped");
         }
+        if setup.vintage {
+            s.push_str(" --vintage");
+        }
         if !setup.speaker_load {
             s.push_str(" --no-speaker-load");
         }
-        let chain = Chain::for_archetype(setup.archetype);
         s.push_str("   [");
         for (p, v) in &self.0 {
             if let Some(now) = p.of_chain(&chain).filter(|now| (now - v).abs() > 1e-9) {
@@ -282,10 +314,13 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
         treble: knob(Param::Treble),
         presence: knob(Param::Presence),
         master: knob(Param::Master),
+        lead_drive: knob(Param::Lead),
+        eq_db: std::array::from_fn(|i| values.get(Param::Eq(i as u8)) as f32),
         input_db: values.get(Param::Input) as f32,
         output_db: 0.0,
         speaker_load: setup.speaker_load,
         jumped: setup.jumped,
+        vintage: setup.vintage,
         overdrive: OverdriveControls::default(),
         ..Controls::default()
     });

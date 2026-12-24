@@ -1,5 +1,6 @@
 //! A seven-band graphic equalizer, the kind a guitar pedal has: peaking bands an octave apart
-//! from 100 Hz to 6.4 kHz, ±15 dB each, and a level. The Out block and the EQ block share it.
+//! from 100 Hz to 6.4 kHz, ±15 dB each, and a level. The Out block and the EQ block share it, and
+//! the five-band pedal is the same with the bands of the California Lead's own equalizer.
 //!
 //! Each band is a peaking biquad (RBJ cookbook) with a bandwidth of about one octave. Gains are
 //! smoothed and the coefficients follow them every few samples, so the sliders can be moved
@@ -25,24 +26,24 @@ const UPDATE_EVERY: u32 = 16;
 const SETTLED_DB: f32 = 0.002;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EqControls {
+pub struct EqControls<const N: usize = BANDS> {
     /// Off glides every band and the level back to 0 dB.
     pub on: bool,
-    pub gains_db: [f32; BANDS],
+    pub gains_db: [f32; N],
     pub level_db: f32,
 }
 
-impl Default for EqControls {
+impl<const N: usize> Default for EqControls<N> {
     fn default() -> Self {
         Self {
             on: false,
-            gains_db: [0.0; BANDS],
+            gains_db: [0.0; N],
             level_db: 0.0,
         }
     }
 }
 
-impl EqControls {
+impl<const N: usize> EqControls<N> {
     fn clamped(self) -> Self {
         let clamp = |db: f32| db.clamp(GAIN_DB_RANGE.0, GAIN_DB_RANGE.1);
         Self {
@@ -73,10 +74,6 @@ struct Peak {
 }
 
 impl Peak {
-    fn set(&mut self, hz: f32, gain_db: f32, sample_rate: f32) {
-        self.shape(Shape::Peak, hz, gain_db, Q, sample_rate);
-    }
-
     /// RBJ cookbook; `q` is the shelf's slope too (0.707 is a gentle shelf with no overshoot).
     fn shape(&mut self, shape: Shape, hz: f32, gain_db: f32, q: f32, sample_rate: f32) {
         let a = 10f32.powf(gain_db / 40.0);
@@ -137,21 +134,39 @@ impl Peak {
 }
 
 #[derive(Debug, Clone)]
-pub struct GraphicEq {
+pub struct GraphicEq<const N: usize = BANDS> {
     sample_rate: f32,
-    controls: EqControls,
-    peaks: [Peak; BANDS],
-    gains: [Smoothed; BANDS],
+    /// Each band's centre, and the width they share.
+    hz: [f32; N],
+    q: f32,
+    controls: EqControls<N>,
+    peaks: [Peak; N],
+    gains: [Smoothed; N],
     level: Smoothed,
     clock: u32,
 }
 
 impl GraphicEq {
     pub fn new(sample_rate: f32) -> Self {
+        Self::with_bands(BAND_HZ, Q, sample_rate)
+    }
+}
+
+impl GraphicEq<AMP_EQ_BANDS> {
+    /// The five-band pedal: the bands of [`FiveBand`], without the amp's shelf.
+    pub fn five_band(sample_rate: f32) -> Self {
+        Self::with_bands(AMP_EQ_HZ.map(|hz| hz as f32), AMP_EQ_Q as f32, sample_rate)
+    }
+}
+
+impl<const N: usize> GraphicEq<N> {
+    fn with_bands(hz: [f32; N], q: f32, sample_rate: f32) -> Self {
         let mut eq = Self {
             sample_rate,
+            hz,
+            q,
             controls: EqControls::default(),
-            peaks: [Peak::default(); BANDS],
+            peaks: [Peak::default(); N],
             gains: std::array::from_fn(|_| Smoothed::new(0.0, SMOOTH_MS, sample_rate)),
             level: Smoothed::new(0.0, SMOOTH_MS, sample_rate),
             clock: 0,
@@ -168,7 +183,7 @@ impl GraphicEq {
         self.update_coefficients();
     }
 
-    pub fn set_controls(&mut self, controls: EqControls) {
+    pub fn set_controls(&mut self, controls: EqControls<N>) {
         let c = controls.clamped();
         self.controls = c;
         for (s, db) in self.gains.iter_mut().zip(c.gains_db) {
@@ -177,7 +192,7 @@ impl GraphicEq {
         self.level.set_target(if c.on { c.level_db } else { 0.0 });
     }
 
-    pub fn controls(&self) -> EqControls {
+    pub fn controls(&self) -> EqControls<N> {
         self.controls
     }
 
@@ -192,8 +207,8 @@ impl GraphicEq {
     }
 
     fn update_coefficients(&mut self) {
-        for ((p, g), hz) in self.peaks.iter_mut().zip(&self.gains).zip(BAND_HZ) {
-            p.set(hz, g.current(), self.sample_rate);
+        for ((p, g), hz) in self.peaks.iter_mut().zip(&self.gains).zip(self.hz) {
+            p.shape(Shape::Peak, hz, g.current(), self.q, self.sample_rate);
         }
     }
 
@@ -234,6 +249,95 @@ impl GraphicEq {
             }
             *sample = x * 10f32.powf(level_db / 20.0);
         }
+    }
+}
+
+pub const AMP_EQ_BANDS: usize = 5;
+/// The five sliders of the California Lead's own equalizer.
+pub const AMP_EQ_HZ: [f64; AMP_EQ_BANDS] = [80.0, 240.0, 750.0, 2_200.0, 6_600.0];
+/// Its range, up and down.
+pub const AMP_EQ_RANGE_DB: f32 = 12.0;
+
+/// The equalizer built into an amp, between its Master and its power amp, with the recovery stage
+/// that feeds it. It runs at the oversampled rate, so the bands are state-variable filters in
+/// `f64`: a biquad's coefficients lose the 80 Hz band there.
+///
+/// The Mark IIC+'s recovery triode works at millivolts, so only its cathode is left of it: 1k
+/// bypassed by 0.47 µF takes 3.9 dB off the lows (zero at 339 Hz, pole at 529 Hz). Band widths
+/// are an estimate: the maker only calls them broad.
+#[derive(Debug, Clone)]
+pub struct FiveBand {
+    bands: [Bell; AMP_EQ_BANDS],
+    shelf_step: f64,
+    low: f64,
+}
+
+/// One band: `g` holds its frequency, `k` and `m` its gain.
+#[derive(Debug, Clone, Copy, Default)]
+struct Bell {
+    g: f64,
+    k: f64,
+    m: f64,
+    s1: f64,
+    s2: f64,
+}
+
+const AMP_EQ_Q: f64 = 1.0;
+const SHELF_HZ: (f64, f64) = (339.0, 529.0);
+
+impl FiveBand {
+    pub fn new(sample_rate: f64) -> Self {
+        let mut eq = Self {
+            bands: [Bell::default(); AMP_EQ_BANDS],
+            shelf_step: 0.0,
+            low: 0.0,
+        };
+        eq.set_sample_rate(sample_rate);
+        eq.set_gains([0.0; AMP_EQ_BANDS]);
+        eq
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let tan = |hz: f64| (std::f64::consts::PI * hz / sample_rate).tan();
+        for (band, hz) in self.bands.iter_mut().zip(AMP_EQ_HZ) {
+            band.g = tan(hz);
+        }
+        let g = tan(SHELF_HZ.1);
+        self.shelf_step = g / (1.0 + g);
+        self.reset();
+    }
+
+    pub fn set_gains(&mut self, db: [f64; AMP_EQ_BANDS]) {
+        for (band, db) in self.bands.iter_mut().zip(db) {
+            let a = 10f64.powf(db / 40.0);
+            band.k = 1.0 / (AMP_EQ_Q * a);
+            band.m = band.k * (a * a - 1.0);
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.low = 0.0;
+        for band in &mut self.bands {
+            band.s1 = 0.0;
+            band.s2 = 0.0;
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f64) -> f64 {
+        let step = self.shelf_step * (x - self.low);
+        let low = self.low + step;
+        self.low = low + step;
+        let mut y = x - (1.0 - SHELF_HZ.0 / SHELF_HZ.1) * low;
+        for b in &mut self.bands {
+            let v3 = y - b.s2;
+            let v1 = (b.s1 + b.g * v3) / (1.0 + b.g * (b.g + b.k));
+            let v2 = b.s2 + b.g * v1;
+            b.s1 = 2.0 * v1 - b.s1;
+            b.s2 = 2.0 * v2 - b.s2;
+            y += b.m * v1;
+        }
+        y
     }
 }
 
@@ -372,7 +476,39 @@ mod tests {
 
     const SR: f32 = 48_000.0;
 
-    fn gain_db(eq: &mut GraphicEq, hz: f32) -> f32 {
+    /// Peak gain of the amp's own equalizer at `hz`, at an oversampled rate.
+    fn five_band_db(db: [f64; AMP_EQ_BANDS], hz: f64) -> f64 {
+        let rate = 384_000.0;
+        let mut eq = FiveBand::new(rate);
+        eq.set_gains(db);
+        let mut peak = 0.0f64;
+        for i in 0..96_000 {
+            let y = eq.process((std::f64::consts::TAU * hz * f64::from(i) / rate).sin());
+            if i > 48_000 {
+                peak = peak.max(y.abs());
+            }
+        }
+        20.0 * peak.log10()
+    }
+
+    #[test]
+    fn the_amps_equalizer_gives_each_band_its_gain() {
+        for (i, hz) in AMP_EQ_HZ.into_iter().enumerate() {
+            let flat = five_band_db([0.0; AMP_EQ_BANDS], hz);
+            for gain in [-12.0, 12.0] {
+                let mut db = [0.0; AMP_EQ_BANDS];
+                db[i] = gain;
+                let change = five_band_db(db, hz) - flat;
+                assert!((change - gain).abs() < 0.1, "{hz} Hz: {change} dB");
+            }
+        }
+        // Flat, only the recovery stage's low shelf is left.
+        let shelf = five_band_db([0.0; AMP_EQ_BANDS], 40.0);
+        assert!((shelf + 3.9).abs() < 0.2, "shelf {shelf}");
+        assert!(five_band_db([0.0; AMP_EQ_BANDS], 10_000.0).abs() < 0.1);
+    }
+
+    fn gain_db<const N: usize>(eq: &mut GraphicEq<N>, hz: f32) -> f32 {
         let n = 48_000;
         let mut x: Vec<f32> = (0..n).map(|i| (i as f32 * hz * TAU / SR).sin()).collect();
         eq.process(&mut x);
@@ -385,6 +521,24 @@ mod tests {
         e.set_controls(controls);
         e.reset();
         e
+    }
+
+    /// The pedal's sliders do what the amp's do (which add the recovery stage's shelf).
+    #[test]
+    fn the_five_band_pedal_matches_the_amps_equalizer() {
+        let db = [6.0, -3.0, -9.0, 4.0, 5.0];
+        for hz in [80.0, 160.0, 750.0, 2_200.0, 5_000.0] {
+            let mut pedal = GraphicEq::five_band(SR);
+            pedal.set_controls(EqControls {
+                on: true,
+                gains_db: db.map(|v| v as f32),
+                level_db: 0.0,
+            });
+            pedal.reset();
+            let amp = five_band_db(db, hz) - five_band_db([0.0; AMP_EQ_BANDS], hz);
+            let got = f64::from(gain_db(&mut pedal, hz as f32));
+            assert!((got - amp).abs() < 0.3, "{hz} Hz: pedal {got}, amp {amp}");
+        }
     }
 
     #[test]

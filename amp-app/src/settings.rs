@@ -10,7 +10,9 @@ use amp_core::{
     GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
     PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
 };
-use amp_ir::{CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES};
+use amp_ir::{
+    CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES,
+};
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
@@ -60,6 +62,8 @@ pub enum Style {
     Modern,
     AmericanLead,
     BoutiqueLead,
+    CaliforniaLead,
+    RectifiedLead,
 }
 
 impl Style {
@@ -73,6 +77,8 @@ impl Style {
             Style::Modern => Archetype::ModernHighGain,
             Style::AmericanLead => Archetype::AmericanLead,
             Style::BoutiqueLead => Archetype::BoutiqueLead,
+            Style::CaliforniaLead => Archetype::CaliforniaLead,
+            Style::RectifiedLead => Archetype::RectifiedLead,
         }
     }
 }
@@ -88,6 +94,8 @@ impl From<Archetype> for Style {
             Archetype::ModernHighGain => Style::Modern,
             Archetype::AmericanLead => Style::AmericanLead,
             Archetype::BoutiqueLead => Style::BoutiqueLead,
+            Archetype::CaliforniaLead => Style::CaliforniaLead,
+            Archetype::RectifiedLead => Style::RectifiedLead,
         }
     }
 }
@@ -174,6 +182,14 @@ pub struct AmpModel {
     pub modern: Knobs,
     pub american_lead: Knobs,
     pub boutique_lead: Knobs,
+    pub california_lead: Knobs,
+    /// Landmark 2C+'s second gain pot (0 to 10) and its own equalizer, in dB.
+    pub lead_drive: f32,
+    pub eq_db: [f32; amp_core::AMP_EQ_BANDS],
+    pub rectified_lead: Knobs,
+    /// Double Recto's two switches: Vintage instead of Modern, tubes instead of diodes.
+    pub vintage: bool,
+    pub tube_rectifier: bool,
     /// The Crunch's inputs jumped.
     pub jumped: bool,
     /// The amp block on, or bypassed.
@@ -192,6 +208,12 @@ impl Default for AmpModel {
             modern: Knobs::default(),
             american_lead: Knobs::default(),
             boutique_lead: Knobs::default(),
+            california_lead: Knobs::default(),
+            lead_drive: 5.0,
+            eq_db: [0.0; amp_core::AMP_EQ_BANDS],
+            rectified_lead: Knobs::default(),
+            vintage: false,
+            tube_rectifier: false,
             jumped: false,
             amp_on: true,
         }
@@ -210,6 +232,8 @@ impl AmpModel {
             Style::Modern => &self.modern,
             Style::AmericanLead => &self.american_lead,
             Style::BoutiqueLead => &self.boutique_lead,
+            Style::CaliforniaLead => &self.california_lead,
+            Style::RectifiedLead => &self.rectified_lead,
         }
     }
 
@@ -223,6 +247,8 @@ impl AmpModel {
             Style::Modern => &mut self.modern,
             Style::AmericanLead => &mut self.american_lead,
             Style::BoutiqueLead => &mut self.boutique_lead,
+            Style::CaliforniaLead => &mut self.california_lead,
+            Style::RectifiedLead => &mut self.rectified_lead,
         }
     }
 }
@@ -273,6 +299,8 @@ pub struct Amp {
     pub eqs: [EqSettings; EQS],
     /// Each three-band tone EQ pedal.
     pub tones: [ToneSettings; TONES],
+    /// Each five-band EQ pedal.
+    pub five_bands: [FiveBandSettings; FIVE_BANDS],
     /// The Out block's filters.
     pub filters: Filters,
     /// Each IR block's own filters.
@@ -669,6 +697,15 @@ pub struct EqSettings {
     pub level_db: f32,
 }
 
+/// A five-band EQ pedal's settings: flat and off by default.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FiveBandSettings {
+    pub on: bool,
+    pub bands_db: [f32; amp_core::AMP_EQ_BANDS],
+    pub level_db: f32,
+}
+
 impl From<&Filters> for FilterControls {
     fn from(f: &Filters) -> Self {
         Self {
@@ -727,6 +764,7 @@ impl Default for Amp {
             more_reverbs: Default::default(),
             eq: EqSettings::default(),
             eqs: Default::default(),
+            five_bands: Default::default(),
             tones: Default::default(),
             filters: Filters::default(),
             cab_filters: Default::default(),
@@ -860,7 +898,11 @@ impl Amp {
             output_db: k.output_db,
             speaker_load: self.speaker_load,
             jumped: m.jumped,
+            vintage: m.vintage,
+            tube_rectifier: m.tube_rectifier,
             resonance: k.resonance / 10.0,
+            lead_drive: m.lead_drive / 10.0,
+            eq_db: m.eq_db,
             bright: Bright::ALL
                 .get(usize::from(k.bright))
                 .copied()
@@ -954,6 +996,14 @@ impl Amp {
                 let e = &self.eqs[i];
                 EqControls {
                     on: e.on && has(BlockKind::Eq, i),
+                    gains_db: e.bands_db,
+                    level_db: e.level_db,
+                }
+            }),
+            five_bands: std::array::from_fn(|i| {
+                let e = &self.five_bands[i];
+                EqControls {
+                    on: e.on && has(BlockKind::FiveBand, i),
                     gains_db: e.bands_db,
                     level_db: e.level_db,
                 }

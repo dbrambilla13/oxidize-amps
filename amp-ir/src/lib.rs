@@ -18,8 +18,8 @@ pub mod levels;
 pub use levels::{CalibrationState, LevelShared, LevelStage};
 pub mod rig;
 pub use rig::{
-    AMPS, CAB_STAGES, CABS, DELAYS, EQS, MODULATIONS, PEDALS, REVERBS, RIG_BLOCK, Rig, RigControls,
-    SIM_CABS, TONES,
+    AMPS, CAB_STAGES, CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RIG_BLOCK, Rig,
+    RigControls, SIM_CABS, TONES,
 };
 
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where `HOME` is usually unset.

@@ -159,6 +159,7 @@ const DRIVER: StageValues = StageValues {
     r_stopper: 1e3,
     c_stopper: 0.0,
     c_plate: 0.0,
+    c_grid: 0.0,
     divider: 1.0,
 };
 /// The recovery: a 12AX7 stage, its grid on the tank's output coil (DC-coupled, 2.25k).
@@ -174,6 +175,7 @@ const RECOVERY: StageValues = StageValues {
     r_stopper: 2.25e3,
     c_stopper: 0.0,
     c_plate: 0.0,
+    c_grid: 0.0,
     divider: 1.0,
 };
 /// Volts at the driver's grid for a sample of 1.0 after the cabinet. The plugin's output sits

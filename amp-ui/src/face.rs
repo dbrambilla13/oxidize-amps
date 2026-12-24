@@ -107,10 +107,12 @@ pub enum AmpControl {
     Master,
     /// The power amp's low end: Resonance, Depth or Thump. Starts at 0, not at noon.
     Resonance,
+    /// The second gain pot, on amps with one.
+    LeadDrive,
 }
 
 impl AmpControl {
-    pub const ALL: [AmpControl; 7] = [
+    pub const ALL: [AmpControl; 8] = [
         AmpControl::Gain,
         AmpControl::Bass,
         AmpControl::Mid,
@@ -118,6 +120,7 @@ impl AmpControl {
         AmpControl::Presence,
         AmpControl::Master,
         AmpControl::Resonance,
+        AmpControl::LeadDrive,
     ];
 }
 
@@ -133,6 +136,12 @@ pub enum Binding {
     Jumped,
     /// The Bright switch: one of [`amp_core::Bright::ALL`]. A two-position switch uses its ends.
     Bright,
+    /// The power amp's feedback out (Modern) or in (Vintage).
+    Vintage,
+    /// Diodes or rectifier tubes in the amp's supply.
+    TubeRectifier,
+    /// A slider of the amp's own equalizer ([`amp_core::AMP_EQ_HZ`]).
+    AmpEq(u8),
     /// Which of the chosen amp's inputs the guitar is in.
     LowInput,
     /// The simulated speaker load behind the amps.
@@ -183,6 +192,10 @@ pub enum Binding {
     ToneMid,
     ToneTreble,
     ToneLevel,
+    /// The five-band EQ pedal: on, one of its bands ([`amp_core::AMP_EQ_HZ`]) and its level.
+    FiveBandOn,
+    FiveBand(u8),
+    FiveBandLevel,
     /// The delay block.
     DelayOn,
     DelayKind,
@@ -335,6 +348,8 @@ impl Binding {
             Binding::ModVolume => modulation.volume,
             Binding::Jumped
             | Binding::Bright
+            | Binding::Vintage
+            | Binding::TubeRectifier
             | Binding::LowInput
             | Binding::Amp(AmpControl::Resonance)
             | Binding::DelayOn
@@ -353,6 +368,7 @@ impl Binding {
             | Binding::OutEqOn
             | Binding::EqOn
             | Binding::ToneOn
+            | Binding::FiveBandOn
             | Binding::ReverbOn
             | Binding::ReverbType => 0.0,
             Binding::SimCab(c) => s.travel(c.default_value()),
@@ -367,9 +383,13 @@ impl Binding {
             Binding::LowPassHz | Binding::CabLowPassHz | Binding::SimCabLowPassHz => {
                 s.travel(filters::DEFAULT_LOW_PASS_HZ)
             }
-            Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
-                s.travel(0.0)
-            }
+            Binding::AmpEq(_)
+            | Binding::FiveBand(_)
+            | Binding::FiveBandLevel
+            | Binding::OutEqBand(_)
+            | Binding::OutEqLevel
+            | Binding::EqBand(_)
+            | Binding::EqLevel => s.travel(0.0),
             Binding::Amp(_)
             | Binding::PedalDrive
             | Binding::PedalTone
@@ -408,6 +428,8 @@ impl Binding {
             | Binding::ReverbMix => Scale::Knob,
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
             Binding::LowInput => Scale::Steps(&["Hi", "Lo"]),
+            Binding::Vintage => Scale::Steps(&["Modern", "Vintage"]),
+            Binding::TubeRectifier => Scale::Steps(&["Diodes", "Tubes"]),
             Binding::SimCab(c) => {
                 let (min, max) = c.range();
                 match (c, c.names()) {
@@ -464,6 +486,7 @@ impl Binding {
             | Binding::OutEqOn
             | Binding::EqOn
             | Binding::ToneOn
+            | Binding::FiveBandOn
             | Binding::ReverbOn => Scale::Switch,
             Binding::OutEqBand(_) | Binding::OutEqLevel | Binding::EqBand(_) | Binding::EqLevel => {
                 Scale::Linear {
@@ -472,6 +495,11 @@ impl Binding {
                     unit: "dB",
                 }
             }
+            Binding::AmpEq(_) | Binding::FiveBand(_) | Binding::FiveBandLevel => Scale::Linear {
+                min: -amp_core::AMP_EQ_RANGE_DB,
+                max: amp_core::AMP_EQ_RANGE_DB,
+                unit: "dB",
+            },
             Binding::GateThreshold => Scale::Linear {
                 min: gate::THRESHOLD_DB_RANGE.0,
                 max: gate::THRESHOLD_DB_RANGE.1,

@@ -45,7 +45,10 @@ pub use chain::{BrightSwitch, Chain, Jumped};
 pub use compressor::{Compressor, CompressorValues};
 pub use controls::{Bright, Controls};
 pub use delay::{Delay, DelayControls, DelayKind};
-pub use eq::{EqControls, GraphicEq, ToneEq, ToneEqControls};
+pub use eq::{
+    AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, EqControls, FiveBand, GraphicEq, ToneEq,
+    ToneEqControls,
+};
 pub use filters::{FilterControls, OutFilters};
 pub use follower::{CathodeFollower, FollowerValues};
 pub use gate::{GateControls, NoiseGate};
