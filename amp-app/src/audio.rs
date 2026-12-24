@@ -96,7 +96,8 @@ pub struct Shared {
     pub levels: LevelShared,
     /// Peaks since the window last looked, as `f32` bits (non-negative, so `fetch_max` works).
     in_peak: AtomicU32,
-    out_peak: AtomicU32,
+    /// Left and right.
+    out_peak: [AtomicU32; 2],
     /// Blocks the output had to fill with silence because the input was late.
     pub dropouts: AtomicU32,
     /// The highest CPU load since the window last looked, as `f32` bits: the output callback's
@@ -113,19 +114,17 @@ impl Shared {
             cabs: Default::default(),
             levels: LevelShared::default(),
             in_peak: AtomicU32::new(0),
-            out_peak: AtomicU32::new(0),
+            out_peak: Default::default(),
             dropouts: AtomicU32::new(0),
             load: AtomicU32::new(0),
             error: Mutex::new(None),
         }
     }
 
-    /// Input and output peaks since the last call, then reset.
-    pub fn take_peaks(&self) -> (f32, f32) {
-        (
-            f32::from_bits(self.in_peak.swap(0, Ordering::Relaxed)),
-            f32::from_bits(self.out_peak.swap(0, Ordering::Relaxed)),
-        )
+    /// The input peak and the output's two (left, right) since the last call, then reset.
+    pub fn take_peaks(&self) -> (f32, [f32; 2]) {
+        let take = |peak: &AtomicU32| f32::from_bits(peak.swap(0, Ordering::Relaxed));
+        (take(&self.in_peak), self.out_peak.each_ref().map(take))
     }
 
     /// The highest CPU load since the last call, then reset.
@@ -416,7 +415,7 @@ impl OutputState {
             chunk.commit_all();
         }
 
-        let mut peak = 0.0f32;
+        let mut peaks = [0.0f32; 2];
         let mut done = 0;
         while done < frames {
             let n = (frames - done).min(BLOCK);
@@ -435,7 +434,13 @@ impl OutputState {
             }
             self.levels.before(mono, &self.shared.levels);
             let right = &mut self.right[..n];
-            self.rig.process(&self.grid, mono, Some(right));
+            // With no output after the chosen one, it hears both sides.
+            if self.first + 1 < self.channels {
+                self.rig.process(&self.grid, mono, Some(right));
+            } else {
+                self.rig.process(&self.grid, mono, None);
+                right.copy_from_slice(mono);
+            }
             self.levels.after(mono, &self.shared.levels);
             self.levels
                 .protect(&self.shared.levels, &mut self.rig, true, mono, Some(right));
@@ -446,7 +451,7 @@ impl OutputState {
                 .zip(mono.iter())
                 .zip(right.iter())
             {
-                peak = peak.max(l.abs()).max(r.abs());
+                peaks = [peaks[0].max(l.abs()), peaks[1].max(r.abs())];
                 for (k, s) in frame.iter_mut().enumerate() {
                     *s = if k == self.first {
                         T::from_sample(l)
@@ -461,9 +466,9 @@ impl OutputState {
         }
         // Frames left over when the length is not a multiple of the channel count.
         data[frames * self.channels..].fill(T::EQUILIBRIUM);
-        self.shared
-            .out_peak
-            .fetch_max(peak.to_bits(), Ordering::Relaxed);
+        for (shared, peak) in self.shared.out_peak.iter().zip(peaks) {
+            shared.fetch_max(peak.to_bits(), Ordering::Relaxed);
+        }
     }
 }
 
@@ -629,10 +634,32 @@ mod tests {
         assert!(energy > 1.0, "the guitar does not come through: {energy}");
         let (in_peak, out_peak) = shared.take_peaks();
         assert!(in_peak > 0.29 && in_peak <= 0.3, "{in_peak}");
-        assert!(out_peak > 0.0);
+        assert!(out_peak[0] > 0.0);
+        assert_eq!(
+            out_peak[0], out_peak[1],
+            "a mono chain, equal on both sides"
+        );
         assert_eq!(shared.dropouts.load(Ordering::Relaxed), 0);
+        assert_eq!(shared.take_peaks(), (0.0, [0.0; 2]), "reset after reading");
         let load = shared.take_load();
         assert!(load > 0.0 && load.is_finite(), "{load}");
         assert_eq!(shared.take_load(), 0.0, "reset after reading");
+
+        // A stereo reverb: each side has its own peak, unless only one output is left for both.
+        for (first, alike) in [(2, false), (3, true)] {
+            output.first = first;
+            {
+                let mut live = shared.controls.lock().unwrap();
+                live.grid = Grid::decode("g1;3;io;-,r0,-").unwrap();
+                live.rig.reverbs[0].on = true;
+            }
+            for _ in 0..4 {
+                input.process(&tone);
+                output.process(&mut [0.0f32; 4096 * 4]);
+            }
+            let (_, [l, r]) = shared.take_peaks();
+            assert!(l > 0.0 && r > 0.0);
+            assert_eq!(l == r, alike, "{l} {r}");
+        }
     }
 }

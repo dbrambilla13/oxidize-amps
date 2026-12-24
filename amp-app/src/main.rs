@@ -84,8 +84,8 @@ struct App {
     tuner: amp_ui_egui::TunerWindow,
     /// When to reopen the audio streams after stopping them on a settings change.
     pending_restart: Option<Instant>,
-    /// Meter readings in dBFS, falling slowly.
-    meters: (f32, f32),
+    /// Meter readings in dBFS, falling slowly: the input, then the output's left and right.
+    meters: (f32, [f32; 2]),
     /// The audio callback's CPU load, falling slowly after a peak.
     cpu: f32,
     /// Which copy of each block bindings refer to.
@@ -131,7 +131,7 @@ impl App {
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
             pending_restart: None,
-            meters: (-90.0, -90.0),
+            meters: (-90.0, [-90.0; 2]),
             cpu: 0.0,
             selected: Selected::default(),
             presets: Some(amp_ui_egui::PresetBar::new(amp_ir::preset_dir())),
@@ -260,7 +260,9 @@ impl App {
         // Peak hold with a fall of about 20 dB a second at 20 frames a second.
         let fall = amp_ui::theme::meter::FALL_DB;
         self.meters.0 = db(inp).max(self.meters.0 - fall);
-        self.meters.1 = db(out).max(self.meters.1 - fall);
+        for (level, peak) in self.meters.1.iter_mut().zip(out) {
+            *level = db(peak).max(*level - fall);
+        }
         let load = self.shared.take_load();
         self.cpu = load.max(self.cpu - amp_ui::theme::meter::LOAD_FALL);
     }
@@ -877,6 +879,20 @@ fn meter(ui: &mut egui::Ui, label: &str, level: f32) {
     caption(ui, label);
 }
 
+/// The output's two sides, left above right, in the space of one meter.
+fn stereo_meter(ui: &mut egui::Ui, label: &str, levels: [f32; 2]) {
+    let size = egui::vec2(112.0, 31.0);
+    ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Max), |ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 3.0);
+        for (side, level) in ["L", "R"].into_iter().zip(levels) {
+            let row = egui::vec2(size.x, 14.0);
+            let layout = egui::Layout::right_to_left(egui::Align::Center);
+            ui.allocate_ui_with_layout(row, layout, |ui| meter(ui, side, level));
+        }
+    });
+    caption(ui, label);
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -951,7 +967,7 @@ impl eframe::App for App {
                         }
                         ui.add_space(12.0);
                         amp_ui_egui::limit_lamp(ui, self.shared.levels.take_held());
-                        meter(ui, "OUT", self.meters.1);
+                        stereo_meter(ui, "OUT", self.meters.1);
                         ui.add_space(8.0);
                         meter(ui, "IN", self.meters.0);
                         ui.add_space(12.0);
@@ -1058,7 +1074,7 @@ mod tests {
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
             pending_restart: None,
-            meters: (-90.0, -90.0),
+            meters: (-90.0, [-90.0; 2]),
             cpu: 0.0,
             selected: Selected::default(),
             presets: None,

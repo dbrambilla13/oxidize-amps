@@ -1332,7 +1332,7 @@ that is not there.
 Lines: 1.5 points for outlines (`line::NORMAL`), 1 for details (`line::FINE`), scaled with
 the face. The **meters** are flat rectangles: empty in `FAINT`, filled in `ACCENT` from
 −60 dBFS to 0, in `ALERT` at full scale, with the level in dB written above
-(`amp_ui_egui::meter`); the peak falls by 1 dB per frame. In the app, next to IN and OUT,
+(`amp_ui_egui::meter`); the peak falls by 1 dB per frame. OUT is two of them, L above R. In the app, next to IN and OUT,
 the **CPU** meter (`amp_ui_egui::load_meter`) shows how much of each buffer's time the audio
 callback spends computing (the maximum between one frame and the next, which then falls by
 1% per frame); from 80% it is in `ALERT`, because at 100% the sound drops out.
