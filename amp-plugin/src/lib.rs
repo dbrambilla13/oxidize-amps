@@ -69,7 +69,7 @@ enum Style {
     #[name = "Landmark 2C+"]
     CaliforniaLead,
     #[id = "rectified_lead"]
-    #[name = "Red Modern 100"]
+    #[name = "Double Recto"]
     RectifiedLead,
 }
 
@@ -459,9 +459,9 @@ struct AmpBlock {
     eq2200: FloatParam,
     #[id = "amp_eq6600"]
     eq6600: FloatParam,
-    #[nested(id_prefix = "rectified_lead", group = "Red Modern 100")]
+    #[nested(id_prefix = "rectified_lead", group = "Double Recto")]
     rectified_lead: AmpKnobs,
-    /// Red Modern 100's two switches: Vintage instead of Modern, tubes instead of diodes.
+    /// Double Recto's two switches: Vintage instead of Modern, tubes instead of diodes.
     #[id = "vintage"]
     vintage: BoolParam,
     #[id = "tube_rectifier"]

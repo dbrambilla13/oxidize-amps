@@ -185,7 +185,7 @@ pub struct AmpModel {
     pub lead_drive: f32,
     pub eq_db: [f32; amp_core::AMP_EQ_BANDS],
     pub rectified_lead: Knobs,
-    /// Red Modern 100's two switches: Vintage instead of Modern, tubes instead of diodes.
+    /// Double Recto's two switches: Vintage instead of Modern, tubes instead of diodes.
     pub vintage: bool,
     pub tube_rectifier: bool,
     /// The Crunch's inputs jumped.

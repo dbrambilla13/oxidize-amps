@@ -264,10 +264,10 @@ struct Args {
     /// Jump the inputs: the guitar feeds both channels (Plexi 59).
     #[arg(long)]
     jumped: bool,
-    /// Red Modern 100's Modern / Vintage switch: the power amp's feedback in.
+    /// Double Recto's Modern / Vintage switch: the power amp's feedback in.
     #[arg(long)]
     vintage: bool,
-    /// Red Modern 100's rectifier switch: tubes instead of diodes.
+    /// Double Recto's rectifier switch: tubes instead of diodes.
     #[arg(long)]
     tube_rectifier: bool,
     /// The power amp's low-end control, 0 to 10: Resonance (Lead 6160), Depth (Solo 100), Thump
@@ -518,7 +518,7 @@ enum Style {
     BoutiqueLead,
     /// Landmark 2C+ (reference: Mark IIC+, lead channel).
     CaliforniaLead,
-    /// Red Modern 100 (reference: Dual Rectifier Rev F, red channel).
+    /// Double Recto (reference: Dual Rectifier Rev F, red channel).
     RectifiedLead,
 }
 

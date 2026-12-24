@@ -64,7 +64,7 @@ impl Archetype {
             Archetype::AmericanLead => "Solo 100",
             Archetype::BoutiqueLead => "Little Box",
             Archetype::CaliforniaLead => "Landmark 2C+",
-            Archetype::RectifiedLead => "Red Modern 100",
+            Archetype::RectifiedLead => "Double Recto",
         }
     }
 }
