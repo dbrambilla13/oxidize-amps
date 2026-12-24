@@ -263,6 +263,90 @@ static BOUTIQUE_LEAD: [Control; 9] = [
     POWER,
 ];
 
+/// Reference: Mark IIC+, lead channel (Volume 1 with its Bright switch, Treble, Bass, Middle,
+/// Master, Lead Drive; Presence is on the back), its equalizer beside the name plate. Lead Master
+/// is left out: with one channel it sets the level Master sets. "Lead Drive" is wider than its slot.
+static CALIFORNIA_LEAD: [Control; 15] = [
+    MODEL,
+    head_toggle("Bright", 0, 8, Binding::Bright),
+    head_knob("Volume 1", 1, 8, Gain),
+    head_knob("Treble", 2, 8, Treble),
+    head_knob("Bass", 3, 8, Bass),
+    head_knob("Middle", 4, 8, Mid),
+    head_knob("Master", 5, 8, Master),
+    head_knob("Drive", 6, 8, LeadDrive),
+    head_knob("Presence", 7, 8, Presence),
+    amp_eq("80", 0),
+    amp_eq("240", 1),
+    amp_eq("750", 2),
+    amp_eq("2.2k", 3),
+    amp_eq("6.6k", 4),
+    POWER,
+];
+
+const fn amp_eq(label: &'static str, i: u8) -> Control {
+    let x = 432.0 + 32.5 * i as f32;
+    Control::widget(
+        ControlKind::Slider,
+        label,
+        Rect::new(x - 7.0, 44.0, x + 7.0, 108.0),
+    )
+    .bound(Binding::AmpEq(i))
+}
+
+/// Reference: Dual Rectifier, red channel (Gain, Treble, Mid, Bass, Presence, Master), with the
+/// channel's Modern / Vintage switch over the one that picks the rectifier (on the back).
+static RECTIFIED_LEAD: [Control; 10] = [
+    MODEL,
+    head_choice("Mode", -14.0, Binding::Vintage),
+    head_choice("Rectifier", 14.0, Binding::TubeRectifier),
+    head_knob("Gain", 2, 8, Gain),
+    head_knob("Treble", 3, 8, Treble),
+    head_knob("Mid", 4, 8, Mid),
+    head_knob("Bass", 5, 8, Bass),
+    head_knob("Presence", 6, 8, Presence),
+    head_knob("Master", 7, 8, Master),
+    POWER,
+];
+
+/// A switch that names its positions, over the first two of eight places in the knob row, `dy`
+/// under its middle.
+const fn head_choice(label: &'static str, dy: f32, binding: Binding) -> Control {
+    let (x, y) = (row_x(0, 8) + 31.0, ROW_Y + dy);
+    Control::widget(
+        ControlKind::Choice,
+        label,
+        Rect::new(x - 42.0, y - 9.0, x + 42.0, y + 9.0),
+    )
+    .bound(binding)
+}
+
+/// The grille makes room for the equalizer.
+static EQ_HEAD_DRAWING: [Shape; 10] = {
+    let grille = Rect::new(22.0, 34.0, 408.0, 130.0);
+    let mut drawing = [Shape::Rect {
+        rect: Rect::new(414.0, 34.0, HEAD_W - 22.0, 130.0),
+        radius: 3.0,
+        ink: Ink::Secondary,
+    }; 10];
+    let mut i = 0;
+    while i < HEAD.len() {
+        drawing[i] = HEAD[i];
+        i += 1;
+    }
+    drawing[2] = Shape::Hatch {
+        rect: grille,
+        spacing: 24.0,
+        ink: Ink::Faint,
+    };
+    drawing[3] = Shape::Rect {
+        rect: grille,
+        radius: 3.0,
+        ink: Ink::Secondary,
+    };
+    drawing
+};
+
 /// The face of `archetype`'s amp.
 pub fn amp(archetype: Archetype) -> Face {
     let controls: &'static [Control] = match archetype {
@@ -274,12 +358,15 @@ pub fn amp(archetype: Archetype) -> Face {
         Archetype::ModernHighGain => &MODERN,
         Archetype::AmericanLead => &AMERICAN_LEAD,
         Archetype::BoutiqueLead => &BOUTIQUE_LEAD,
+        Archetype::CaliforniaLead => &CALIFORNIA_LEAD,
+        Archetype::RectifiedLead => &RECTIFIED_LEAD,
     };
     Face {
         width: HEAD_W,
         height: HEAD_H,
         drawing: match archetype {
             Archetype::BoutiqueCrunch => &BRIGHT_HEAD_DRAWING,
+            Archetype::CaliforniaLead => &EQ_HEAD_DRAWING,
             _ => &HEAD_DRAWING,
         },
         controls,
@@ -298,6 +385,8 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
         Archetype::ModernHighGain => "Modern high gain · 6L6",
         Archetype::AmericanLead => "American lead · 6L6",
         Archetype::BoutiqueLead => "Boutique lead · EL34",
+        Archetype::CaliforniaLead => "California lead · 6L6",
+        Archetype::RectifiedLead => "Rectified lead · 6L6",
     }
 }
 
@@ -703,6 +792,51 @@ static EQ: [Control; 9] = [
         Rect::new(EQ_W / 2.0 - 22.0, 256.0, EQ_W / 2.0 + 22.0, 300.0),
     )
     .bound(Binding::EqOn),
+];
+
+/// The five-band pedal: the graphic one with fewer faders.
+const FIVE_W: f32 = 284.0;
+
+static FIVE_DRAWING: [Shape; 4] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, FIVE_W - 10.0, EQ_H - 6.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(FIVE_W / 2.0, 36.0),
+        text: "5-BAND EQ",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+    Shape::Line(pt(220.0, 62.0), pt(220.0, 222.0), Ink::Secondary),
+    Shape::Line(pt(30.0, 138.0), pt(FIVE_W - 30.0, 138.0), Ink::Faint),
+];
+
+const fn five_band(label: &'static str, i: u8) -> Control {
+    let mut band = eq_band(label, i);
+    band.binding = Some(Binding::FiveBand(i));
+    band
+}
+
+static FIVE: [Control; 7] = [
+    five_band("80", 0),
+    five_band("240", 1),
+    five_band("750", 2),
+    five_band("2.2k", 3),
+    five_band("6.6k", 4),
+    Control::widget(
+        ControlKind::Slider,
+        "Level",
+        Rect::new(242.0 - 8.0, 70.0, 242.0 + 8.0, 206.0),
+    )
+    .bound(Binding::FiveBandLevel),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(FIVE_W / 2.0 - 22.0, 256.0, FIVE_W / 2.0 + 22.0, 300.0),
+    )
+    .bound(Binding::FiveBandOn),
 ];
 
 /// The three-band tone EQ: a pedal with Bass, Mid and Treble in a row, Level under them.
@@ -1221,6 +1355,13 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             controls: &TONE,
             power: Some(Binding::ToneOn),
         },
+        BlockKind::FiveBand => Face {
+            width: FIVE_W,
+            height: EQ_H,
+            drawing: &FIVE_DRAWING,
+            controls: &FIVE,
+            power: Some(Binding::FiveBandOn),
+        },
         BlockKind::Eq => Face {
             width: EQ_W,
             height: EQ_H,
@@ -1485,8 +1626,19 @@ mod tests {
                 chain.power.depth.is_some(),
                 "{archetype:?}"
             );
+            assert_eq!(
+                drawn(Binding::Amp(LeadDrive)),
+                chain.lead_drive.is_some(),
+                "{archetype:?}"
+            );
+            assert_eq!(drawn(Binding::AmpEq(4)), chain.eq, "{archetype:?}");
             assert_eq!(drawn(Binding::Bright), chain.bright.is_some());
             assert_eq!(drawn(Binding::LowInput), chain.low_input);
+            assert_eq!(drawn(Binding::Vintage), chain.power.feedback_switch);
+            assert_eq!(
+                drawn(Binding::TubeRectifier),
+                chain.power.tube_rectifier.is_some()
+            );
         }
     }
 

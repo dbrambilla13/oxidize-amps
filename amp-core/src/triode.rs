@@ -22,7 +22,7 @@
 //!
 //! Capacitors use trapezoidal companion models; the three node voltages (G, P, K) come from
 //! Newton–Raphson on the node equations, starting from the previous sample.
-use crate::pentode::softplus_sigmoid;
+use crate::curve::ln_softplus;
 
 /// Koren's 12AX7 plate-current parameters and Dempwolf's grid-current parameters.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,37 +80,32 @@ impl Tube {
     /// Plate current and its derivatives with respect to Vgk and Vpk.
     #[inline]
     pub(crate) fn plate(&self, vgk: f64, vpk: f64) -> (f64, f64, f64) {
-        let vpk = vpk.max(0.0);
-        let s = (self.kvb + vpk * vpk).sqrt();
-        let z = self.kp * (1.0 / self.mu + vgk / s);
-        let (sp, sig) = softplus_sigmoid(z);
-        let e1 = vpk / self.kp * sp;
-        if e1 <= 0.0 {
+        if vpk <= 0.0 {
             return (0.0, 0.0, 0.0);
         }
-        let de1_dvgk = vpk * sig / s;
-        let de1_dvpk = sp / self.kp - vpk * vpk * vgk * sig / (s * s * s);
-        let ip = 2.0 / self.kg1 * e1.powf(self.ex);
-        let dip_de1 = self.ex * ip / e1;
-        (ip, dip_de1 * de1_dvgk, dip_de1 * de1_dvpk)
+        let s = (self.kvb + vpk * vpk).sqrt();
+        let (l, dl) = ln_softplus(self.kp * (1.0 / self.mu + vgk / s));
+        let ip = 2.0 / self.kg1 * (self.ex * ((vpk / self.kp).ln() + l)).exp();
+        let dz_dvpk = -self.kp * vgk * vpk / (s * s * s);
+        (
+            ip,
+            self.ex * ip * dl * self.kp / s,
+            self.ex * ip * (1.0 / vpk + dl * dz_dvpk),
+        )
     }
 
     /// Grid current and its derivative with respect to Vgk.
     #[inline]
     pub(crate) fn grid(&self, vgk: f64) -> (f64, f64) {
         let x = self.cg * vgk;
-        // Below this the current is under 1e-15 A, a femtovolt on the grid leak: skip the
-        // exponential, the logarithm and the power that nearly every sample would spend on it.
-        if x < -20.0 {
+        // Below this the current is under 1e-14 A, some ten nanovolts on the grid leak: skip the
+        // table, the logarithm and the exponential that nearly every sample would spend on it.
+        if x < -16.0 {
             return (0.0, 0.0);
         }
-        let (sp, sig) = softplus_sigmoid(x);
-        let base = sp / self.cg;
-        if base <= 0.0 {
-            return (0.0, 0.0);
-        }
-        let ig = self.gg * base.powf(self.xi);
-        (ig, self.xi * ig / base * sig)
+        let (l, dl) = ln_softplus(x);
+        let ig = self.gg * (self.xi * (l - self.cg.ln())).exp();
+        (ig, self.xi * ig * dl * self.cg)
     }
 }
 
@@ -133,6 +128,9 @@ pub struct StageValues {
     /// Capacitor across the plate resistor, zero for none: it cuts the stage's highs above
     /// 1 / (2π ra c), as high-gain preamps do on almost every stage to tame fizz.
     pub c_plate: f64,
+    /// Capacitor from the grid to ground, zero for none: with what drives the grid it cuts the
+    /// highs before the stage clips them.
+    pub c_grid: f64,
     /// Fraction of the coupled signal that reaches the grid: a series resistor with a grid leak
     /// after it (the SLO's 470k into 1M) as its Thevenin equivalent, with `r_leak` and
     /// `r_stopper` set to the divider's total and parallel resistances. 1 for none.
@@ -153,6 +151,7 @@ impl StageValues {
         r_stopper: 68e3,
         c_stopper: 0.0,
         c_plate: 0.0,
+        c_grid: 0.0,
         divider: 1.0,
     };
 }
@@ -185,6 +184,9 @@ pub struct TriodeStage {
     /// The same for the capacitor across the plate resistor (supply to plate).
     gpl: f64,
     hpl: f64,
+    /// The same for the capacitor from the grid to ground.
+    ggr: f64,
+    hgr: f64,
     // Node voltages of the last sample: grid, plate, cathode.
     g: f64,
     p: f64,
@@ -198,7 +200,9 @@ pub struct TriodeStage {
 }
 
 const MAX_ITER: usize = 12;
-const TOL: f64 = 1e-7;
+/// Newton stops after a step this small, in volts. Its error shrinks with the square of the step,
+/// so what is left is far below it: tighter only repeats a finished solve.
+const TOL: f64 = 1e-4;
 
 impl TriodeStage {
     pub fn new(values: StageValues, sample_rate: f64) -> Self {
@@ -217,6 +221,8 @@ impl TriodeStage {
             hs: 0.0,
             gpl: 0.0,
             hpl: 0.0,
+            ggr: 0.0,
+            hgr: 0.0,
             g: 0.0,
             p: values.b_plus * 0.6,
             k: 1.0,
@@ -290,6 +296,8 @@ impl TriodeStage {
         self.hs = 0.0;
         self.gpl = 0.0;
         self.hpl = 0.0;
+        self.ggr = 0.0;
+        self.hgr = 0.0;
         self.g = 0.0;
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
@@ -321,6 +329,8 @@ impl TriodeStage {
         self.hs = self.gs * (self.node_a(0.0) - self.g);
         self.gpl = 2.0 * self.v.c_plate / self.t;
         self.hpl = self.gpl * (self.v.b_plus - self.p);
+        self.ggr = 2.0 * self.v.c_grid / self.t;
+        self.hgr = self.ggr * self.g;
     }
 
     /// Voltages across the electrode capacitances: grid–plate, grid–cathode, plate–cathode.
@@ -377,13 +387,13 @@ impl TriodeStage {
         };
 
         // Residuals: grid, plate and cathode node currents.
-        let f1 = (va - self.g) * ys - self.hs - ig - c_gp - c_gk;
+        let f1 = (va - self.g) * ys - self.hs - ig - c_gp - c_gk - (self.ggr * self.g - self.hgr);
         let i_plate_c = self.gpl * (v.b_plus - self.p) - self.hpl;
         let f2 = (v.b_plus - self.p) / v.ra + i_plate_c - ip + c_gp - c_pk;
         let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k) + c_gk + c_pk;
 
         // Jacobian rows over (g, p, k).
-        let j11 = ys * (dva - 1.0) - dig - g_gp - g_gk;
+        let j11 = ys * (dva - 1.0) - dig - g_gp - g_gk - self.ggr;
         let j12 = g_gp;
         let j13 = dig + g_gk;
         let j21 = -dip_g + g_gp;
@@ -444,6 +454,7 @@ impl TriodeStage {
         let vpl = self.v.b_plus - self.p;
         let ipl = self.gpl * vpl - self.hpl;
         self.hpl = self.gpl * vpl + ipl;
+        self.hgr = 2.0 * self.ggr * self.g - self.hgr;
         let ik = self.gk * self.k - self.hist_k;
         self.hist_k = self.gk * self.k + ik;
         let across = self.across();

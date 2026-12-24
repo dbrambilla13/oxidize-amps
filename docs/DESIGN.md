@@ -41,6 +41,8 @@ trademarks and appear only as technical references. The shown name changes only 
 | Modern High Gain | Lead 6160 | Peavey 5150 (lead channel) | four cascaded 12AX7 triodes, the second a cold clipper; small capacitors between stages and on the plates; cathode follower | FMV after the cathode follower, 47k slope | 4× 6L6 with feedback and presence; Master is the post gain | all in the preamp |
 | American Lead | Solo 100 | Soldano SLO-100 (Overdrive channel) | four cascaded 12AX7 triodes, the third a 39k cold clipper behind a 470k / 1M divider; cathode follower | like the Lead, 47k slope | 4× 6L6 into 2.2k with strong feedback (14 dB from the schematic, 22 fitted to the NAM captures) and presence | all in the preamp |
 | Boutique Lead | Little Box | Friedman Small Box (channel 2) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback (22 dB, fitted to the NAM captures) and presence | all in the preamp |
+| California Lead | Landmark 2C+ | Mesa/Boogie Mark IIC+ (lead channel) | 12AX7: a Fender-like clean pair, then three more triodes in cascade behind a second gain pot; no cathode follower | FMV with Fender values right after the first triode: it shapes what gets distorted | 4× 6L6 with feedback and presence, after the amp's own five-band equalizer | all in the preamp |
+| Rectified Lead | Double Recto | Mesa/Boogie Dual Rectifier Rev F (red channel) | the American Lead's cascade with other values: four 12AX7 triodes, the third a 39k cold clipper; cathode follower | 680 pF, 20 nF, 20 nF, 47k slope, with the channel's Presence shunting its output | 4× 6L6; feedback out (Modern) or in (Vintage); diodes or two 5U4s | all in the preamp |
 
 An archetype is a **configuration** of shared modules (which ones, in what order, with
 what values), not a separate engine. The British Lead was added that way: a new
@@ -326,6 +328,35 @@ The first stage takes the guitar without a coupling capacitor.
   with Presence at maximum. With those values the distance at Gain 5 falls to 13. It stays
   more dynamic than the real one (crest factor), and the level the captures were made at is
   unknown: the rest is in DBR-201.
+- **California Lead**: from a public SPICE netlist of the Mark IIC+ (github.com/jamesdunne/mkiicp-experiments,
+  `spice/mkiic+-full.net`), which other redraws of the schematic agree with. The first triode and
+  a Fender tone stack, Volume 1 with its 180 pF Bright switch and the second triode are the
+  clean channel; the lead circuit then runs through 680k into the 1M **Lead Drive**
+  (`Chain::lead_drive`, a second volume network solved with the grid it feeds) and three
+  more triodes (`Chain::v5` is the fifth) with 1 nF and 170 pF to ground at the last two grids
+  (`StageValues::c_grid`), which cut the fizz. No cathode follower: where a plate drives the next
+  network through a capacitor, `ra` is the two in parallel, with the `b_plus` that keeps the
+  operating point. The fourth cathode has the Lead Bright pull's 0.22 µF in: closer to the
+  captures at every gain than without. What the original has after the last triode (Lead Master,
+  a recovery stage at millivolts) is linear: the recovery stage is only its cathode's low shelf
+  (−3.9 dB), Lead Master is left out because with one channel Master does its job.
+  Then the **equalizer** (`FiveBand` in `eq.rs`), between Master and the power amp as on
+  the original: 80, 240, 750, 2200 and 6600 Hz, ±12 dB. Its band width (Q 1) is an estimate.
+  Left out too: the clean channel, the Treble Shift, Bass Shift and Deep pulls, the equalizer's switch
+  and Simul-Class (the power amp is the 100 W, four 6L6 version). Calibrated on NAM
+  captures of a 1984 head (CALIBRATION.md).
+- **Rectified Lead**: from the factory drawing RF-1F (June 1993, Rev F), red channel; the operating
+  points come out within a few volts of the ones printed on it. The Presence of this channel is not
+  in the feedback loop: 22k, 3 nF and a 25k pot in series from the tone stack's output to ground
+  (`ToneStackValues::presence`), so the power amp's own (the orange channel's knob) stays at noon.
+  The **Modern / Vintage** switch lifts the 47k feedback resistor (`PowerValues::feedback_switch`):
+  in Modern the loop is open, and the speaker's resonance and rising treble come through. The
+  **Diodes / Tubes** switch changes the supply's source resistance (`PowerValues::tube_rectifier`,
+  45 to 250 Ω, an estimate for two 5U4s): from the same transformer, B+ idles lower and sags more.
+  Not on the drawing: the output transformer's impedance (2.2k, the SLO's) and the choke (5 H).
+  Left out: the orange channel, the effects loop, Bold / Spongy, EL34s, the phase inverter's 120 and
+  75 pF. Vintage is about 9 dB quieter than Modern at noon: the
+  loudness rule holds for Modern, the default. Calibrated on NAM captures (CALIBRATION.md).
 - **Chime**: the values are typical, not a copy of one schematic. The "bright" capacitor on
   the volume is still missing.
 
@@ -335,7 +366,7 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
 
 - **Bright** (`Chain::bright`): a capacitor across the top of the 1M Gain pot. At low volume
   the highs skip the attenuation; at 10 it does nothing. Twin (AB763): 120 pF, on or off. Express:
-  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). The 2203, 5150 and SLO have
+  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). California Lead: 180 pF, on or off. The 2203, 5150 and SLO have
   theirs always in, in the volume network. The Small Box's switch belongs to channel 1.
   Checked on NAM captures of a Twin reissue, Bright on and off: at Volume 10 no change, at 8
   about +5 dB at 8 kHz. Our Twin's Volume is linear (`gain_taper`, fitted to the drive of a 1971
@@ -481,8 +512,7 @@ inverter and preamp stay on a fixed supply.
 
 **Screen resistors** (British Crunch): as on the 1970 drawing, the screens of each EL34
 pair take B+ through 500 Ω. The screen voltage is therefore an unknown: it is solved with
-Newton's method together with the output (one step per output iteration, then all the way
-at the end of the sample), with the screen derivatives of Ayumi's model. When the tubes
+Newton's method together with the output (one step per output iteration, until both stand still), with the screen derivatives of Ayumi's model. When the tubes
 saturate the screen current rises and the voltage drops: statically, with ±60 V on the
 grids, the conducting side's screen falls from 470 to 276 V (ngspice,
 `spice/push_pull.cir`). The power amp thus compresses gradually instead of stopping at a
@@ -919,6 +949,30 @@ Modern): there the loudness changes, and Output Auto puts it right.
 Origin: the musician played with Input at +9 dB and his DI peaks at −3.4 dBFS, that is about
 2 V at the amp, twice the reference.
 
+## Output protection
+
+`amp-core/src/protect.rs`, run by `LevelStage::protect` (`amp-ir/src/levels.rs`) on what goes
+out, after Output Auto has listened and before the tuner's mute. It is safety, not sound: at
+noon, and in every style with Gain at 10 and Master at 5, it leaves the DI's samples untouched. One gain, the
+same on both sides, holds the output under the lower of two limits:
+
+- **Ceiling**, −1 dBFS. The Lead 6160 with Gain and Master at 10 peaks at +8 dBFS. The gain falls
+  on the sample that would go over: no latency, at the cost of rounding the first crest; a 15 ms
+  hold and a 150 ms fall keep the next ones clean.
+- **Jump**: 8 dB above the loudest recent output, let up at 6 dB a second. A limiter alone would
+  let a preset go from −17 to −1 dBFS at once. It watches the raw guitar too: when that gets louder
+  the limit goes up with it, so a strum after soft playing is not a jump, while a preset, a knob or
+  automation is. The recent levels are forgotten at 1 dB a second, and only while playing: silence
+  before the change does not hide it. After a start or the host's reset nothing is known, and only
+  the ceiling holds for about two seconds.
+- **Fault**: a sample that is not a number (or above 120 dBFS) mutes the rest of the block, resets
+  the rig and fades back in over 100 ms.
+
+The **LIMIT** lamp at the top right lights for a second when it holds the output down. The app always
+protects. The plugin has a switch in Settings (`protect`, on by default), because a DAW's float
+bus does not clip and a mix may want its jumps; the fault is stopped even with it off. It is not
+saved in presets. With it off the lamp stays dark.
+
 ## Real time
 
 - **Output solver**: the residual grows strictly with the output (slope ≥ 1), so the root is
@@ -946,7 +1000,20 @@ Origin: the musician played with Input at +9 dB and his DI peaks at −3.4 dBFS,
   process at the first allocation on the audio thread. It passes `clap-validator`'s
   processing tests (30 of 30 among those run).
 - **Denormals**: nice-plug enables flush-to-zero during `process` (its `unsafe_flush_denormals`
-  feature, on in `amp-plugin`).
+  feature, on in `amp-plugin`); the app sets the same mode at the top of its output callback.
+- **Tube curves** (`amp-core/src/curve.rs`): `exp`, `log1p` and `pow` were 40–60% of an amp's
+  instructions. Koren's and Dempwolf's laws are both powers of a softplus, so they read
+  `ln(softplus)` and its slope from one 20 kB table (cubic Hermite, error about 1e-8 of the
+  current) and take one logarithm and one exponential. Ayumi's EL34 keeps its formula: merging its
+  two powers into one saved no measurable time.
+- **How precise the solvers need to be**: compare a change with a copy of the crate whose
+  tolerances are all tightened until nothing moves, not only with the previous version. The
+  feedback loop's tolerance leaves the engine about 90 to 100 dB away from that exact solution,
+  so a change that stays as close to it as before is inaudible. That is how Newton's tolerances
+  were loosened (0.1 mV in the preamp, 1 mV in the power amp: the error left is about the square
+  of the last step). The tubes' currents that load the supply come from the output solve itself:
+  they were computed again with the screens one step from the last sample's, which cost two more
+  tube evaluations and was off by −66 dB on a Solo 100 with everything at 10.
 - **Stress test** (`survives_hard_attacks_flat_out`): loud chords, everything at 10, with the
   speaker, in the three styles: output finite, bounded and never silent. It found two
   divergences, now fixed. `Speaker load` off returns to the resistive load.
@@ -1045,7 +1112,7 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 
 | Rule | Why |
 | --- | --- |
-| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs and 2 3-band EQs | each copy has its own host parameters, which must be fixed |
+| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs, 2 3-band EQs and 2 5-band EQs | each copy has its own host parameters, which must be fixed |
 | parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; only the reverb at the end of the main row after all branches have merged is stereo, the other blocks are mono |
 | any block can be removed, the amp too | a block outside the grid is bypassed; its parameters remain |
 
@@ -1091,6 +1158,8 @@ so the calibration tools still move them.
 | Modern High Gain | Input Hi/Lo, Pre Gain, Low, Mid, High, Post Gain, Resonance, Presence | |
 | American Lead | Preamp, Bass, Middle, Treble, Master, Presence, Depth | |
 | Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain, Thump | |
+| California Lead | Bright, Volume 1, Treble, Bass, Middle, Master, Lead Drive ("Drive": the slot is narrow), Presence, five-band equalizer | |
+| Rectified Lead | Modern / Vintage, Gain, Treble, Mid, Bass, Presence, Master; Diodes / Tubes (on the back of the original) | |
 
 Not there yet: the 1959's Volume II (two volumes instead of Gain plus Jumper: it touches the
 volume network in the DSP), the Twin's vibrato (out of scope); the reverb is a block of its own.
@@ -1107,7 +1176,7 @@ the Out.
 | rows | up to 4: the main one and 3 branches |
 | columns | up to 8, In and Out excluded |
 | block width (height always 1) | In and Out ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
-| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, each with its own parameters (host parameters must be fixed) |
+| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, 5-band EQ 2, each with its own parameters (host parameters must be fixed) |
 | block off | always bypass, the amp too: the signal passes clean |
 | branch merge | level and pan per branch |
 
@@ -1225,7 +1294,7 @@ turns. Before them sits the Out **equalizer** (`amp_core::eq::GraphicEq`), seven
 octave apart (100 Hz to 6.4 kHz, about one octave wide, ±15 dB) and a Level of ±15 dB; flat and
 off by default. Gains are smoothed and the coefficients follow every 16 samples; switching off
 glides every band and the level to 0 dB, and once flat the module returns the signal untouched
-(bit for bit). The same module is the **EQ block** (`BlockKind::Eq`, grid code `e`, width 1, up to 2 copies, anywhere in the chain; host ids `eq_on`, `eq_b0`…`eq_b6`, `eq_level`, `eq2_eq_…` for the second; preset kind `eq` with keys `on`, `band0`…`band6`, `level`). The **3-band EQ pedal** (`amp_core::eq::ToneEq`, `BlockKind::Tone`, grid code `t`, width 1, up to 2 copies) is its own pedal, not a type of the graphic EQ, because its controls differ: Bass, Mid, Treble, Level as knobs 0–10 with 5 flat, (knob − 5) × 3 dB, so ±15 dB. A low shelf at 100 Hz (Q 0.71), a bell at 800 Hz (Q 0.8) and a high shelf at 4 kHz (Q 0.71), RBJ biquads smoothed like the graphic EQ; flat gives bit-for-bit passthrough. Host ids `tone_on`, `tone_bass`, `tone_mid`, `tone_treble`, `tone_level`, `tone2_tone_…`; preset kind `tone` with the same keys. It is a generic tone control, not a model of one unit. Out's panel is
+(bit for bit). The same module is the **EQ block** (`BlockKind::Eq`, grid code `e`, width 1, up to 2 copies, anywhere in the chain; host ids `eq_on`, `eq_b0`…`eq_b6`, `eq_level`, `eq2_eq_…` for the second; preset kind `eq` with keys `on`, `band0`…`band6`, `level`). The **3-band EQ pedal** (`amp_core::eq::ToneEq`, `BlockKind::Tone`, grid code `t`, width 1, up to 2 copies) is its own pedal, not a type of the graphic EQ, because its controls differ: Bass, Mid, Treble, Level as knobs 0–10 with 5 flat, (knob − 5) × 3 dB, so ±15 dB. A low shelf at 100 Hz (Q 0.71), a bell at 800 Hz (Q 0.8) and a high shelf at 4 kHz (Q 0.71), RBJ biquads smoothed like the graphic EQ; flat gives bit-for-bit passthrough. Host ids `tone_on`, `tone_bass`, `tone_mid`, `tone_treble`, `tone_level`, `tone2_tone_…`; preset kind `tone` with the same keys. It is a generic tone control, not a model of one unit. The **5-band EQ pedal** (`BlockKind::FiveBand`, grid code `f`, width 1, up to 2 copies) has the bands of the California Lead's own equalizer (80, 240, 750, 2200 and 6600 Hz, Q 1, ±12 dB) and a level (±12 dB), on the graphic EQ's module (`GraphicEq::five_band`); a test holds it to the amp's curve. Flat it changes nothing: the amp's recovery-stage shelf stays in the amp. Host ids `five_on`, `five_b0`…`five_b4`, `five_level`, `five2_five_…`; preset kind `five_band`. Out's panel is
 seven faders (`ControlKind::Slider`, double click: 0 dB), the equalizer's switch, then the two
 filters and the jack. Every block that is off is a
 **bypass**, with a short fade: the amp when off passes what it receives at input level,
@@ -1337,7 +1406,7 @@ ids of the IR block keep the name "cab", because saved projects and presets hold
 `Cabinet` plays it. No measured IR is in it: IRs are what its numbers
 were fitted to and are compared with.
 
-- **Controls**: box (1x8 to 4x12), box volume, back (closed, semi-open, open), speaker (eight),
+- **Controls**: box (1x8 to 4x12 and an oversize 4x12, a real one's 9 % more air at the same depth), box volume, back (closed, semi-open, open), speaker (ten),
   microphone (four and "None"), its distance (0.5–30 cm), position (cone centre to edge) and angle
   (0–45°). No room: the reverbs do that.
 - **Second microphone**: off by default, on the speaker beside the first's when the box has one,
@@ -1380,6 +1449,8 @@ were fitted to and are compared with.
 | Alnico 15 | fitted on two measured cabinets whose microphone places are not written down |
 | Silver 50 (Oxford 12T6) | fitted on an open 2x12: four microphones, four places, two cones |
 | Cream 65 (G12M-65) | fitted on a 2x12 and a 4x12, one microphone; resonance and power from the datasheet |
+| Black 200 (EVM12L) | fitted on a closed 2x12 of the later 300 W version, three microphones, and five IRs of the 1980s one; resonance, `vas` and power from the datasheet |
+| Shadow 90 (C90) | fitted on a closed 4x12, one microphone; resonance and power from the maker, `vas` estimated |
 | Neo 50 | estimate, moved by the average correction the first four needed |
 | Ripple of the speakers with known microphone places | fitted on one cone each, and how it changes with the place on all of them (`docs/CALIBRATION.md`) |
 | Ripple of the Alnico 15 and Neo 50 | estimate: as deep as the measured ones, at made-up notes |
@@ -1570,8 +1641,8 @@ CI checks that the app builds for Windows (`x86_64-pc-windows-gnu`); the plugin 
 in the Windows workflow, because nice-plug's allocation check refuses that target.
 
 **Website.** `site/index.html` is a static page in English, published on Vercel (project
-`oxidize-amps`, linked to the repo, folder `site/`, no build) on every push to `main`:
-https://oxidizeamps.app/. The first address, `oxidize-amps.vercel.app`, redirects there
+`oxidize-amps`, linked to the repo, folder `site/`, no build) on every push to `main` that touches `site/` (`ignoreCommand` in
+`site/vercel.json` skips the build otherwise): https://oxidizeamps.app/. The first address, `oxidize-amps.vercel.app`, redirects there
 (`site/vercel.json`). The old GitHub Pages address stays as a redirect:
 `.github/workflows/pages.yml` publishes there only pages that lead to the new one. It reads
 the latest release's version, date and notes from the GitHub API, so a release does not

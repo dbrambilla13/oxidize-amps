@@ -34,7 +34,9 @@ use crate::pentode::softplus_sigmoid;
 use crate::{InverterValues, Pentode, PhaseInverter, Taper};
 
 const NEWTON_ITER: usize = 12;
-const TOL: f64 = 1e-6;
+/// Newton's last step, in volts, on grids and plates that swing tens to hundreds: the error left
+/// is about its square.
+const TOL: f64 = 1e-3;
 /// The feedback loop is solved to `LOOP_TOL_ABS + LOOP_TOL_REL · |output|` volts: tight near
 /// rest, where a fixed error would hum as a faint noise floor, and loose on big swings, where a
 /// millivolt on hundreds of volts is nothing.
@@ -298,6 +300,11 @@ pub struct PowerValues {
     /// Replaces `resonance`.
     pub depth: Option<Depth>,
     pub supply: Supply,
+    /// The amp can switch its feedback out ([`PowerAmp::set_feedback`]).
+    pub feedback_switch: bool,
+    /// [`Supply::source_r`] with the rectifier tubes switched in instead of the diodes, on amps
+    /// with both ([`PowerAmp::set_tube_rectifier`]).
+    pub tube_rectifier: Option<f64>,
     pub transformer: Transformer,
     /// The loudspeaker and cabinet the output transformer drives, when the load is on.
     pub speaker: Speaker,
@@ -377,6 +384,8 @@ impl PowerValues {
             }),
             preamp_tau: 0.4,
         },
+        feedback_switch: false,
+        tube_rectifier: None,
         // A full swing saturates it below about 45 Hz. 35 H rather than the 20 H first
         // estimated: with less, the inductance alone softened the attack of low notes more
         // than the other parts of the power amp did.
@@ -416,6 +425,8 @@ impl PowerValues {
             choke: None,
             preamp_tau: 0.0,
         },
+        feedback_switch: false,
+        tube_rectifier: None,
         // The heaviest transformer: a full swing saturates it only below about 30 Hz.
         transformer: Transformer {
             primary_h: 25.0,
@@ -476,6 +487,50 @@ impl PowerValues {
         ..Self::BRITISH_CRUNCH
     };
 
+    /// Reference: Mesa/Boogie Mark IIC+, the 100 W version: four 6L6GCs in fixed bias with
+    /// feedback and presence. The Simul-Class one adds an outer pair in class A, not modelled.
+    /// Typical values.
+    pub const CALIFORNIA_LEAD: Self = Self {
+        tube: Pentode::L6GC,
+        b_plus: 460.0,
+        screen: 450.0,
+        raa: 2_200.0,
+        inverter: InverterValues::LEAD,
+        feedback_db: 10.0,
+        ..Self::BRITISH_CRUNCH
+    };
+
+    /// Reference: Mesa/Boogie Dual Rectifier Rev F: four 6L6s at -51 V behind 1k screen resistors.
+    /// Modern lifts the 47k feedback resistor; Vintage keeps it. The output transformer's
+    /// impedance is not on the drawing: the SLO's. The choke's inductance is the Crunch's.
+    pub const RECTIFIED_LEAD: Self = Self {
+        tube: Pentode::L6GC,
+        b_plus: 460.0,
+        screen: 454.0,
+        screen_r: 1e3,
+        raa: 2_200.0,
+        inverter: InverterValues::RECTIFIED_LEAD,
+        coupling_c: 47e-9,
+        feedback_db: 8.0,
+        supply: Supply {
+            source_r: 45.0,
+            // Two 220 µF in series.
+            reservoir_c: 110e-6,
+            choke: Some(Choke {
+                henries: 5.0,
+                ohms: 70.0,
+                screen_c: 30e-6,
+            }),
+            // 2.7k into 30 µF, then 22k and 15k into 30 µF each.
+            preamp_tau: 0.1,
+        },
+        feedback_switch: true,
+        // Two 5U4s, about twice as stiff as one: 50 V at 250 mA in the tube, as much again for
+        // the charging peaks.
+        tube_rectifier: Some(250.0),
+        ..Self::BRITISH_CRUNCH
+    };
+
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.
     /// The bypass capacitor is chosen for a 25 ms bias recovery, not copied.
     pub const BRITISH_CHIME: Self = Self {
@@ -505,6 +560,8 @@ impl PowerValues {
             choke: None,
             preamp_tau: 0.0,
         },
+        feedback_switch: false,
+        tube_rectifier: None,
         // Small for 30 W: a full swing saturates it below about 55 Hz.
         transformer: Transformer {
             primary_h: 40.0,
@@ -550,6 +607,15 @@ struct TubeState {
     vs: f64,
 }
 
+impl TubeState {
+    const OFF: Self = Self {
+        ip: 0.0,
+        dip: 0.0,
+        is: 0.0,
+        vs: 0.0,
+    };
+}
+
 impl PowerValues {
     /// One tube's currents for grid `vgk` and plate `vak`, its screens fed from `vsup` through
     /// the side's screen resistor (shared by `tubes_per_side` tubes), solved by Newton from
@@ -574,12 +640,11 @@ impl PowerValues {
     fn tube_linear(&self, side: usize, vgk: f64, vak: f64, vsup: f64, guess: f64) -> TubeState {
         let scale = self.side_scale(side);
         if self.screen_r == 0.0 {
-            let (ip, _, dip) = self.tube.plate(vgk, vak, vsup);
-            let is = self.tube.screen(vgk, vak, vsup);
+            let (ip, is) = self.tube.currents(vgk, vak, vsup);
             return TubeState {
-                ip: scale * ip,
-                dip: scale * dip,
-                is: scale * is,
+                ip: scale * ip.v,
+                dip: scale * ip.p,
+                is: scale * is.v,
                 vs: vsup,
             };
         }
@@ -620,6 +685,16 @@ fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
     0.5 * (lo + hi)
 }
 
+/// What [`PowerAmp::forward`] solves for one sample.
+struct Forward {
+    grid: [f64; 2],
+    /// Coupling capacitor voltages.
+    cap: [f64; 2],
+    /// Half-primary voltage.
+    half: f64,
+    tubes: [TubeState; 2],
+}
+
 /// One power amp running sample by sample. Real-time safe.
 pub struct PowerAmp {
     v: PowerValues,
@@ -629,6 +704,10 @@ pub struct PowerAmp {
     cathode_idle: f64,
     /// Feedback factor from the output to the phase inverter's input.
     beta: f64,
+    /// `beta` with the feedback in.
+    beta_on: f64,
+    /// The supply's source resistance, with the rectifier in use.
+    supply_r: f64,
     band_coeff: f64,
     /// Unloaded supply voltage.
     supply_open: f64,
@@ -690,6 +769,8 @@ impl PowerAmp {
             grid_supply,
             cathode_idle,
             beta: 0.0,
+            beta_on: 0.0,
+            supply_r: values.supply.source_r,
             band_coeff: 0.0,
             supply_open: values.b_plus,
             speaker_on: false,
@@ -737,11 +818,28 @@ impl PowerAmp {
         self.flux = self.flux_idle;
         // β from the open-loop small-signal gain at idle (coupling capacitors as shorts).
         let g0 = (self.static_output(1e-3) - self.static_output(-1e-3)) / 2e-3;
-        self.beta = if g0 > 0.0 {
+        self.beta_on = if g0 > 0.0 {
             (10f64.powf(self.v.feedback_db / 20.0) - 1.0) / g0
         } else {
             0.0
         };
+        self.beta = self.beta_on;
+    }
+
+    /// How much of the feedback is in, in `0..=1`: 0 opens the loop
+    /// ([`PowerValues::feedback_switch`]; always all of it without the switch).
+    pub fn set_feedback(&mut self, amount: f64) {
+        if self.v.feedback_switch {
+            self.beta = self.beta_on * amount;
+        }
+    }
+
+    /// Diodes, or the rectifier tubes on amps with both ([`PowerValues::tube_rectifier`]): from
+    /// the same transformer, B+ then idles lower and sags more. The reservoir makes the change
+    /// gradual. shortcut: the supply is a resistor; the tubes' own curve would sag less at idle.
+    pub fn set_tube_rectifier(&mut self, on: bool) {
+        let diodes = self.v.supply.source_r;
+        self.supply_r = self.v.tube_rectifier.filter(|_| on).unwrap_or(diodes);
     }
 
     pub fn values(&self) -> PowerValues {
@@ -834,18 +932,28 @@ impl PowerAmp {
     fn static_output(&self, u: f64) -> f64 {
         let (non, inv) = self.pi.process(u);
         let g = [self.grid_supply + non, self.grid_supply + inv];
-        self.solve_output(g, self.cathode_idle, 0.0, (4.0 / self.v.raa, 0.0))
+        let load = (4.0 / self.v.raa, 0.0);
+        self.solve_output(g, self.cathode_idle, 0.0, self.screen_v, load)
+            .0
     }
 
     /// Solve the half-primary voltage for grid voltages `g` and cathode `k`, from `guess`, into
-    /// a load drawing `current = load.0 · voltage − load.1`.
+    /// a load drawing `current = load.0 · voltage − load.1`. The screens start from `vs`; also
+    /// returns both sides' tubes at the solution.
     ///
     /// The residual rises strictly with the output (slope ≥ 1: one plate falls as the other
     /// rises), so the root is unique and lies between the bounds set by each side's largest
     /// current. Newton steps that leave the bracket are replaced by bisection: it always
     /// converges, in a bounded number of steps.
     #[inline]
-    fn solve_output(&self, g: [f64; 2], k: f64, guess: f64, load: (f64, f64)) -> f64 {
+    fn solve_output(
+        &self,
+        g: [f64; 2],
+        k: f64,
+        guess: f64,
+        mut vs: [f64; 2],
+        load: (f64, f64),
+    ) -> (f64, [TubeState; 2]) {
         let v = &self.v;
         let rh = v.tubes_per_side / load.0;
         let offset = load.1 / load.0;
@@ -856,7 +964,7 @@ impl PowerAmp {
         let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
         let mut bracketed = false;
         let mut x = guess;
-        let mut vs = self.screen_v;
+        let mut tubes = [TubeState::OFF; 2];
         for _ in 0..NEWTON_ITER + 40 {
             // Once Newton has needed the bracket the case is a hard one: each step then solves
             // the screens fully, so every residual is a true one and narrows the bracket.
@@ -870,6 +978,7 @@ impl PowerAmp {
             let (a, b) = (tube(0, self.b_plus - x - k), tube(1, self.b_plus + x - k));
             let screen_moved = (a.vs - vs[0]).abs().max((b.vs - vs[1]).abs()) > 1e-3;
             vs = [a.vs, b.vs];
+            tubes = [a, b];
             let (ia, dia, ib, dib) = (a.ip, a.dip, b.ip, b.dip);
             let f = x - offset - rh * (ia - ib);
             // While the screens still move, f is not yet the true residual: it cannot narrow
@@ -890,8 +999,8 @@ impl PowerAmp {
             if !(stays || next > lo && next < hi) || (!bracketed && (next - x).abs() > 10.0) {
                 if !bracketed {
                     bracketed = true;
-                    let max_a = v.tube.plate(g[0] - k, 1e6, screen).0;
-                    let max_b = v.side_scale(1) * v.tube.plate(g[1] - k, 1e6, screen).0;
+                    let max_a = v.tube.currents(g[0] - k, 1e6, screen).0.v;
+                    let max_b = v.side_scale(1) * v.tube.currents(g[1] - k, 1e6, screen).0.v;
                     lo = lo.max(offset - rh * max_b - 1e-9);
                     hi = hi.min(offset + rh * max_a + 1e-9);
                 }
@@ -905,7 +1014,7 @@ impl PowerAmp {
                 break;
             }
         }
-        x
+        (x, tubes)
     }
 
     /// Phase inverter (and the Cut filter) for input `u`: the swing of each side and the Cut
@@ -928,10 +1037,10 @@ impl PowerAmp {
         }
     }
 
-    /// Grids, coupling capacitors and output for the phase inverter's swings `a`, from the
-    /// current state. Pure: returns (grids, capacitor voltages, half-primary voltage).
+    /// Grids, coupling capacitors, output and tubes for the phase inverter's swings `a`, from the
+    /// current state; `guess` and `vs` are where the output and the screens start. Pure.
     #[inline]
-    fn forward(&self, a: [f64; 2], guess: f64) -> ([f64; 2], [f64; 2], f64) {
+    fn forward(&self, a: [f64; 2], guess: f64, vs: [f64; 2]) -> Forward {
         let v = &self.v;
         let r = v.source_r + self.dt / v.coupling_c;
         let k = self.cathode;
@@ -964,8 +1073,13 @@ impl PowerAmp {
             cap[side] = self.cap[side] + self.dt * ic / v.coupling_c;
             grid[side] = g;
         }
-        let half = self.solve_output(grid, k, guess, (self.load_g, self.load_j));
-        (grid, cap, half)
+        let (half, tubes) = self.solve_output(grid, k, guess, vs, (self.load_g, self.load_j));
+        Forward {
+            grid,
+            cap,
+            half,
+            tubes,
+        }
     }
 
     /// One sample. `drive` is the preamp's output after the Master pot, in volts; `presence` is
@@ -998,15 +1112,15 @@ impl PowerAmp {
         let input = |h: f64| drive - self.beta * (alpha * h + gamma);
 
         // Solve h = H(input(h)) with the secant method: no delay in the feedback loop.
-        let eval = |h: f64| {
+        let eval = |h: f64, vs: [f64; 2]| {
             let (a, cut_low) = self.phase_inverter(input(h), presence);
-            (self.forward(a, h), cut_low)
+            (self.forward(a, h, vs), cut_low)
         };
         // Start from the output extrapolated (quadratically) from the last three samples, and
         // take the first step with the loop's slope from the last sample: two evaluations
         // usually settle it.
         let guess = 3.0 * (self.half - self.half_prev) + self.half_prev2;
-        let mut best = eval(guess);
+        let mut best = eval(guess, self.screen_v);
         let tol = LOOP_TOL_ABS + LOOP_TOL_REL * guess.abs();
         if self.beta != 0.0 {
             // r(h) = H(input(h)) - h falls as h rises (negative feedback), so each evaluation
@@ -1014,7 +1128,7 @@ impl PowerAmp {
             // far (bisecting when a step leaves it): the loop gain jumps where a tube cuts off,
             // and plain secant steps can then wander off and leave a click.
             let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
-            let (mut h0, mut r0) = (guess, best.0.2 - guess);
+            let (mut h0, mut r0) = (guess, best.0.half - guess);
             let mut slope = self.slope;
             let mut h1 = h0 - r0 / (slope - 1.0);
             for _ in 0..LOOP_ITER {
@@ -1035,8 +1149,8 @@ impl PowerAmp {
                         h0 - r0.abs().max(1.0)
                     };
                 }
-                best = eval(h1);
-                let r1 = best.0.2 - h1;
+                best = eval(h1, best.0.tubes.map(|t| t.vs));
+                let r1 = best.0.half - h1;
                 if r1 != r0 && h1 != h0 {
                     // dH/dh, kept negative: the loop is negative feedback.
                     slope = (1.0 + (r1 - r0) / (h1 - h0)).min(-1e-3);
@@ -1049,7 +1163,15 @@ impl PowerAmp {
             }
             self.slope = slope;
         }
-        let ((grid, cap, half), cut_low) = best;
+        let (
+            Forward {
+                grid,
+                cap,
+                half,
+                tubes,
+            },
+            cut_low,
+        ) = best;
         // The phase inverter's coupling capacitor passes the grid leak's current and the grid
         // current (forward Euler: its time constants are milliseconds).
         let pi = self.v.inverter;
@@ -1068,26 +1190,16 @@ impl PowerAmp {
         self.cut_low = cut_low;
 
         let v = self.v;
-        // Each side's currents, its screen voltage carried one Newton step (the output solve
-        // already brought it close).
-        let (k, sup) = (self.cathode, self.screen - self.cathode);
-        let (mut plates, mut screens) = (0.0, 0.0);
-        for (i, plate) in [self.b_plus - half - k, self.b_plus + half - k]
-            .into_iter()
-            .enumerate()
-        {
-            let t = v.tube_linear(i, grid[i] - k, plate, sup, self.screen_v[i]);
-            self.screen_v[i] = t.vs;
-            plates += v.tubes_per_side * t.ip;
-            screens += v.tubes_per_side * t.is;
-        }
+        let plates = v.tubes_per_side * (tubes[0].ip + tubes[1].ip);
+        let screens = v.tubes_per_side * (tubes[0].is + tubes[1].is);
+        self.screen_v = tubes.map(|t| t.vs);
         if let Bias::Cathode { rk, ck } = v.bias {
             self.cathode += self.dt * (plates + screens - self.cathode / rk) / ck;
         }
         // The rectifier only charges the reservoir. The screens hang on it with their idle
         // drop, or on their own node behind the choke (semi-implicit Euler: stable for any
         // step much shorter than the choke's resonance).
-        let charge = ((self.supply_open - self.b_plus) / v.supply.source_r).max(0.0);
+        let charge = ((self.supply_open - self.b_plus) / self.supply_r).max(0.0);
         let drawn = match v.supply.choke {
             Some(choke) => {
                 // The drop it shows at idle is folded into the nominal screen voltage.
@@ -1217,7 +1329,8 @@ mod tests {
             (30.0, 241.7550),
             (60.0, 431.0775),
         ] {
-            let got = amp.solve_output([vg + a, vg - a], 0.0, 0.0, (4.0 / values.raa, 0.0));
+            let load = (4.0 / values.raa, 0.0);
+            let (got, _) = amp.solve_output([vg + a, vg - a], 0.0, 0.0, amp.screen_v, load);
             assert!(
                 (got - want).abs() < 0.01,
                 "a = {a}: {got} vs {want} (grid {vg})"
@@ -1609,5 +1722,34 @@ mod tests {
         let (with, ideal) = (mean(v), mean(without_core(v, true)));
         assert!(ideal.abs() > 1.0, "ideal transformer: {ideal} V");
         assert!(with.abs() < 0.1 * ideal.abs(), "with the core: {with} V");
+    }
+
+    /// Vintage's feedback flattens what the loudspeaker does to the response in Modern: its
+    /// resonance stands out less, and the amp is quieter.
+    #[test]
+    fn opening_the_feedback_lets_the_speaker_through() {
+        let level = |feedback: f64, hz: f64| {
+            let mut amp = PowerAmp::new(PowerValues::RECTIFIED_LEAD, SR);
+            amp.set_speaker_load(true);
+            amp.set_feedback(feedback);
+            let x = sine(&mut amp, 0.1, hz, 0.4, 0.5);
+            20.0 * peak(&x[x.len() / 2..]).log10()
+        };
+        let bump = |feedback| level(feedback, 118.0) - level(feedback, 400.0);
+        assert!(bump(0.0) > bump(1.0) + 3.0, "{} {}", bump(0.0), bump(1.0));
+        assert!(level(0.0, 400.0) > level(1.0, 400.0) + 3.0);
+    }
+
+    #[test]
+    fn rectifier_tubes_idle_lower_and_sag_more() {
+        let b_plus = |tubes: bool, drive: f64| {
+            let mut amp = PowerAmp::new(PowerValues::RECTIFIED_LEAD, SR);
+            amp.set_tube_rectifier(tubes);
+            sine(&mut amp, drive, 200.0, 0.5, 0.5);
+            amp.b_plus()
+        };
+        let sag = |tubes| b_plus(tubes, 0.0) - b_plus(tubes, 30.0);
+        assert!(b_plus(true, 0.0) < b_plus(false, 0.0) - 10.0);
+        assert!(sag(true) > 2.0 * sag(false), "{} {}", sag(true), sag(false));
     }
 }

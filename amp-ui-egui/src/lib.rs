@@ -721,6 +721,25 @@ fn ir_select(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Contr
     }
 }
 
+/// The output protection's lamp: lit, in the alert colour, for a second after the output was
+/// `held` down.
+pub fn limit_lamp(ui: &mut Ui, held: bool) -> Response {
+    const LIT_S: f64 = 1.0;
+    let id = Id::unique("limit lamp");
+    let now = ui.input(|i| i.time);
+    if held {
+        ui.data_mut(|d| d.insert_temp(id, now));
+    }
+    let last: Option<f64> = ui.data(|d| d.get_temp(id));
+    let lit = last.is_some_and(|at| now - at < LIT_S);
+    let ink = if lit { theme::ALERT } else { theme::OFF };
+    ui.label(egui::RichText::new("LIMIT").small().strong().color(ink))
+        .on_hover_text(
+            "Lit when the output was too loud, or jumped, and is being held down. \
+             If it stays lit, lower Output",
+        )
+}
+
 /// A level meter: a flat rectangle filling left to right in the accent colour, in the alert
 /// colour at full scale, with the level in dB on it. `level_db` is a peak in dBFS.
 /// A CPU load meter in the style of [`meter`]: `load` is the audio callback's time over the

@@ -2,7 +2,7 @@
 
 use crate::{
     Archetype, FollowerValues, InverterValues, NormalChannel, PowerValues, StageValues, Taper,
-    ToneStackValues, VolumeValues,
+    ToneStackValues, Tube, VolumeValues,
 };
 
 /// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
@@ -19,6 +19,11 @@ pub struct Chain {
     pub v3: Option<StageValues>,
     /// A fourth gain stage after the third, on high-gain archetypes. Needs `v3`.
     pub v4: Option<StageValues>,
+    /// A second gain pot (Lead Drive) between the second and third stages, set by
+    /// [`crate::Controls::lead_drive`]. Needs a `v3` with no `cin`: its grid hangs off the network.
+    pub lead_drive: Option<VolumeValues>,
+    /// A fifth gain stage after the fourth. Needs `v4`.
+    pub v5: Option<StageValues>,
     pub follower: Option<FollowerValues>,
     /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: an ideal divider
     /// into the second stage's own coupling capacitor.
@@ -33,6 +38,8 @@ pub struct Chain {
     pub low_input: bool,
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
+    /// The amp's own five-band equalizer ([`crate::FiveBand`]), after the Master.
+    pub eq: bool,
     pub power: PowerValues,
     /// Curve of the Gain pot on archetypes with no [`Chain::volume`] network: the knob at `k`
     /// passes `(b^k - 1) / (b - 1)`. 100 is an audio taper (-21 dB at noon); 1 is linear.
@@ -82,6 +89,8 @@ impl Chain {
         },
         v3: None,
         v4: None,
+        lead_drive: None,
+        v5: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
@@ -93,6 +102,7 @@ impl Chain {
         }),
         low_input: true,
         stack_first: true,
+        eq: false,
         power: PowerValues::AMERICAN_CLEAN,
         // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10: its compression and
         // harmonics grow with the knob as through a linear pot, not an audio one, and the
@@ -142,12 +152,15 @@ impl Chain {
         },
         v3: None,
         v4: None,
+        lead_drive: None,
+        v5: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::SUPER_LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
         bright: None,
         low_input: true,
         stack_first: false,
+        eq: false,
         power: PowerValues::BRITISH_CRUNCH,
         gain_taper: 100.0,
         drive_db: 22.0,
@@ -174,6 +187,8 @@ impl Chain {
         },
         v3: None,
         v4: None,
+        lead_drive: None,
+        v5: None,
         follower: Some(FollowerValues {
             // 100k grid stopper plus the 220k plate's output impedance.
             r_series: 150e3,
@@ -184,6 +199,7 @@ impl Chain {
         bright: None,
         low_input: true,
         stack_first: false,
+        eq: false,
         power: PowerValues::BRITISH_CHIME,
         // Fitted to NAM captures of an AC30 at Volume 5 and 10: the audio taper left noon about
         // 10 dB short, and the captures saturate in the power amp (third harmonic) more than in
@@ -225,12 +241,15 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         v4: None,
+        lead_drive: None,
+        v5: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
         low_input: false,
         stack_first: false,
+        eq: false,
         power: PowerValues {
             inverter: InverterValues::LEAD,
             ..PowerValues::BRITISH_CRUNCH
@@ -269,6 +288,8 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         v4: None,
+        lead_drive: None,
+        v5: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::BOUTIQUE_CRUNCH,
@@ -278,6 +299,7 @@ impl Chain {
         }),
         low_input: false,
         stack_first: true,
+        eq: false,
         power: PowerValues::BOUTIQUE_CRUNCH,
         gain_taper: 100.0,
         drive_db: 0.0,
@@ -318,6 +340,8 @@ impl Chain {
             c_plate: 2.2e-9,
             ..StageValues::ECC83_PREAMP
         }),
+        lead_drive: None,
+        v5: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         // A flatter Gain pot than an audio taper: NAM captures of a 5150 at Gain 5 matched ours
         // only near 7 with the usual curve, while Gain 10 already matched.
@@ -330,6 +354,7 @@ impl Chain {
         bright: None,
         low_input: true,
         stack_first: false,
+        eq: false,
         power: PowerValues::MODERN_HIGH_GAIN,
         gain_taper: 100.0,
         drive_db: -25.0,
@@ -377,6 +402,8 @@ impl Chain {
             r_stopper: 220e3,
             ..StageValues::ECC83_PREAMP
         }),
+        lead_drive: None,
+        v5: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues {
             c_couple: 20e-9,
@@ -389,6 +416,7 @@ impl Chain {
         bright: None,
         low_input: false,
         stack_first: false,
+        eq: false,
         power: PowerValues::AMERICAN_LEAD,
         gain_taper: 100.0,
         drive_db: -1.0,
@@ -423,21 +451,197 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         v4: None,
+        lead_drive: None,
+        v5: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
         low_input: false,
         stack_first: false,
+        eq: false,
         power: PowerValues::BOUTIQUE_LEAD,
         gain_taper: 100.0,
         drive_db: -4.0,
         level_db: 2.28,
     };
 
+    /// Reference: Mesa/Boogie Mark IIC+, lead channel, from a published SPICE netlist that other
+    /// redraws of the schematic agree with (docs/DESIGN.md, "Preamp chain"). V1a (150k) drives a
+    /// Fender stack straight from its plate, then Volume 1 (the Gain knob) and V1b; then the lead
+    /// circuit: 680k into Lead Drive, V3b, a 270k / 68k divider with 1 nF to ground, V4a (274k
+    /// plate, 3.3k with the Lead Bright pull's 0.22 µF in: closer to NAM captures of a real one at
+    /// every gain), a 220k / 87k divider and V2b. No cathode follower. What follows is
+    /// linear (Lead Master, the recovery stage, Master) and ends in the amp's own equalizer.
+    ///
+    /// A stage whose plate works into a load through its coupling capacitor has the two in
+    /// parallel as `ra`, and the `b_plus` that keeps the real one's operating point.
+    pub const CALIFORNIA_LEAD: Self = Self {
+        v1: StageValues {
+            ra: 150e3,
+            ck: 0.47e-6,
+            cin: INPUT_CIN,
+            b_plus: 405.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        // 100k from 405 V, loaded by the rhythm channel's 100k.
+        v2: StageValues {
+            ra: 50e3,
+            b_plus: 338.2,
+            r_stopper: 0.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        // 82k from 410 V into the 338k divider; 120 pF from grid to cathode.
+        v3: Some(StageValues {
+            tube: Tube {
+                c_gk: 121.6e-12,
+                ..Tube::ECC83
+            },
+            ra: 66e3,
+            b_plus: 386.9,
+            ck: 2.2e-6,
+            cin: 0.0,
+            r_stopper: 0.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        // 274k from 410 V into the 307k divider. The stopper is what is left of 270k ∥ 68k once
+        // the engine has added V3b's output impedance, which the divider makes 25 times smaller.
+        v4: Some(StageValues {
+            ra: 144.8e3,
+            b_plus: 329.2,
+            rk: 3.3e3,
+            ck: 0.22e-6,
+            r_leak: 338e3,
+            r_stopper: 28e3,
+            divider: 68.0 / 338.0,
+            c_grid: 1e-9,
+            ..StageValues::ECC83_PREAMP
+        }),
+        lead_drive: Some(VolumeValues {
+            source: 24e3,
+            c_couple: 20e-9,
+            pot: (1e6, Taper::Log),
+            c_bright: 0.0,
+            r_top: 680e3,
+            r_mix: 1.0,
+            c_mix: 0.0,
+            r_other: 475e3,
+            c_other: 20e-12,
+            mixer_first: false,
+            normal: None,
+        }),
+        // 100k from 410 V into the Lead Master's 83k pad. The divider before it (220k ∥ 250 pF,
+        // 87k ∥ 547 pF) is flat; its 170 pF loads V4a's plate.
+        v5: Some(StageValues {
+            ra: 45.4e3,
+            b_plus: 336.1,
+            ck: 0.0,
+            cin: 47e-9,
+            r_leak: 307e3,
+            r_stopper: 0.0,
+            divider: 87.0 / 307.0,
+            c_grid: 170e-12,
+            ..StageValues::ECC83_PREAMP
+        }),
+        follower: None,
+        volume: None,
+        stack: ToneStackValues::CALIFORNIA_LEAD,
+        // Volume 1's Pull Bright.
+        bright: Some(BrightSwitch {
+            pf: [180.0, 180.0],
+            taper: 100.0,
+        }),
+        low_input: false,
+        stack_first: true,
+        eq: true,
+        power: PowerValues::CALIFORNIA_LEAD,
+        gain_taper: 100.0,
+        drive_db: -6.5,
+        level_db: 0.53,
+    };
+
+    /// Reference: Mesa/Boogie Dual Rectifier Rev F, red channel, from the factory drawing RF-1F
+    /// (June 1993). The Solo 100's cascade with other values: V1a (220k plate, 1.8k ∥ 1 µF)
+    /// through 20 nF and a 680k ∥ 2 nF mixer (2.2M ∥ 82 pF across it) into the 1M Gain pot with 1 nF
+    /// round its top, V2a behind 470k and 20 pF, the cold clipper V2b (39k unbypassed), V3a
+    /// behind 220k with a 330k leak, the cathode follower, the stack with the channel's
+    /// Presence, the Master and the power amp. The effects loop, out of circuit in this mode,
+    /// is left out.
+    pub const RECTIFIED_LEAD: Self = Self {
+        v1: StageValues {
+            ra: 220e3,
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: INPUT_CIN,
+            b_plus: 402.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        // The grid hangs straight off the Gain pot.
+        v2: StageValues {
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: 0.0,
+            r_stopper: 470e3,
+            c_grid: 20e-12,
+            b_plus: 406.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        // 470k / 1M before the grid, as on the American Lead.
+        v3: Some(StageValues {
+            rk: 39e3,
+            ck: 0.0,
+            cin: 20e-9,
+            r_leak: 1.47e6,
+            r_stopper: 320e3,
+            divider: 1e6 / 1.47e6,
+            c_plate: 1e-9,
+            b_plus: 406.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: Some(StageValues {
+            ra: 220e3,
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: 20e-9,
+            r_leak: 330e3,
+            r_stopper: 220e3,
+            b_plus: 422.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        lead_drive: None,
+        v5: None,
+        // Straight on V3a's plate: only its output impedance in series.
+        follower: Some(FollowerValues {
+            b_plus: 422.0,
+            r_series: 55e3,
+            ..FollowerValues::ECC83_FOLLOWER
+        }),
+        volume: Some(VolumeValues {
+            c_couple: 20e-9,
+            c_bright: 1e-9,
+            r_mix: 519e3,
+            c_mix: 2.08e-9,
+            r_other: 10e6,
+            ..VolumeValues::LEAD
+        }),
+        stack: ToneStackValues::RECTIFIED_LEAD,
+        bright: None,
+        low_input: false,
+        stack_first: false,
+        eq: false,
+        power: PowerValues::RECTIFIED_LEAD,
+        gain_taper: 100.0,
+        // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
+        // loop drives the tubes harder, and the captures stay clean there.
+        drive_db: -20.0,
+        level_db: -9.50,
+    };
+
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
-        self.v4.or(self.v3).unwrap_or(self.v2)
+        self.v5.or(self.v4).or(self.v3).unwrap_or(self.v2)
     }
 
     /// Not a style: the OD1 channel of a Marshall JVM410H (drawing JVM410-60-02 and -61-02),
@@ -490,6 +694,8 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         // V8b, DC-coupled to V7a's 220k plate, 47k cathode.
+        lead_drive: None,
+        v5: None,
         follower: Some(FollowerValues {
             r_series: 50e3,
             rk: 47e3,
@@ -522,6 +728,7 @@ impl Chain {
         low_input: false,
         stack_first: false,
         // Resonance at the setting that fits the recordings (unknown on the panel).
+        eq: false,
         power: PowerValues {
             inverter: InverterValues::LEAD,
             resonance: (0.5, 150.0),
@@ -542,6 +749,8 @@ impl Chain {
             Archetype::ModernHighGain => Self::MODERN_HIGH_GAIN,
             Archetype::AmericanLead => Self::AMERICAN_LEAD,
             Archetype::BoutiqueLead => Self::BOUTIQUE_LEAD,
+            Archetype::CaliforniaLead => Self::CALIFORNIA_LEAD,
+            Archetype::RectifiedLead => Self::RECTIFIED_LEAD,
         }
     }
 }
@@ -559,6 +768,7 @@ mod tests {
                 .into_iter()
                 .chain(chain.v3)
                 .chain(chain.v4)
+                .chain(chain.v5)
                 .chain(chain.jumped.map(|j| j.v1))
             {
                 let op = TriodeStage::new(values, 192_000.0).operating_point();

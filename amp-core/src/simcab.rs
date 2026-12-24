@@ -130,21 +130,26 @@ impl SimControl {
     }
 }
 
-const BOX_NAMES: [&str; 7] = ["1x8", "1x10", "1x12", "2x10", "2x12", "4x10", "4x12"];
-/// Speakers, diameter in inches, usual volume in litres (estimates from common boxes).
-const BOXES: [(usize, f64, f64); 7] = [
-    (1, 8.0, 18.0),
-    (1, 10.0, 28.0),
-    (1, 12.0, 45.0),
-    (2, 10.0, 60.0),
-    (2, 12.0, 90.0),
-    (4, 10.0, 120.0),
-    (4, 12.0, 150.0),
+const BOX_NAMES: [&str; 8] = [
+    "1x8", "1x10", "1x12", "2x10", "2x12", "4x10", "4x12", "4x12 OS",
+];
+/// Speakers, diameter in inches, usual volume in litres (estimates from common boxes), and how much
+/// taller than usual it is. The last is the American oversize 4x12, 32 7/8 inches high instead of
+/// 30 1/4 and no wider or deeper: more air, with the same standing wave front to back.
+const BOXES: [(usize, f64, f64, f64); 8] = [
+    (1, 8.0, 18.0, 1.0),
+    (1, 10.0, 28.0, 1.0),
+    (1, 12.0, 45.0, 1.0),
+    (2, 10.0, 60.0, 1.0),
+    (2, 12.0, 90.0, 1.0),
+    (4, 10.0, 120.0, 1.0),
+    (4, 12.0, 150.0, 1.0),
+    (4, 12.0, 163.5, 1.09),
 ];
 
 /// Columns, rows and diameter in inches of a [`SimControl::Box`] choice, to draw it.
 pub fn layout(choice: usize) -> (usize, usize, f32) {
-    let (count, inches, _) = BOXES[choice.min(BOXES.len() - 1)];
+    let (count, inches, ..) = BOXES[choice.min(BOXES.len() - 1)];
     let rows = if count > 2 { 2 } else { 1 };
     (count / rows, rows, inches as f32)
 }
@@ -172,11 +177,11 @@ struct Speaker {
     /// How that changes with the place, dB more at the edge and less at the centre: the parts of
     /// the cone that move against each other. Empty where no measured cone has told.
     moving: &'static [Bell],
-    /// Rated power (datasheets; those of the two before the last are estimates).
+    /// Rated power (datasheets; those of the Neo 50 and the Silver 50 are estimates).
     watts: f64,
 }
 
-const SPEAKER_NAMES: [&str; 8] = [
+const SPEAKER_NAMES: [&str; 10] = [
     "Green 25",
     "Vintage 30",
     "British 75",
@@ -185,12 +190,15 @@ const SPEAKER_NAMES: [&str; 8] = [
     "Neo 50",
     "Silver 50",
     "Cream 65",
+    "Black 200",
+    "Shadow 90",
 ];
 
 /// Reference speakers: Celestion G12M, Vintage 30, G12T-75 and Blue, Jensen C12N, a generic
-/// modern neodymium one and the Oxford 12T6 of early-70s American combos. Fitted to measured IRs,
+/// modern neodymium one, the Oxford 12T6 of early-70s American combos, Celestion G12M-65,
+/// Electro-Voice EVM12L and the Celestion C90 of Californian combos. Fitted to measured IRs,
 /// except the neodymium one (an estimate).
-const SPEAKERS: [Speaker; 8] = [
+const SPEAKERS: [Speaker; 10] = [
     Speaker {
         fs: 76.0,
         qts: 0.92,
@@ -544,6 +552,111 @@ const SPEAKERS: [Speaker; 8] = [
         ],
         watts: 65.0,
     },
+    Speaker {
+        fs: 55.0,
+        qts: 0.32,
+        vas: 82.9,
+        voice: &[
+            (420.0, -2.5, 0.4),
+            (1460.0, -4.0, 0.38),
+            (2700.0, 2.0, 0.37),
+            (5450.0, 6.0, 0.29),
+            (7400.0, -6.5, 0.24),
+        ],
+        top_hz: 3800.0,
+        slope: 2.0,
+        ripple: &[
+            (1000.0, 2.5, 0.022),
+            (1190.0, 2.0, 0.03),
+            (1360.0, -2.0, 0.022),
+            (1730.0, -2.5, 0.015),
+            (1920.0, 1.5, 0.055),
+            (2275.0, -3.5, 0.03),
+            (2425.0, -1.5, 0.022),
+            (2625.0, 2.5, 0.055),
+            (2825.0, 1.5, 0.022),
+            (3325.0, -1.5, 0.1),
+            (3825.0, 4.5, 0.022),
+            (4700.0, -4.0, 0.03),
+            (5125.0, 4.5, 0.04),
+            (6000.0, -5.5, 0.03),
+            (6650.0, 2.5, 0.015),
+            (6825.0, -2.0, 0.015),
+            (7025.0, -6.0, 0.015),
+            (7550.0, 2.5, 0.055),
+            (8250.0, -2.5, 0.015),
+            (8725.0, 3.5, 0.022),
+            (9250.0, -2.5, 0.015),
+            (11_175.0, -2.0, 0.055),
+        ],
+        moving: &[
+            (1590.0, 2.5, 0.022),
+            (1950.0, 3.5, 0.055),
+            (2375.0, -4.5, 0.055),
+            (2625.0, 3.5, 0.04),
+            (3000.0, -3.0, 0.015),
+            (4425.0, -2.5, 0.055),
+            (5050.0, 5.0, 0.04),
+            (5675.0, -6.0, 0.04),
+            (6450.0, 4.5, 0.04),
+            (7450.0, 5.5, 0.015),
+            (7775.0, -6.0, 0.022),
+            (8375.0, 6.0, 0.015),
+        ],
+        watts: 200.0,
+    },
+    Speaker {
+        fs: 85.0,
+        qts: 0.77,
+        vas: 70.0,
+        voice: &[
+            (700.0, 1.5, 0.31),
+            (2500.0, 8.0, 0.33),
+            (4500.0, 6.0, 0.49),
+            (6200.0, -6.0, 0.19),
+        ],
+        top_hz: 6200.0,
+        slope: 1.8,
+        ripple: &[
+            (990.0, -2.5, 0.015),
+            (1160.0, 2.0, 0.015),
+            (1420.0, -1.5, 0.04),
+            (1520.0, 3.0, 0.022),
+            (1760.0, -4.0, 0.022),
+            (2100.0, 2.0, 0.03),
+            (2525.0, 1.5, 0.04),
+            (2875.0, -3.5, 0.03),
+            (3100.0, 2.5, 0.03),
+            (3625.0, 1.5, 0.04),
+            (4375.0, -2.5, 0.055),
+            (4825.0, 2.0, 0.03),
+            (5125.0, 5.0, 0.03),
+            (5675.0, -6.0, 0.04),
+            (6450.0, 5.5, 0.03),
+            (6825.0, -3.0, 0.022),
+            (7250.0, 3.0, 0.015),
+            (7675.0, -5.0, 0.03),
+            (8375.0, 2.0, 0.015),
+            (8725.0, -2.0, 0.015),
+            (9675.0, 6.5, 0.04),
+            (11_325.0, -5.0, 0.04),
+        ],
+        moving: &[
+            (2925.0, 3.0, 0.03),
+            (4625.0, 3.5, 0.015),
+            (4900.0, -3.0, 0.022),
+            (5675.0, -6.0, 0.03),
+            (6000.0, 6.0, 0.03),
+            (6825.0, -6.0, 0.03),
+            (7350.0, 6.0, 0.022),
+            (7900.0, 4.5, 0.015),
+            (8375.0, 6.0, 0.015),
+            (8475.0, -6.0, 0.015),
+            (8600.0, -6.0, 0.015),
+            (9000.0, 5.0, 0.03),
+        ],
+        watts: 90.0,
+    },
 ];
 
 /// [`Speaker::ripple`] where no measured cone has given one: as deep as theirs, at made-up notes.
@@ -861,7 +974,7 @@ impl SimCab {
 
     /// The box's panels ringing along, and the sound that comes back from the floor.
     fn add_body(&self, ir: &mut [f32], rate: f64) {
-        let (_, inches, litres) = BOXES[self.choice(SimControl::Box)];
+        let (_, inches, litres, _) = BOXES[self.choice(SimControl::Box)];
         let dry: Vec<f64> = ir.iter().map(|&v| f64::from(v)).collect();
         let amount = |c: SimControl| (f64::from(self.get(c)) / 10.0).powi(2);
 
@@ -907,7 +1020,7 @@ impl SimCab {
 
     /// The speaker's resonance in its box, Hz, and its Q.
     fn resonance(&self) -> (f64, f64) {
-        let (count, inches, litres) = BOXES[self.choice(SimControl::Box)];
+        let (count, inches, litres, _) = BOXES[self.choice(SimControl::Box)];
         let (spring, _) = BACKS[self.choice(SimControl::Back)];
         let speaker = &SPEAKERS[self.choice(SimControl::Speaker)];
         // A smaller cone is lighter and stiffer: it resonates and breaks up higher.
@@ -919,7 +1032,7 @@ impl SimCab {
 
     /// The response in dB on the grid ([`grid_hz`]), at no particular level.
     fn levels_db(&self, beside: bool) -> Vec<f64> {
-        let (count, inches, litres) = BOXES[self.choice(SimControl::Box)];
+        let (count, inches, litres, taller) = BOXES[self.choice(SimControl::Box)];
         let (spring, rear) = BACKS[self.choice(SimControl::Back)];
         let speaker = &SPEAKERS[self.choice(SimControl::Speaker)];
         let mic = &MICS[self.choice(SimControl::Mic)];
@@ -935,7 +1048,7 @@ impl SimCab {
         let beside = beside && count > 1;
         let ripple_shift = voice_shift * if beside { NEIGHBOUR_RIPPLE } else { 1.0 };
         let breakup_hz = 3200.0 * small;
-        let depth = 0.7 * (litres / 1000.0).cbrt();
+        let depth = 0.7 * (litres / taller / 1000.0).cbrt();
         // The first standing wave between the baffle and a closed back; inside, the box is shallower.
         let box_mode = C / (2.0 * 0.8 * depth);
         // From the back of the cone, out of the box and round to the microphone.
@@ -1116,6 +1229,16 @@ mod tests {
         }
         let bad = cab(&[(SimControl::Mic, f32::NAN), (SimControl::Box, 99.0)]);
         assert!(bad.ir(48_000).iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn the_oversize_box_has_more_lows_and_the_same_standing_wave() {
+        let (usual, tall) = (SimCab::default(), cab(&[(SimControl::Box, 7.0)]));
+        let more = |hz| relative_db(&tall, hz) - relative_db(&usual, hz);
+        assert!((0.3..1.0).contains(&more(70.0)), "{}", more(70.0));
+        for hz in [500.0, 595.0, 700.0, 2000.0] {
+            assert!(more(hz).abs() < 0.2, "{hz} Hz: {}", more(hz));
+        }
     }
 
     #[test]

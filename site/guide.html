@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Amp sim user guide: eight tube amps explained | Oxidize Amps</title>
-<meta name="description" content="How Oxidize Amps works: the eight tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
+<title>Amp sim user guide: ten tube amps explained | Oxidize Amps</title>
+<meta name="description" content="How Oxidize Amps works: the ten tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M16 16 L16 8' stroke='%23f2b33d' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <link rel="canonical" href="https://oxidizeamps.app/guide.html">
 <meta name="theme-color" content="#000000">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Oxidize Amps">
-<meta property="og:title" content="Amp sim user guide: eight tube amps explained | Oxidize Amps">
-<meta property="og:description" content="How Oxidize Amps works: the eight tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
+<meta property="og:title" content="Amp sim user guide: ten tube amps explained | Oxidize Amps">
+<meta property="og:description" content="How Oxidize Amps works: the ten tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
 <meta property="og:url" content="https://oxidizeamps.app/guide.html">
 <meta property="og:image" content="https://oxidizeamps.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -71,14 +71,14 @@
     <ul>
       <li><b>Input</b> brings your interface's level to the level of a real guitar at a real amp's input. It decides how hard the amp is driven, like your picking hand: set it once with <b>Auto</b> and leave it.</li>
       <li><b>Output</b> only changes the volume, never the sound. Its <b>Auto</b> listens for a few seconds and brings the result to a common level.</li>
-      <li>The <b>IN</b> and <b>OUT</b> meters turn red when the signal clips.</li>
+      <li>The <b>IN</b> meter turns red when the signal clips; <b>LIMIT</b>, at the top right, lights up when the output is being held down (see <b>Out</b> below).</li>
       <li><b>Gain</b> (or Volume, Pre-amp, Preamp, depending on the amp) sets the preamp's distortion; <b>Master</b>, on the amps that have one, drives the power amp, where compression and supply sag come from.</li>
     </ul>
 
   </section>
 
   <section id="amps">
-    <h2><span class="n">04</span><span>The eight tube amps</span></h2>
+    <h2><span class="n">04</span><span>The ten tube amps</span></h2>
     <p>Each style is built from the circuit of a well-known kind of amp: the same stages, the same tone stack, the same power tubes. They are inspired by those amps, not copies of a product.</p>
     <div class="card">
       <h3>Top Boost 30 <small>EL84</small></h3>
@@ -120,6 +120,16 @@
       <p>A modern hot-rodded British 50 W: a tight, aggressive three-stage cascade and two EL34s. The British crunch pushed into modern rock, with more gain and focus. <b>Thump</b> brings up the power amp's low end.</p>
       <p class="knobs">Presence · Bass · Middle · Treble · Volume · Gain · Thump</p>
     </div>
+    <div class="card">
+      <h3>Landmark 2C+ <small>6L6</small></h3>
+      <p>The lead channel of a compact Californian head of the mid-1980s: liquid, vocal leads and tight, scooped metal rhythms from the same amp. The tone controls come before the distortion, so they shape how it breaks up: keep <b>Bass</b> low for tight palm mutes and turn <b>Treble</b> up for more gain. <b>Volume 1</b> and <b>Drive</b> are two gains in a row; Drive sets most of the saturation. The five <b>sliders</b> are the amp's own equalizer, after the distortion: that is where the lows come back and the mids go. Try 80 and 6.6k up and 750 down. Double-click a slider to bring it back to 0 dB.</p>
+      <p class="knobs">Bright · Volume 1 · Treble · Bass · Middle · Master · Drive · Presence · EQ 80 / 240 / 750 / 2.2k / 6.6k</p>
+    </div>
+    <div class="card">
+      <h3>Double Recto <small>6L6</small></h3>
+      <p>The high-gain channel of a big Californian head of the early 1990s: thick, dark and saturated, the wall of rhythm guitars of 1990s and 2000s heavy music. The first switch sets the power amp. <b>Modern</b> leaves it wide open: louder, with bigger lows and more bite, because the speaker is held less tightly. <b>Vintage</b> holds it back: flatter, more in the mids, and quieter. The second switch picks what feeds the tubes: <b>Diodes</b> are stiff and quick, <b>Tubes</b> give way under hard chords when <b>Master</b> is up. There is a lot of bass in there: for tight riffs keep <b>Bass</b> low, or put an overdrive in front with its drive at zero.</p>
+      <p class="knobs">Modern / Vintage · Diodes / Tubes · Gain · Treble · Mid · Bass · Presence · Master</p>
+    </div>
     <p>Each amp shows only the controls its original has. <b>Hi</b> and <b>Lo</b>, over the jack of some amps, are the two inputs: <b>Lo</b> halves the guitar, for hot pickups or more clean room. All amps run into a simulated speaker load, so the power amp reacts to the speaker as it would in a real cabinet. Leave <b>Speaker load</b> on (in the app it is in the bottom bar, in the plugin among the host parameters); switch it off only when a real cabinet follows the amp.</p>
 
   </section>
@@ -146,7 +156,7 @@
     </div>
     <div class="card">
       <h3>Cab</h3>
-      <p>A simulated cabinet, with no file to load. Choose the <b>box</b> (from 1x8 to 4x12), its <b>back</b> (closed is tight, open is airier with less low end), the <b>speaker</b> and the <b>microphone</b>. Drag the microphone in the two pictures, or use the knobs: the cone's centre is bright and its edge dark, close up there is more low end, and turning it with <b>Angle</b> softens the highs. A second microphone is off until you choose one: it goes on the speaker next to the first (or on the same one, in a box with only one), it has its own place, <b>Mic 1 / 2</b> blends the two, and they are always in phase, so moving one never hollows out the sound. <b>Speaker drive</b> is the speaker working hard: turn it up and the lows compress, the sound gets rounder and a little dirtier; switch it off for a cabinet that sounds the same soft and loud, as an IR does. <b>Wood and floor</b>, off by default, lets the box ring a little (<b>Wood</b>) and the sound bounce off the floor (<b>Floor</b>, more audible with the microphone further away). <b>Box volume</b> makes the box smaller or bigger than usual for its speakers. Use it in place of an IR, not together with one. It has its own high-pass and low-pass, off by default.</p>
+      <p>A simulated cabinet, with no file to load. Choose the <b>box</b> (from 1x8 to 4x12, plus <b>4x12 OS</b>, the taller American oversize, with slightly deeper lows), its <b>back</b> (closed is tight, open is airier with less low end), the <b>speaker</b> and the <b>microphone</b>. To start: a closed <b>4x12 OS</b> with <b>Vintage 30</b> for the Double Recto, an open <b>1x12</b> with <b>Black 200</b> or <b>Shadow 90</b> for the Landmark 2C+. Drag the microphone in the two pictures, or use the knobs: the cone's centre is bright and its edge dark, close up there is more low end, and turning it with <b>Angle</b> softens the highs. A second microphone is off until you choose one: it goes on the speaker next to the first (or on the same one, in a box with only one), it has its own place, <b>Mic 1 / 2</b> blends the two, and they are always in phase, so moving one never hollows out the sound. <b>Speaker drive</b> is the speaker working hard: turn it up and the lows compress, the sound gets rounder and a little dirtier; switch it off for a cabinet that sounds the same soft and loud, as an IR does. <b>Wood and floor</b>, off by default, lets the box ring a little (<b>Wood</b>) and the sound bounce off the floor (<b>Floor</b>, more audible with the microphone further away). <b>Box volume</b> makes the box smaller or bigger than usual for its speakers. Use it in place of an IR, not together with one. It has its own high-pass and low-pass, off by default.</p>
     </div>
     <div class="card">
       <h3>IR</h3>
@@ -178,12 +188,17 @@
       <p>A seven-band graphic equalizer as a block of its own, up to two in the chain: before the amp to shape what hits it (a mid push into a drive), or after it to fix the sound. Bands at 100 Hz, 200, 400, 800, 1.6 kHz, 3.2 and 6.4 kHz, each ±15 dB, and a <b>Level</b> of ±15 dB. Drag a fader; double-click it to bring it back to 0 dB. It starts off and flat, and switching it off glides back to flat without a click. It is the same equalizer as the one in Out.</p>
     </div>
     <div class="card">
+      <h3>5-Band EQ</h3>
+      <p>The five sliders of the Landmark 2C+ as a pedal, up to two in the chain, for any amp: 80, 240, 750 Hz, 2.2 and 6.6 kHz, each ±12 dB, and a <b>Level</b> of ±12 dB. The bands are broad, so a few sliders reshape the whole sound: put it after the amp and pull 750 down for a scooped rhythm, or push 750 up in front of an amp for a lead. Drag a slider; double-click it to bring it back to 0 dB. It starts off and flat.</p>
+    </div>
+    <div class="card">
       <h3>3-Band EQ</h3>
       <p>A tone-control pedal, up to two in the chain. <b>Bass</b> is a shelf at 100 Hz, <b>Mid</b> a broad bell at 800 Hz and <b>Treble</b> a shelf at 4 kHz, each ±15 dB around noon (3 dB per knob step), and <b>Level</b> sets the output, also ±15 dB. Before the amp it shapes what the drive sees; after it, it fixes the sound. It starts off and flat.</p>
     </div>
     <div class="card">
       <h3>Out</h3>
       <p>The last stop, after the delay and reverb. A seven-band <b>equalizer</b> (100 Hz, 200, 400, 800, 1.6 kHz, 3.2, 6.4, each ±15 dB, with a <b>Level</b> of ±15 dB), off and flat by default: drag a fader, double-click it to bring it back to 0 dB. After it, a <b>high-pass</b> (20–400 Hz) and a <b>low-pass</b> (2–20 kHz), both off by default, to trim the rumble and fizz of the whole mix. Switching the equalizer off glides every band back to flat, so there is no click.</p>
+      <p>Behind it an <b>output protection</b> looks after your ears and speakers. It keeps the output just under 0 dBFS, so it does not clip, and when a preset or a knob makes the sound much louder all at once it brings the volume up over a second or two instead. Playing harder does not set it off. <b>LIMIT</b>, at the top right, lights up when it is working: if it stays lit, lower <b>Output</b>. It is always on in the app; in the plugin you can turn it off in <b>Settings</b> if you would rather manage the level in your DAW.</p>
     </div>
   </section>
 

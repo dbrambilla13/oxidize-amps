@@ -7,7 +7,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use amp_core::tuner::STRUM_SAMPLES;
-use amp_core::{Calibration, InputCalibrator, OutputCalibrator};
+use amp_core::{Calibration, InputCalibrator, OutputCalibrator, OutputGuard};
+
+use crate::Rig;
 
 const IDLE: u8 = 0;
 const LISTENING: u8 = 1;
@@ -103,6 +105,8 @@ pub struct LevelShared {
     tuner_on: AtomicBool,
     tuner_rate: AtomicU32,
     tuner_ring: Mutex<TunerRing>,
+    /// The output was held down since the window last looked.
+    held: AtomicBool,
 }
 
 impl LevelShared {
@@ -144,6 +148,11 @@ impl LevelShared {
         f32::from_bits(self.tuner_rate.load(Ordering::Relaxed))
     }
 
+    /// Whether the output protection has held the output down since the last call.
+    pub fn take_held(&self) -> bool {
+        self.held.swap(false, Ordering::Relaxed)
+    }
+
     /// A finished calibration's result, once; then back to idle. The Input's first.
     pub fn take_calibration(&self) -> Option<Calibration> {
         if let Some(r) = self.input.take() {
@@ -163,6 +172,9 @@ pub struct LevelStage {
     mute_gain: f32,
     input: InputCalibrator,
     output: OutputCalibrator,
+    guard: OutputGuard,
+    /// The raw guitar's peak in the current block.
+    guitar_peak: f32,
 }
 
 impl LevelStage {
@@ -172,11 +184,19 @@ impl LevelStage {
             mute_gain: 1.0,
             input: InputCalibrator::default(),
             output: OutputCalibrator::default(),
+            guard: OutputGuard::new(sample_rate),
+            guitar_peak: 0.0,
         }
+    }
+
+    /// Forget what was played, as when the host restarts playback.
+    pub fn reset(&mut self) {
+        self.guard.reset();
     }
 
     /// Call with the raw guitar block, before the Input gain and the amp.
     pub fn before(&mut self, raw: &[f32], shared: &LevelShared) {
+        self.guitar_peak = raw.iter().fold(0.0, |m, v| m.max(v.abs()));
         if shared.tuner_on() {
             shared
                 .tuner_rate
@@ -197,6 +217,25 @@ impl LevelStage {
         if self.input.is_running() {
             let result = self.input.feed(raw);
             shared.input.publish(self.input.progress(), result);
+        }
+    }
+
+    /// Call after [`Self::after`], so a calibration hears the level the protection hides. `on`
+    /// false only stops a fault of `rig`, which is then reset.
+    pub fn protect(
+        &mut self,
+        shared: &LevelShared,
+        rig: &mut Rig,
+        on: bool,
+        left: &mut [f32],
+        right: Option<&mut [f32]>,
+    ) {
+        let done = self.guard.process(self.guitar_peak, on, left, right);
+        if done.fault {
+            rig.reset();
+        }
+        if done.held {
+            shared.held.store(true, Ordering::Relaxed);
         }
     }
 
@@ -318,5 +357,32 @@ mod tests {
             "{db}"
         );
         assert_eq!(shared.take_calibration(), None);
+    }
+
+    /// A broken block is muted and the rig restarts clean; the lamp tells of a loud one.
+    #[test]
+    fn protection_resets_a_broken_rig_and_lights_the_lamp() {
+        let shared = LevelShared::default();
+        let mut stage = LevelStage::new(48_000.0);
+        let mut rig = Rig::new(48_000.0);
+        let grid = amp_ui::Grid::default();
+        let mut run = |x: f32, shared: &LevelShared| {
+            let mut block = [x; 64];
+            stage.before(&block, shared);
+            rig.process(&grid, &mut block, None);
+            stage.protect(shared, &mut rig, true, &mut block, None);
+            block
+        };
+        assert_eq!(run(f32::NAN, &shared), [0.0; 64]);
+        let mut heard = 0.0f32;
+        for k in 0..200 {
+            let block = run(if k % 2 == 0 { 0.1 } else { -0.1 }, &shared);
+            assert!(block.iter().all(|v| v.is_finite()));
+            heard = block.iter().fold(heard, |m, v| m.max(v.abs()));
+        }
+        assert!(heard > 0.001, "{heard}");
+        shared.take_held();
+        stage.protect(&shared, &mut rig, true, &mut [2.0; 64], None);
+        assert!(shared.take_held() && !shared.take_held());
     }
 }

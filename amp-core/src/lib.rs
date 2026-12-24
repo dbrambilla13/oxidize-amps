@@ -11,6 +11,7 @@ mod archetype;
 mod cab;
 mod chain;
 mod controls;
+mod curve;
 pub mod delay;
 pub mod eq;
 pub mod filters;
@@ -28,6 +29,7 @@ mod oversample;
 mod pedal;
 mod pentode;
 mod power;
+mod protect;
 pub mod reverb;
 pub mod simcab;
 mod smooth;
@@ -43,7 +45,10 @@ pub use chain::{BrightSwitch, Chain, Jumped};
 pub use compressor::{Compressor, CompressorValues};
 pub use controls::{Bright, Controls};
 pub use delay::{Delay, DelayControls, DelayKind};
-pub use eq::{EqControls, GraphicEq, ToneEq, ToneEqControls};
+pub use eq::{
+    AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, EqControls, FiveBand, GraphicEq, ToneEq,
+    ToneEqControls,
+};
 pub use filters::{FilterControls, OutFilters};
 pub use follower::{CathodeFollower, FollowerValues};
 pub use gate::{GateControls, NoiseGate};
@@ -60,6 +65,7 @@ pub use oversample::{Factor, Oversampler};
 pub use pedal::Pedal;
 pub use pentode::{Ayumi, Koren, Pentode};
 pub use power::{Bias, Depth, PowerAmp, PowerValues, Presence, Transformer};
+pub use protect::{Guarded, OutputGuard};
 pub use reverb::{Reverb, ReverbControls, ReverbKind};
 pub use simcab::{SimCab, SimControl};
 pub use smooth::Smoothed;

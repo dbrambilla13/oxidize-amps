@@ -75,6 +75,14 @@ impl InverterValues {
         ..Self::SUPER_LEAD
     };
 
+    /// Mesa/Boogie Dual Rectifier Rev F: the 1959's pair on a higher supply, behind the Master.
+    pub const RECTIFIED_LEAD: Self = Self {
+        b_plus: 422.0,
+        ra_non: 90e3,
+        c_in: 20e-9,
+        ..Self::LEAD
+    };
+
     /// Fender AB763: a higher supply and a longer tail. Typical values.
     pub const AB763: Self = Self {
         b_plus: 420.0,

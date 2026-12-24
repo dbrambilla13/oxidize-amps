@@ -62,8 +62,16 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("presence", Binding::Amp(Presence)),
             ("master", Binding::Amp(Master)),
             ("resonance", Binding::Amp(Resonance)),
+            ("lead_drive", Binding::Amp(LeadDrive)),
+            ("eq80", Binding::AmpEq(0)),
+            ("eq240", Binding::AmpEq(1)),
+            ("eq750", Binding::AmpEq(2)),
+            ("eq2200", Binding::AmpEq(3)),
+            ("eq6600", Binding::AmpEq(4)),
             ("bright", Binding::Bright),
             ("low_input", Binding::LowInput),
+            ("vintage", Binding::Vintage),
+            ("tube_rectifier", Binding::TubeRectifier),
             ("output", Binding::Output),
         ],
         BlockKind::Cab => &[
@@ -119,6 +127,15 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("mid", Binding::ToneMid),
             ("treble", Binding::ToneTreble),
             ("level", Binding::ToneLevel),
+        ],
+        BlockKind::FiveBand => &[
+            ("on", Binding::FiveBandOn),
+            ("band0", Binding::FiveBand(0)),
+            ("band1", Binding::FiveBand(1)),
+            ("band2", Binding::FiveBand(2)),
+            ("band3", Binding::FiveBand(3)),
+            ("band4", Binding::FiveBand(4)),
+            ("level", Binding::FiveBandLevel),
         ],
         BlockKind::Eq => &[
             ("on", Binding::EqOn),
@@ -217,6 +234,7 @@ fn kind_name(kind: BlockKind) -> &'static str {
         BlockKind::Modulation => "modulation",
         BlockKind::Eq => "eq",
         BlockKind::Tone => "tone",
+        BlockKind::FiveBand => "five_band",
     }
 }
 
@@ -237,6 +255,8 @@ fn archetype_name(a: Archetype) -> &'static str {
         Archetype::ModernHighGain => "modern_high_gain",
         Archetype::AmericanLead => "american_lead",
         Archetype::BoutiqueLead => "boutique_lead",
+        Archetype::CaliforniaLead => "california_lead",
+        Archetype::RectifiedLead => "rectified_lead",
     }
 }
 

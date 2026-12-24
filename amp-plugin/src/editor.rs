@@ -60,6 +60,7 @@ struct Selected {
     modulation: usize,
     eq: usize,
     tone: usize,
+    five_band: usize,
 }
 
 /// The window's own state: the IR folder and the files found in it.
@@ -100,6 +101,8 @@ fn style_of(archetype: Archetype) -> Style {
         Archetype::ModernHighGain => Style::Modern,
         Archetype::AmericanLead => Style::AmericanLead,
         Archetype::BoutiqueLead => Style::BoutiqueLead,
+        Archetype::CaliforniaLead => Style::CaliforniaLead,
+        Archetype::RectifiedLead => Style::RectifiedLead,
     }
 }
 
@@ -152,6 +155,7 @@ impl PluginHost<'_> {
         let modulation = p.modulation(sel.modulation);
         let eq = p.eq_params(sel.eq);
         let tone = p.tone_params(sel.tone);
+        let five_band = p.five_band_params(sel.five_band);
         let sim = p.sim_cab(sel.sim_cab);
         match binding {
             Binding::Amp(control) => Target::Float(match control {
@@ -162,10 +166,14 @@ impl PluginHost<'_> {
                 AmpControl::Presence => &k.presence,
                 AmpControl::Master => &k.master,
                 AmpControl::Resonance => &k.resonance,
+                AmpControl::LeadDrive => &amp.lead_drive,
             }),
+            Binding::AmpEq(i) => Target::Float(amp.eq_band(i)),
             Binding::Output => Target::Float(&k.output_db),
             Binding::SpeakerLoad => Target::Switch(&p.speaker_load),
             Binding::Jumped => Target::Switch(&amp.jumped),
+            Binding::Vintage => Target::Switch(&amp.vintage),
+            Binding::TubeRectifier => Target::Switch(&amp.tube_rectifier),
             Binding::Bright => Target::Bright(&k.bright),
             Binding::LowInput => Target::Switch(&k.low_input),
             Binding::PedalOn => Target::Switch(&pedal.on),
@@ -191,6 +199,9 @@ impl PluginHost<'_> {
             Binding::EqOn => Target::Switch(&eq.on),
             Binding::EqBand(i) => Target::Float(eq.band(i)),
             Binding::EqLevel => Target::Float(&eq.level),
+            Binding::FiveBandOn => Target::Switch(&five_band.on),
+            Binding::FiveBand(i) => Target::Float(five_band.band(i)),
+            Binding::FiveBandLevel => Target::Float(&five_band.level),
             Binding::ToneOn => Target::Switch(&tone.on),
             Binding::ToneBass => Target::Float(&tone.bass),
             Binding::ToneMid => Target::Float(&tone.mid),
@@ -345,6 +356,7 @@ impl Host for PluginHost<'_> {
             BlockKind::Modulation => sel.modulation = copy,
             BlockKind::Eq => sel.eq = copy,
             BlockKind::Tone => sel.tone = copy,
+            BlockKind::FiveBand => sel.five_band = copy,
         }
     }
 
@@ -605,6 +617,8 @@ impl NiceEguiApp for App {
                         if ui.button(label).clicked() {
                             self.tuner.open = !self.tuner.open;
                         }
+                        ui.add_space(12.0);
+                        amp_ui_egui::limit_lamp(ui, levels.take_held());
                     });
                 });
             });
@@ -699,6 +713,23 @@ impl NiceEguiApp for App {
                     &params.input_channel,
                     &[(InputChannel::One, "IN 1"), (InputChannel::Two, "IN 2")],
                 );
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                caption(ui, "OUTPUT PROTECTION");
+                let mut on = params.protect.value();
+                if ui
+                    .checkbox(&mut on, "")
+                    .on_hover_text(
+                        "Holds the output under 0 dBFS and softens sudden jumps in volume. \
+                         Off to leave the level to your DAW",
+                    )
+                    .changed()
+                {
+                    setter.begin_set_parameter(&params.protect);
+                    setter.set_parameter(&params.protect, on);
+                    setter.end_set_parameter(&params.protect);
+                }
             });
             ui.add_space(6.0);
             caption(

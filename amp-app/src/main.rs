@@ -111,6 +111,7 @@ struct Selected {
     modulation: usize,
     eq: usize,
     tone: usize,
+    five_band: usize,
 }
 
 impl App {
@@ -499,6 +500,11 @@ fn eq_band(i: u8) -> usize {
     usize::from(i).min(amp_core::eq::BANDS - 1)
 }
 
+/// The same for the amp's own equalizer and the five-band pedal.
+fn amp_eq_band(i: u8) -> usize {
+    usize::from(i).min(amp_core::AMP_EQ_BANDS - 1)
+}
+
 impl Host for App {
     fn value(&self, binding: Binding) -> f32 {
         let amp = &self.settings.amp;
@@ -519,10 +525,14 @@ impl Host for App {
                 AmpControl::Presence => k.presence / 10.0,
                 AmpControl::Master => k.master / 10.0,
                 AmpControl::Resonance => k.resonance / 10.0,
+                AmpControl::LeadDrive => model.lead_drive / 10.0,
             },
+            Binding::AmpEq(i) => binding.scale().travel(model.eq_db[amp_eq_band(i)]),
             Binding::Output => binding.scale().travel(k.output_db),
             Binding::SpeakerLoad => f32::from(u8::from(amp.speaker_load)),
             Binding::Jumped => f32::from(u8::from(model.jumped)),
+            Binding::Vintage => f32::from(u8::from(model.vintage)),
+            Binding::TubeRectifier => f32::from(u8::from(model.tube_rectifier)),
             Binding::Bright => binding.scale().travel(f32::from(k.bright)),
             Binding::LowInput => f32::from(u8::from(k.low_input)),
             Binding::PedalOn => f32::from(u8::from(pedal.on)),
@@ -558,6 +568,13 @@ impl Host for App {
             Binding::EqOn => f32::from(u8::from(amp.eqs[sel.eq].on)),
             Binding::EqBand(i) => binding.scale().travel(amp.eqs[sel.eq].bands_db[eq_band(i)]),
             Binding::EqLevel => binding.scale().travel(amp.eqs[sel.eq].level_db),
+            Binding::FiveBandOn => f32::from(u8::from(amp.five_bands[sel.five_band].on)),
+            Binding::FiveBand(i) => binding
+                .scale()
+                .travel(amp.five_bands[sel.five_band].bands_db[amp_eq_band(i)]),
+            Binding::FiveBandLevel => binding
+                .scale()
+                .travel(amp.five_bands[sel.five_band].level_db),
             Binding::ToneOn => f32::from(u8::from(amp.tones[sel.tone].on)),
             Binding::ToneBass => amp.tones[sel.tone].bass / 10.0,
             Binding::ToneMid => amp.tones[sel.tone].mid / 10.0,
@@ -610,7 +627,11 @@ impl Host for App {
         let on = value > 0.5;
         match binding {
             Binding::Amp(control) => {
-                let k = amp.model_mut(sel.amp).knobs_mut();
+                let model = amp.model_mut(sel.amp);
+                if control == AmpControl::LeadDrive {
+                    model.lead_drive = knob;
+                }
+                let k = model.knobs_mut();
                 match control {
                     AmpControl::Gain => k.gain = knob,
                     AmpControl::Bass => k.bass = knob,
@@ -619,13 +640,19 @@ impl Host for App {
                     AmpControl::Presence => k.presence = knob,
                     AmpControl::Master => k.master = knob,
                     AmpControl::Resonance => k.resonance = knob,
+                    AmpControl::LeadDrive => {}
                 }
+            }
+            Binding::AmpEq(i) => {
+                amp.model_mut(sel.amp).eq_db[amp_eq_band(i)] = binding.scale().plain(value)
             }
             Binding::Output => {
                 amp.model_mut(sel.amp).knobs_mut().output_db = binding.scale().plain(value);
             }
             Binding::SpeakerLoad => amp.speaker_load = on,
             Binding::Jumped => amp.model_mut(sel.amp).jumped = on,
+            Binding::Vintage => amp.model_mut(sel.amp).vintage = on,
+            Binding::TubeRectifier => amp.model_mut(sel.amp).tube_rectifier = on,
             Binding::Bright => {
                 amp.model_mut(sel.amp).knobs_mut().bright = binding.scale().plain(value) as u8
             }
@@ -676,6 +703,14 @@ impl Host for App {
                 amp.eqs[sel.eq].bands_db[eq_band(i)] = binding.scale().plain(value)
             }
             Binding::EqLevel => amp.eqs[sel.eq].level_db = binding.scale().plain(value),
+            Binding::FiveBandOn => amp.five_bands[sel.five_band].on = on,
+            Binding::FiveBand(i) => {
+                amp.five_bands[sel.five_band].bands_db[amp_eq_band(i)] =
+                    binding.scale().plain(value)
+            }
+            Binding::FiveBandLevel => {
+                amp.five_bands[sel.five_band].level_db = binding.scale().plain(value)
+            }
             Binding::ToneOn => amp.tones[sel.tone].on = on,
             Binding::ToneBass => amp.tones[sel.tone].bass = knob,
             Binding::ToneMid => amp.tones[sel.tone].mid = knob,
@@ -737,6 +772,7 @@ impl Host for App {
             BlockKind::Modulation => self.selected.modulation = copy,
             BlockKind::Eq => self.selected.eq = copy,
             BlockKind::Tone => self.selected.tone = copy,
+            BlockKind::FiveBand => self.selected.five_band = copy,
             BlockKind::Reverb => self.selected.reverb = copy,
         }
     }
@@ -915,6 +951,7 @@ impl eframe::App for App {
                             self.tuner.open = !self.tuner.open;
                         }
                         ui.add_space(12.0);
+                        amp_ui_egui::limit_lamp(ui, self.shared.levels.take_held());
                         meter(ui, "OUT", self.meters.1);
                         ui.add_space(8.0);
                         meter(ui, "IN", self.meters.0);
