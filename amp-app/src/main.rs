@@ -82,6 +82,7 @@ struct App {
     /// The settings dialog (Audio and Presets), taken out of the app while it draws.
     dialog: amp_ui_egui::Dialog,
     tuner: amp_ui_egui::TunerWindow,
+    metronome: amp_ui_egui::MetronomeWindow,
     /// When to reopen the audio streams after stopping them on a settings change.
     pending_restart: Option<Instant>,
     /// Meter readings in dBFS, falling slowly.
@@ -129,6 +130,7 @@ impl App {
             ir_dir,
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
+            metronome: amp_ui_egui::MetronomeWindow::default(),
             pending_restart: None,
             meters: (-90.0, -90.0),
             cpu: 0.0,
@@ -937,6 +939,14 @@ impl eframe::App for App {
                         if ui.button(label).clicked() {
                             self.tuner.open = !self.tuner.open;
                         }
+                        let label = RichText::new("Metronome").color(if self.metronome.open {
+                            ACCENT
+                        } else {
+                            WHITE
+                        });
+                        if ui.button(label).clicked() {
+                            self.metronome.open = !self.metronome.open;
+                        }
                         ui.add_space(12.0);
                         amp_ui_egui::limit_lamp(ui, self.shared.levels.take_held());
                         meter(ui, "OUT", self.meters.1);
@@ -1010,6 +1020,7 @@ impl eframe::App for App {
             .show(ui, |ui| amp_ui_egui::chain(ui, self));
 
         self.tuner.show(&ctx, &self.shared.levels);
+        self.metronome.show(&ctx, &self.shared.levels);
         let mut dialog = std::mem::take(&mut self.dialog);
         dialog.show(&ctx, |ui| self.audio_settings(ui));
         self.dialog = dialog;
@@ -1045,6 +1056,7 @@ mod tests {
             irs: vec!["cab.wav".to_owned()],
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
+            metronome: amp_ui_egui::MetronomeWindow::default(),
             pending_restart: None,
             meters: (-90.0, -90.0),
             cpu: 0.0,
