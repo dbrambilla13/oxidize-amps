@@ -165,8 +165,51 @@ pub struct OperatingPoint {
     pub plate_current: f64,
 }
 
+/// A tube's currents and slopes where it was last evaluated.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Tangent {
+    /// Node voltages there: grid, plate, cathode.
+    at: [f64; 3],
+    /// Plate current with its slopes against Vgk and Vpk.
+    plate: (f64, f64, f64),
+    /// Grid current with its slope.
+    grid: (f64, f64),
+}
+
+impl Tangent {
+    pub(crate) fn new(tube: &Tube, at: [f64; 3]) -> Self {
+        let [g, p, k] = at;
+        Self {
+            at,
+            plate: tube.plate(g - k, p - k),
+            grid: tube.grid(g - k),
+        }
+    }
+
+    /// The currents and slopes at other node voltages, along the tangent.
+    #[inline]
+    pub(crate) fn currents(&self, [g, p, k]: [f64; 3]) -> ((f64, f64, f64), (f64, f64)) {
+        let [g0, p0, k0] = self.at;
+        let vgk = (g - k) - (g0 - k0);
+        let vpk = (p - k) - (p0 - k0);
+        let ((ip, dg, dp), (ig, dig)) = (self.plate, self.grid);
+        ((ip + dg * vgk + dp * vpk, dg, dp), (ig + dig * vgk, dig))
+    }
+
+    /// How far node voltages are from where the tube was evaluated, in volts at the grid.
+    #[inline]
+    pub(crate) fn distance(&self, [g, p, k]: [f64; 3]) -> f64 {
+        let [g0, p0, k0] = self.at;
+        (g - g0)
+            .abs()
+            .max((p - p0).abs() * 0.01)
+            .max((k - k0).abs())
+    }
+}
+
 pub struct TriodeStage {
     v: StageValues,
+    tangent: Tangent,
     t: f64,
     gc: f64,
     gk: f64,
@@ -202,12 +245,13 @@ pub struct TriodeStage {
 const MAX_ITER: usize = 12;
 /// Newton stops after a step this small, in volts. Its error shrinks with the square of the step,
 /// so what is left is far below it: tighter only repeats a finished solve.
-const TOL: f64 = 1e-4;
+const TOL: f64 = 5e-4;
 
 impl TriodeStage {
     pub fn new(values: StageValues, sample_rate: f64) -> Self {
         let mut s = Self {
             v: values,
+            tangent: Tangent::default(),
             b_nominal: values.b_plus,
             r_source: 0.0,
             t: 1.0 / sample_rate,
@@ -302,7 +346,8 @@ impl TriodeStage {
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
         for _ in 0..200 {
-            if self.solve(0.0) < TOL {
+            self.evaluate();
+            if self.step(0.0) < TOL {
                 break;
             }
         }
@@ -368,16 +413,20 @@ impl TriodeStage {
         self.node_a_slope(vin).0
     }
 
-    /// One Newton step from the current node voltages; returns the size of the step.
+    /// Evaluate the tube at the current node voltages.
     #[inline]
-    fn solve(&mut self, vin: f64) -> f64 {
+    fn evaluate(&mut self) {
+        self.tangent = Tangent::new(&self.v.tube, [self.g, self.p, self.k]);
+    }
+
+    /// One Newton step along the tube's tangent; returns how far it lands from where the tube
+    /// was evaluated: the tangent's error is about the square of that.
+    #[inline]
+    fn step(&mut self, vin: f64) -> f64 {
         let v = &self.v;
         let ys = self.y_stopper() + self.gs;
         let (va, dva) = self.node_a_slope(vin);
-        let vgk = self.g - self.k;
-        let vpk = self.p - self.k;
-        let (ip, dip_g, dip_p) = v.tube.plate(vgk, vpk);
-        let (ig, dig) = v.tube.grid(vgk);
+        let ((ip, dip_g, dip_p), (ig, dig)) = self.tangent.currents([self.g, self.p, self.k]);
 
         // Electrode capacitances: currents grid→plate, grid→cathode, plate→cathode.
         let [g_gp, g_gk, g_pk] = self.ge;
@@ -426,22 +475,25 @@ impl TriodeStage {
         let dp = limit(dp, 50.0);
         let dk = limit(dk, 2.0);
         self.g += dg;
-        // Measure the step actually taken: at cutoff the plate sits on B+ and a clamped step
-        // that keeps pushing must count as converged, or every such sample runs MAX_ITER.
-        let p = (self.p + dp).clamp(0.0, v.b_plus);
-        let dp = p - self.p;
-        self.p = p;
+        // Clamped before measuring: at cutoff the plate sits on B+ and a step that keeps pushing
+        // must count as converged, or every such sample runs MAX_ITER.
+        self.p = (self.p + dp).clamp(0.0, v.b_plus);
         self.k += dk;
-        dg.abs().max(dp.abs() * 0.01).max(dk.abs())
+        self.tangent.distance([self.g, self.p, self.k])
     }
 
     /// Process one sample: input volts in, plate volts relative to the operating point out.
     #[inline]
     pub fn process(&mut self, vin: f64) -> f64 {
+        // The first step reuses the last sample's tangent: from one sample to the next the tube
+        // moves so little that it saves an evaluation nearly every time.
+        let mut distance = self.step(vin);
         for _ in 0..MAX_ITER {
-            if self.solve(vin) < TOL {
+            if distance < TOL {
                 break;
             }
+            self.evaluate();
+            distance = self.step(vin);
         }
         // Update the capacitor histories from the converged voltages.
         let va = self.node_a(vin);
