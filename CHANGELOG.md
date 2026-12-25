@@ -6,6 +6,10 @@ it for players, in English.
 
 ## 0.5.0-beta.2
 
+- **Lighter amps**: the high-gain amps take about a third less CPU than in the last beta, with the
+  same sound.
+- **Oversampling** in **Settings**: 96, 192 (as before) or 384 kHz inside. Lower takes about half the
+  CPU, higher is cleaner on high notes with a lot of gain. You can change it while you play.
 - **Metronome** in the app and the plugin (button at the top right, next to the Tuner): a wind-up
   metronome whose pendulum swings with the click. Slide its weight to set the tempo, from 30 to
   300 bpm, or type it or tap it; 1 to 12 beats per bar with a higher first beat, and its own volume.

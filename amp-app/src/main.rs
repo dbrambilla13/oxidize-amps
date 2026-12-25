@@ -17,9 +17,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use amp_core::{Archetype, Calibration, SimCab};
+use amp_core::{Archetype, Calibration, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
+use amp_ui_egui::OVERSAMPLING_HINT;
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use eframe::egui::{self, RichText};
 
@@ -437,6 +438,14 @@ impl App {
                     });
                 ui.end_row();
             });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            caption(ui, "OVERSAMPLING");
+            for (i, rate) in (0..).zip(Oversampling::ALL) {
+                ui.selectable_value(&mut self.settings.amp.oversampling, i, rate.name());
+            }
+            caption(ui, OVERSAMPLING_HINT);
+        });
         // A device with fewer channels than the saved choice: fall back to the first.
         if a.input_channel >= in_channels {
             a.input_channel = 0;

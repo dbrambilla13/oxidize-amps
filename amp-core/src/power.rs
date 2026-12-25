@@ -1136,14 +1136,13 @@ impl PowerAmp {
                 }
                 if !(next > lo && next < hi) {
                     hard = true;
-                    next = if lo.is_finite() && hi.is_finite() {
-                        0.5 * (lo + hi)
-                    } else {
-                        next.clamp(x - MAX_STEP, x + MAX_STEP)
-                    };
-                } else {
-                    next = next.clamp(x - MAX_STEP, x + MAX_STEP);
+                    if lo.is_finite() && hi.is_finite() {
+                        next = 0.5 * (lo + hi);
+                    }
                 }
+                // Constant bounds: `clamp` panics on NaN ones, and a broken state is for the guard
+                // at the end of `process` to clear.
+                next = x + (next - x).clamp(-MAX_STEP, MAX_STEP);
             }
             let step = next - x;
             x = next;

@@ -3,9 +3,10 @@
 //! and pan. The plugin and the app share it.
 
 use amp_core::{
-    AMP_EQ_BANDS, Amp, Controls, Delay, DelayControls, EqControls, Fader, FilterControls,
+    AMP_EQ_BANDS, Amp, Controls, Delay, DelayControls, EqControls, Factor, Fader, FilterControls,
     GateControls, GraphicEq, Modulation, ModulationControls, NoiseGate, OutFilters,
-    OverdriveControls, PathControls, Pedal, Reverb, ReverbControls, ToneEq, ToneEqControls,
+    OverdriveControls, Oversampling, PathControls, Pedal, Reverb, ReverbControls, ToneEq,
+    ToneEqControls,
 };
 use amp_ui::{BlockKind, Grid, Step, grid::MAX_ROWS};
 
@@ -41,6 +42,8 @@ pub struct RigControls {
     /// Input trim in dB, shared by every pedal and amp: brings the interface to a guitar's
     /// volts.
     pub input_db: f32,
+    /// The internal rate of every pedal and amp.
+    pub oversampling: Oversampling,
     pub pedals: [OverdriveControls; PEDALS],
     /// Each amp's controls. Their gate, overdrive and Input are not read: the rig's own count.
     pub amps: [Controls; AMPS],
@@ -69,6 +72,7 @@ impl Default for RigControls {
         Self {
             gate: GateControls::default(),
             input_db: Controls::default().input_db,
+            oversampling: Oversampling::default(),
             pedals: [OverdriveControls::default(); PEDALS],
             amps: [Controls::default(); AMPS],
             cabs_on: [true; CAB_STAGES],
@@ -99,6 +103,8 @@ pub struct Rig {
     pub tones: [ToneEq; TONES],
     pub five_bands: [GraphicEq<AMP_EQ_BANDS>; FIVE_BANDS],
     cabs_on: [bool; CAB_STAGES],
+    sample_rate: f32,
+    oversampling: Oversampling,
     /// The Out block's equalizer and filters, left and right.
     out_eq: [GraphicEq; 2],
     out_filters: [OutFilters; 2],
@@ -134,6 +140,8 @@ impl Rig {
             tones: std::array::from_fn(|_| ToneEq::new(sample_rate)),
             five_bands: std::array::from_fn(|_| GraphicEq::five_band(sample_rate)),
             cabs_on: [true; CAB_STAGES],
+            sample_rate,
+            oversampling: Oversampling::default(),
             out_eq: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
@@ -152,15 +160,15 @@ impl Rig {
 
     /// Off the audio thread. Keeps the cabinets, which the caller loads for the rate.
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        self.sample_rate = sample_rate;
         self.gate.set_sample_rate(sample_rate);
         for amp in &mut self.amps {
             amp.set_sample_rate(sample_rate);
         }
-        let factor = self.amps[0].oversampling();
         for pedal in &mut self.pedals {
             pedal.set_sample_rate(sample_rate);
-            pedal.set_oversampling(factor);
         }
+        self.set_oversampling(self.oversampling);
         for cab in &mut self.cabs {
             cab.set_sample_rate(sample_rate);
         }
@@ -196,13 +204,26 @@ impl Rig {
         self.reset();
     }
 
-    /// Real-time safe. A change of an amp's style (or its jumped channels) rebuilds its stages,
-    /// which is not glitch-free: it waits for the same fade as a grid change.
+    /// Real-time safe, but clears the amps and pedals: change it while silent.
+    fn set_oversampling(&mut self, oversampling: Oversampling) {
+        self.oversampling = oversampling;
+        let factor = Factor::for_quality(self.sample_rate, oversampling);
+        for amp in &mut self.amps {
+            amp.set_oversampling(factor);
+        }
+        for pedal in &mut self.pedals {
+            pedal.set_oversampling(factor);
+        }
+    }
+
+    /// Real-time safe. A change of an amp's style (or its jumped channels) or of the oversampling
+    /// rebuilds stages, which is not glitch-free: it waits for the same fade as a grid change.
     pub fn set_controls(&mut self, rig: &RigControls) {
-        let rebuilds = self.amps.iter().zip(rig.amps).any(|(amp, c)| {
-            let now = amp.controls();
-            now.archetype != c.archetype || now.jumped != c.jumped
-        });
+        let rebuilds = rig.oversampling != self.oversampling
+            || self.amps.iter().zip(rig.amps).any(|(amp, c)| {
+                let now = amp.controls();
+                now.archetype != c.archetype || now.jumped != c.jumped
+            });
         if self.active.is_some() && (self.held.is_some() || rebuilds) {
             self.held = Some(*rig);
             self.next.get_or_insert(self.active.unwrap_or_default());
@@ -212,6 +233,7 @@ impl Rig {
     }
 
     fn apply_controls(&mut self, rig: &RigControls) {
+        self.set_oversampling(rig.oversampling);
         self.gate.set_controls(rig.gate);
         for (pedal, c) in self.pedals.iter_mut().zip(rig.pedals) {
             pedal.set_controls(c, rig.input_db);
@@ -653,9 +675,10 @@ mod tests {
         assert_eq!(gain([false, false, false, true]), 3.0);
     }
 
-    /// A preset that changes an amp's style rebuilds its stages: the fade must hide it.
+    /// A preset that changes an amp's style, or the oversampling changed while playing, rebuilds
+    /// the stages: the fade must hide it.
     #[test]
-    fn changing_an_amp_style_does_not_jump() {
+    fn rebuilding_the_amps_does_not_jump() {
         let on = |archetype| {
             let amp = Controls {
                 archetype,
@@ -668,19 +691,29 @@ mod tests {
             }
         };
         let (a, b) = (on(Archetype::AmericanClean), on(Archetype::BritishLead));
-        let mut rig = Rig::new(48_000.0);
-        let grid = Grid::default();
+        let low = RigControls {
+            oversampling: Oversampling::Low,
+            ..a
+        };
         let x: Vec<f32> = (0..96_000)
             .map(|i| 0.3 * (i as f32 * 0.0586).sin())
             .collect();
-        let mut y = x.clone();
-        for (k, chunk) in y.chunks_mut(480).enumerate() {
-            rig.set_controls(if k < 100 { &a } else { &b });
-            rig.process(&grid, chunk, None);
+        for b in [b, low] {
+            let mut rig = Rig::new(48_000.0);
+            let grid = Grid::default();
+            let mut y = x.clone();
+            for (k, chunk) in y.chunks_mut(480).enumerate() {
+                rig.set_controls(if k < 100 { &a } else { &b });
+                rig.process(&grid, chunk, None);
+            }
+            assert_eq!(
+                rig.amps[0].oversampling(),
+                Factor::for_quality(48_000.0, b.oversampling)
+            );
+            let step = |r: &[f32]| r.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+            let steady = step(&y[30_000..40_000]).max(step(&y[80_000..]));
+            assert!(step(&y[40_000..80_000]) <= steady * 1.5, "{steady}");
         }
-        let step = |r: &[f32]| r.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
-        let steady = step(&y[30_000..40_000]).max(step(&y[80_000..]));
-        assert!(step(&y[40_000..80_000]) <= steady * 1.5, "{steady}");
     }
 
     /// An empty grid, amp off: the guitar reaches both sides as it came in.

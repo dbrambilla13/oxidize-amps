@@ -18,13 +18,14 @@ use nice_plug_egui::{
 };
 
 use crate::{
-    AmpParams, BrightSwitch, DelayType, InputChannel, ModType, PedalType, ReverbType, Style,
+    AmpParams, BrightSwitch, DelayType, InputChannel, InternalRate, ModType, PedalType, ReverbType,
+    Style,
 };
-use amp_core::{Archetype, Calibration};
+use amp_core::{Archetype, Calibration, Oversampling};
 use amp_ir::{self as cab, CAB_STAGES, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
-use amp_ui_egui::{Dialog, MetronomeWindow, PresetBar, TunerWindow};
+use amp_ui_egui::{Dialog, MetronomeWindow, OVERSAMPLING_HINT, PresetBar, TunerWindow};
 
 const BAR_H: f32 = 48.0;
 const MARGIN: f32 = 16.0;
@@ -726,6 +727,21 @@ impl NiceEguiApp for App {
                     &params.input_channel,
                     &[(InputChannel::One, "IN 1"), (InputChannel::Two, "IN 2")],
                 );
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                caption(ui, "OVERSAMPLING");
+                choices(
+                    ui,
+                    setter,
+                    &params.oversampling,
+                    &[
+                        (InternalRate::Low, Oversampling::Low.name()),
+                        (InternalRate::Standard, Oversampling::Standard.name()),
+                        (InternalRate::High, Oversampling::High.name()),
+                    ],
+                );
+                caption(ui, OVERSAMPLING_HINT);
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {

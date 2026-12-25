@@ -54,8 +54,42 @@ impl Factor {
         }
     }
 
+    /// [`Factor::for_rate`], halved or doubled by the player's choice.
+    pub fn for_quality(sample_rate: f32, quality: Oversampling) -> Self {
+        let ratio = Self::for_rate(sample_rate).ratio();
+        let ratio = match quality {
+            Oversampling::Low => ratio / 2,
+            Oversampling::Standard => ratio,
+            Oversampling::High => ratio * 2,
+        };
+        // From 176.4 kHz the host's own rate is the lowest there is.
+        Self::from_ratio(ratio).unwrap_or(Factor::X1)
+    }
+
     fn stages(self) -> usize {
         self.ratio().trailing_zeros() as usize
+    }
+}
+
+/// How fast the amps and pedals run inside, the player's trade between CPU and aliasing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Oversampling {
+    Low,
+    #[default]
+    Standard,
+    High,
+}
+
+impl Oversampling {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Standard, Self::High];
+
+    /// The internal rate, for a host at 48 or 96 kHz.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "96 kHz",
+            Self::Standard => "192 kHz",
+            Self::High => "384 kHz",
+        }
     }
 }
 
@@ -317,6 +351,20 @@ mod tests {
             let c = design(n, tbw);
             assert!(c.iter().all(|&v| v > 0.0 && v < 1.0), "{c:?}");
             assert!(c.windows(2).all(|w| w[0] < w[1]), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn quality_sets_the_internal_rate() {
+        for (rate, ratios) in [
+            (48_000.0, [2, 4, 8]),
+            (96_000.0, [1, 2, 4]),
+            (192_000.0, [1, 1, 2]),
+        ] {
+            assert_eq!(
+                Oversampling::ALL.map(|q| Factor::for_quality(rate, q).ratio()),
+                ratios
+            );
         }
     }
 

@@ -132,6 +132,23 @@ rejection above 130 dB. On a hard-driven 5 kHz sine the worst alias goes from �
 (without) to −87 dB (4×). The last value is the residue at 23 kHz, in the transition band
 and inaudible.
 
+**The player's choice** (`Oversampling`, in Settings): 96, 192 (default) or 384 kHz inside, half or
+twice `Factor::for_rate`. `Rig` changes it behind the same fade as a grid change. It is not in
+presets, since it depends on the computer, and the plugin's parameter cannot be automated. Measured
+on steady notes: what is not a harmonic of the note, below 20 kHz and against the whole signal.
+
+| Amp, 0.3 V in, Gain 5 | Note | 96 kHz | 192 kHz | 384 kHz |
+| --- | --- | --- | --- | --- |
+| Blackface Twin | 220 Hz | −72 dB | −89 dB | −110 dB |
+| Blackface Twin | 1318 Hz | −53 dB | −72 dB | −94 dB |
+| Solo 100 | 220 Hz | −60 dB | −80 dB | −102 dB |
+| Solo 100 | 1318 Hz | −35 dB | −55 dB | −76 dB |
+| Lead 6160 | 1318 Hz | −10 dB | −48 dB | −56 dB |
+
+Each doubling buys roughly 10 to 25 dB. The circuits' own steps count too, not only the
+folding: at 96 kHz the Lead 6160 breaks into a tone that is not in the note. That is why 192 kHz
+stays the default.
+
 `Amp` hands each block to the oversampler in 256-sample pieces, and the non-linear stages
 run in the high-rate closure.
 
@@ -452,13 +469,9 @@ steeper than the Gain: about −30 dB at noon).
   Chime. There the cathode voltage rises with the mean current and the stage compresses on
   long notes.
 - **Feedback**: the output returns to the inverter's input **in the same sample**, solved
-  with the secant method. One sample of delay makes the loop unstable: I tried. β is
-  computed from the open-loop gain at rest, so the gain reduction is the design's. Starting
-  from the linear prediction and the previous sample's slope almost always closes in two
-  evaluations. The tolerance is 10 µV plus 10⁻⁴ of the output: tight at rest (a fixed 1 mV
-  tolerance left a residue at −113 dBFS in silence), loose on large swings, where it saves
-  evaluations. With the new inverter and this tolerance the Crunch costs 15% less than
-  before.
+  in the output's own Newton ("Real time"). One sample of delay makes the loop unstable: I tried. β is
+  computed from the open-loop gain at rest, so the gain reduction is the design's. The last
+  step's tolerance is 0.1 mV plus 10⁻³ of the output, and the error left is about its square.
 - **Presence**: with feedback it reduces the feedback above 2 kHz (by up to 90%). On the
   Chime, which has no feedback, it opens a treble-cut filter on the difference between the
   inverter's two outputs (the Cut sits between the two plates): it is the Cut in reverse.
@@ -981,7 +994,7 @@ saved in presets. With it off the lamp stays dark.
   that stays put (under the tolerance) has found the root even on an end of the interval: it
   used to count as leaving it, and the whole interval was bisected down to the tolerance, up
   to 30 extra steps on the worst samples. Each
-  Newton starts from the feedback secant's guess, not from the previous sample's output.
+  solve starts from the last three samples' output, extrapolated.
   Below 0 V the plate current is flat and so is its derivative: it used not to be, and
   Newton slowed down at flyback moments.
 - **Protection**: if the power amp's state ever became non-finite, it is reset instead of
@@ -1014,6 +1027,16 @@ saved in presets. With it off the lamp stays dark.
   of the last step). The tubes' currents that load the supply come from the output solve itself:
   they were computed again with the screens one step from the last sample's, which cost two more
   tube evaluations and was off by −66 dB on a Solo 100 with everything at 10.
+- **One Newton for the power amp** (`PowerAmp::solve_loop`): the feedback loop used to be a secant
+  search around the output stage's Newton, itself around the screens'. Now each iteration carries all
+  three, with the phase inverter's and the grids' slopes in the residual's: it still rises strictly
+  with the output, so the bracket and bisection work as before. About a quarter off the whole amp,
+  and closer to the exact solution at noon.
+- **Tangents in the preamp** (`Tangent` in `triode.rs`): a stage's first step reuses the currents and
+  slopes from where its tube was last evaluated, and it stops once it lands close enough to that
+  point. Most samples save one evaluation.
+- **Tried, no gain**: inlined approximations of `exp` and `ln` (the library's are as fast), fewer
+  divisions in the triode's step (1%), AVX2 and FMA code (nothing consistent).
 - **Stress test** (`survives_hard_attacks_flat_out`): loud chords, everything at 10, with the
   speaker, in the three styles: output finite, bounded and never silent. It found two
   divergences, now fixed. `Speaker load` off returns to the resistive load.
