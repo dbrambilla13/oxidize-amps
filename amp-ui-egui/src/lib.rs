@@ -429,7 +429,9 @@ fn toggle(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
     caption(d, xf, rect, control.label, None, WHITE);
 }
 
-/// A row of named positions: the chosen one outlined and lit, a click on another picks it.
+/// Named positions. Two or three are a rocker switch: a box with a lever that fills the chosen
+/// slot, the names stacked beside it in `shown` order (the chosen one lit). A longer list is a
+/// row of cells. A click on a name or on its slot picks it.
 fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
     let Some(binding) = control.binding else {
         return;
@@ -440,18 +442,52 @@ fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
     let scale = binding.scale();
     let rect = xf.r(control.rect);
     let chosen = scale.plain(host.value(binding)) as usize;
+    let rocker = names.len() <= 3;
+    let slot = xf.s(10.0);
+    // The rocker's slots are as tall as `slot`, centred on the control's rectangle.
+    let top = rect.center().y - slot * names.len() as f32 / 2.0;
+    let body = Rect::from_min_size(
+        pos2(rect.left(), top),
+        vec2(xf.s(14.0), slot * names.len() as f32),
+    );
     let w = rect.width() / names.len() as f32;
+    let mut hovered_any = false;
     for (i, name) in names.iter().enumerate() {
-        let cell = Rect::from_min_size(
-            pos2(rect.left() + i as f32 * w, rect.top()),
-            vec2(w, rect.height()),
-        )
-        .shrink2(vec2(xf.s(1.5), 0.0));
+        let cell = if rocker {
+            Rect::from_min_size(
+                pos2(body.left(), top + i as f32 * slot),
+                vec2(rect.right() - body.left(), slot),
+            )
+        } else {
+            Rect::from_min_size(
+                pos2(rect.left() + i as f32 * w, rect.top()),
+                vec2(w, rect.height()),
+            )
+            .shrink2(vec2(xf.s(1.5), 0.0))
+        };
         let response = interact(ui, d, cell, id.with(i), Sense::click());
         if response.as_ref().is_some_and(Response::clicked) && i != chosen {
             gesture(host, binding, scale.travel(i as f32));
         }
         let hovered = response.as_ref().is_some_and(Response::hovered);
+        hovered_any |= hovered;
+        if rocker {
+            let ink = if i == chosen {
+                ACCENT
+            } else if hovered {
+                WHITE
+            } else {
+                GREY
+            };
+            d.p.text(
+                pos2(body.right() + xf.s(5.0), cell.center().y),
+                Align2::LEFT_CENTER,
+                name,
+                xf.font(8.5),
+                ink,
+            );
+            continue;
+        }
         let (edge, ink) = if i == chosen {
             (WHITE, ACCENT)
         } else if hovered {
@@ -459,8 +495,6 @@ fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
         } else {
             (DIM, GREY)
         };
-        // On the grille, the cloth must not run through the name.
-        d.p.rect_filled(cell, CornerRadius::same(2), BLACK);
         d.p.rect_stroke(
             cell,
             CornerRadius::same(2),
@@ -474,6 +508,20 @@ fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
             xf.font(8.5),
             ink,
         );
+    }
+    if rocker {
+        let edge = if hovered_any { ACCENT } else { WHITE };
+        d.p.rect_stroke(
+            body,
+            CornerRadius::same(2),
+            Stroke::new(xf.s(1.5), edge),
+            StrokeKind::Inside,
+        );
+        let lever = Rect::from_min_size(
+            pos2(body.left(), top + chosen as f32 * slot),
+            vec2(body.width(), slot),
+        );
+        d.p.rect_filled(lever.shrink(xf.s(2.5)), CornerRadius::ZERO, WHITE);
     }
 }
 
