@@ -29,8 +29,8 @@ pub struct Chain {
     /// into the second stage's own coupling capacitor.
     pub volume: Option<VolumeValues>,
     pub stack: ToneStackValues,
-    /// The Bright switch. Only with no [`Chain::volume`] network, whose bright capacitor is
-    /// always in.
+    /// The Bright switch. With a [`Chain::volume`] network, a capacitor it adds to it
+    /// ([`crate::Volume::set_bright`]).
     pub bright: Option<BrightSwitch>,
     /// Has a low-sensitivity input: two 68k resistors halve the guitar. shortcut: the pickup's
     /// extra loading (136k instead of 1M) is left out, the DI was recorded into a high
@@ -96,6 +96,16 @@ const RECTIFIED_GAIN: VolumeValues = VolumeValues {
     c_bright: 1e-9,
     r_mix: 519e3,
     c_mix: 2.08e-9,
+    r_other: 10e6,
+    ..VolumeValues::LEAD
+};
+
+/// The American Lead's normal volume, on Crunch.
+const NORMAL_VOLUME: VolumeValues = VolumeValues {
+    c_couple: 20e-9,
+    pot: (500e3, Taper::Log),
+    c_bright: 0.0,
+    c_mix: 0.0,
     r_other: 10e6,
     ..VolumeValues::LEAD
 };
@@ -571,6 +581,7 @@ impl Chain {
             c_mix: 0.0,
             r_other: 475e3,
             c_other: 20e-12,
+            r_shunt: f64::INFINITY,
             mixer_first: false,
             normal: None,
         }),
@@ -713,6 +724,116 @@ impl Chain {
         ..Self::RECTIFIED_ORANGE
     };
 
+    /// The American Lead's normal channel on Crunch, from the drawing of March 1996: the first
+    /// triode is the other channel's, then 470k into the channel's own 500k volume, V1a (100k,
+    /// 2.2k unbypassed) hanging straight off it, 2.2M ∥ 120 pF over 330k, and V3b with its
+    /// follower, where the two channels meet. The Bright switch puts 470 pF across the 470k (the
+    /// drawing has them on two throws of a switch, which would leave no lows at all).
+    pub const AMERICAN_NORMAL: Self = Self {
+        v1: StageValues {
+            b_plus: 359.0,
+            ..Self::AMERICAN_LEAD.v1
+        },
+        v2: StageValues {
+            rk: 2.2e3,
+            ck: 0.0,
+            cin: 0.0,
+            r_stopper: 0.0,
+            b_plus: 359.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        v3: Some(StageValues {
+            ra: 220e3,
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: 20e-9,
+            r_leak: 2.53e6,
+            r_stopper: 287e3 + 220e3,
+            divider: 330.0 / 2530.0,
+            c_divider: 120e-12,
+            b_plus: 378.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: None,
+        follower: Some(FollowerValues {
+            b_plus: 378.0,
+            r_series: 55e3,
+            ..FollowerValues::ECC83_FOLLOWER
+        }),
+        volume: Some(NORMAL_VOLUME),
+        bright: Some(BrightSwitch {
+            pf: [470.0, 470.0],
+            taper: 100.0,
+        }),
+        level_db: 1.77,
+        ..Self::AMERICAN_LEAD
+    };
+
+    /// The same on Clean: another 470k in series, and 39k from the top of the volume to ground.
+    pub const AMERICAN_NORMAL_CLEAN: Self = Self {
+        volume: Some(VolumeValues {
+            source: NORMAL_VOLUME.source + 470e3,
+            r_shunt: 39e3,
+            ..NORMAL_VOLUME
+        }),
+        level_db: 19.41,
+        ..Self::AMERICAN_NORMAL
+    };
+
+    /// The Boutique Lead's channel 1: the shared first triode, then its own Gain pot and one hot
+    /// stage (820 ohm, bypassed) into the follower. No drawing is public; the coupling capacitor,
+    /// the pot's curve and the bypass are the ones NAM captures at Gain 2 to 10 agree with.
+    pub const BOUTIQUE_PLEXI: Self = Self {
+        v2: StageValues {
+            rk: 820.0,
+            ck: 0.68e-6,
+            cin: 0.0,
+            r_stopper: 0.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        v3: None,
+        volume: Some(VolumeValues {
+            pot: (1e6, Taper::Curve(30.0)),
+            c_couple: 2.2e-9,
+            c_bright: 0.0,
+            r_mix: 1e3,
+            c_mix: 0.0,
+            r_other: 10e6,
+            mixer_first: false,
+            ..VolumeValues::LEAD
+        }),
+        bright: Some(BrightSwitch {
+            pf: [100.0, 500.0],
+            taper: 100.0,
+        }),
+        level_db: 10.97,
+        ..Self::BOUTIQUE_LEAD
+    };
+
+    /// The California Lead's rhythm channel: the clean pair the two share, then 3.3M ∥ 20 pF over
+    /// 680k ∥ 47 pF straight into the recovery triode (100k, 1k), which the lead circuit reaches at
+    /// millivolts and this channel can overdrive. shortcut: its cathode is bypassed at all
+    /// frequencies and the 3.9 dB it takes off the lows come after it, in [`crate::FiveBand`]; give
+    /// the stage its 0.47 µF, and the equalizer no shelf, if pushed lows should clip later.
+    pub const CALIFORNIA_RHYTHM: Self = Self {
+        v3: Some(StageValues {
+            rk: 1e3,
+            cin: 47e-9,
+            r_leak: 3.98e6,
+            r_stopper: 563.8e3,
+            divider: 680.0 / 3980.0,
+            c_divider: 20e-12,
+            c_grid: 47e-12,
+            b_plus: 405.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: None,
+        v5: None,
+        lead_drive: None,
+        level_db: 15.45,
+        ..Self::CALIFORNIA_LEAD
+    };
+
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
         self.v5.or(self.v4).or(self.v3).unwrap_or(self.v2)
@@ -787,6 +908,7 @@ impl Chain {
             c_mix: 0.0,
             r_other: 4.7e6,
             c_other: 20e-12,
+            r_shunt: f64::INFINITY,
             mixer_first: false,
             normal: None,
         }),
@@ -830,9 +952,18 @@ impl Chain {
         }
     }
 
-    /// The chain of one of the archetype's channels: the main one's where there is no other.
+    /// The chain of one of the archetype's channels: the main one's where there is no
+    /// other, the second one's where it has no Clean switch.
     pub fn for_channel(archetype: Archetype, channel: Channel) -> Self {
         match (archetype, channel) {
+            (Archetype::AmericanLead, Channel::Second) => Self::AMERICAN_NORMAL,
+            (Archetype::AmericanLead, Channel::SecondClean) => Self::AMERICAN_NORMAL_CLEAN,
+            (Archetype::BoutiqueLead, Channel::Second | Channel::SecondClean) => {
+                Self::BOUTIQUE_PLEXI
+            }
+            (Archetype::CaliforniaLead, Channel::Second | Channel::SecondClean) => {
+                Self::CALIFORNIA_RHYTHM
+            }
             (Archetype::RectifiedLead, Channel::Second) => Self::RECTIFIED_ORANGE,
             (Archetype::RectifiedLead, Channel::SecondClean) => Self::RECTIFIED_ORANGE_CLEAN,
             _ => Self::for_archetype(archetype),

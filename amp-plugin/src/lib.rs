@@ -380,12 +380,13 @@ impl AmpKnobs {
     fn new(prefix: &str, style: Style) -> Self {
         let name = |n: &str| format!("{prefix}{n}");
         let chain = Chain::for_archetype(style.into());
+        let second = Chain::for_channel(style.into(), Channel::Second);
         let mut resonance = knob_at(&name("Resonance"), 0.0);
         if chain.power.depth.is_none() {
             resonance = resonance.hide();
         }
         let mut bright = EnumParam::new(name("Bright"), BrightSwitch::Off);
-        if chain.bright.is_none() {
+        if chain.bright.is_none() && second.bright.is_none() {
             bright = bright.hide();
         }
         let mut low_input = BoolParam::new(name("Low input"), false);
@@ -455,7 +456,36 @@ impl ChannelKnobs {
             AmpControl::Treble => &self.treble,
             AmpControl::Presence => &self.presence,
             AmpControl::Master => &self.master,
-            AmpControl::Gain | AmpControl::Resonance | AmpControl::LeadDrive => &self.gain,
+            AmpControl::Gain
+            | AmpControl::Resonance
+            | AmpControl::LeadDrive
+            | AmpControl::LeadMaster => &self.gain,
+        }
+    }
+}
+
+/// The same where the two channels share the tone controls.
+#[derive(Params)]
+struct GainAndMaster {
+    #[id = "gain"]
+    gain: FloatParam,
+    #[id = "master"]
+    master: FloatParam,
+}
+
+impl GainAndMaster {
+    fn new(name: &str) -> Self {
+        Self {
+            gain: knob(&format!("{name} Gain")),
+            master: knob(&format!("{name} Master")),
+        }
+    }
+
+    fn knob(&self, control: AmpControl) -> Option<&FloatParam> {
+        match control {
+            AmpControl::Gain => Some(&self.gain),
+            AmpControl::Master => Some(&self.master),
+            _ => None,
         }
     }
 }
@@ -487,11 +517,28 @@ struct AmpBlock {
     american_lead: AmpKnobs,
     #[nested(id_prefix = "boutique_lead", group = "Little Box")]
     boutique_lead: AmpKnobs,
+    /// Solo 100's channel switch, and its normal channel's knobs and Clean switch.
+    #[id = "american_lead_channel"]
+    american_channel: BoolParam,
+    #[nested(id_prefix = "american_lead_ch2", group = "Solo 100 Normal")]
+    american_ch2: GainAndMaster,
+    #[id = "american_lead_ch2_clean"]
+    american_clean: BoolParam,
+    /// Little Box's channel switch, and its channel 1's knobs.
+    #[id = "boutique_lead_channel"]
+    boutique_channel: BoolParam,
+    #[nested(id_prefix = "boutique_lead_ch2", group = "Little Box Channel 1")]
+    boutique_ch2: GainAndMaster,
     #[nested(id_prefix = "california_lead", group = "Landmark 2C+")]
     california_lead: AmpKnobs,
-    /// Landmark 2C+'s second gain pot and its five-band equalizer.
+    /// Landmark 2C+'s channel switch, the lead circuit's two knobs and the five-band equalizer.
+    #[id = "california_lead_channel"]
+    california_channel: BoolParam,
     #[id = "lead_drive"]
     lead_drive: FloatParam,
+    /// Not `lead_master`: that is Brit 800's Master.
+    #[id = "california_lead_volume"]
+    lead_master: FloatParam,
     #[id = "amp_eq80"]
     eq80: FloatParam,
     #[id = "amp_eq240"]
@@ -537,8 +584,15 @@ impl AmpBlock {
             modern: AmpKnobs::new(prefix, Style::Modern),
             american_lead: AmpKnobs::new(prefix, Style::AmericanLead),
             boutique_lead: AmpKnobs::new(prefix, Style::BoutiqueLead),
+            american_channel: BoolParam::new(name("Normal channel"), false),
+            american_ch2: GainAndMaster::new(&name("Normal")),
+            american_clean: BoolParam::new(name("Normal clean"), false),
+            boutique_channel: BoolParam::new(name("Channel 1"), false),
+            boutique_ch2: GainAndMaster::new(&name("Channel 1")),
             california_lead: AmpKnobs::new(prefix, Style::CaliforniaLead),
+            california_channel: BoolParam::new(name("Rhythm channel"), false),
             lead_drive: knob(&name("Lead Drive")),
+            lead_master: knob(&name("Lead Master")),
             eq80: band(0),
             eq240: band(1),
             eq750: band(2),
@@ -568,6 +622,27 @@ impl AmpBlock {
             Style::BoutiqueLead => &self.boutique_lead,
             Style::CaliforniaLead => &self.california_lead,
             Style::RectifiedLead => &self.rectified_lead,
+        }
+    }
+
+    /// `style`'s second channel on, and its Clean switch. An amp with one channel, or without the
+    /// switch, ignores the Double Recto's ([`Chain::for_channel`]).
+    fn channel(&self, style: Style) -> [&BoolParam; 2] {
+        match style {
+            Style::AmericanLead => [&self.american_channel, &self.american_clean],
+            Style::BoutiqueLead => [&self.boutique_channel, &self.rectified_clean],
+            Style::CaliforniaLead => [&self.california_channel, &self.rectified_clean],
+            _ => [&self.rectified_channel, &self.rectified_clean],
+        }
+    }
+
+    /// The second channel's own knob; `None` where the two channels share it.
+    fn second(&self, style: Style, control: AmpControl) -> Option<&FloatParam> {
+        match style {
+            Style::AmericanLead => self.american_ch2.knob(control),
+            Style::BoutiqueLead => self.boutique_ch2.knob(control),
+            Style::RectifiedLead => Some(self.rectified_ch2.knob(control)),
+            _ => None,
         }
     }
 
@@ -1556,6 +1631,7 @@ impl AmpParams {
             tube_rectifier: amp.tube_rectifier.value(),
             resonance: knob(&k.resonance),
             lead_drive: knob(&amp.lead_drive),
+            lead_master: knob(&amp.lead_master),
             eq_db: amp.eq_bands().map(|p| p.value()),
             bright: k.bright.value().into(),
             low_input: k.low_input.value(),
@@ -1565,18 +1641,19 @@ impl AmpParams {
             channel: Channel::Main,
         }
         .without_absent_knobs();
-        if style != Style::RectifiedLead || !amp.rectified_channel.value() {
+        let [second, clean] = amp.channel(style).map(BoolParam::value);
+        if !second || controls.archetype.channels().len() == 1 {
             return controls;
         }
-        let k = &amp.rectified_ch2;
+        let own = |control, shared| amp.second(style, control).map_or(shared, knob);
         Controls {
-            channel: Channel::from_switches(true, amp.rectified_clean.value()),
-            gain: knob(&k.gain),
-            bass: knob(&k.bass),
-            mid: knob(&k.mid),
-            treble: knob(&k.treble),
-            presence: knob(&k.presence),
-            master: knob(&k.master),
+            channel: Channel::from_switches(true, clean),
+            gain: own(AmpControl::Gain, controls.gain),
+            bass: own(AmpControl::Bass, controls.bass),
+            mid: own(AmpControl::Mid, controls.mid),
+            treble: own(AmpControl::Treble, controls.treble),
+            presence: own(AmpControl::Presence, controls.presence),
+            master: own(AmpControl::Master, controls.master),
             ..controls
         }
     }
@@ -2129,6 +2206,16 @@ mod tests {
             "rectified_lead_ch2_clean",
             "amp2_rectified_lead_ch2_master",
             "lead_drive",
+            "lead_master",
+            "california_lead_volume",
+            "american_lead_channel",
+            "american_lead_ch2_gain",
+            "american_lead_ch2_master",
+            "american_lead_ch2_clean",
+            "boutique_lead_channel",
+            "boutique_lead_ch2_gain",
+            "amp2_boutique_lead_ch2_master",
+            "california_lead_channel",
             "amp_eq80",
             "amp2_amp_eq6600",
             "boutique_bright",

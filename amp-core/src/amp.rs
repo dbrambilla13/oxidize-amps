@@ -407,7 +407,15 @@ impl Amp {
         {
             knob.set_target(target);
         }
-        self.master.set_target(master_taper(controls.master));
+        let lead_master = if self.has_lead {
+            // Its loss at noon is in the chain's level.
+            gain_taper(DEFAULT_GAIN_TAPER, controls.lead_master)
+                / gain_taper(DEFAULT_GAIN_TAPER, 0.5)
+        } else {
+            1.0
+        };
+        self.master
+            .set_target(master_taper(controls.master) * lead_master);
         self.presence.set_target(controls.presence);
         self.resonance.set_target(controls.resonance);
         self.lead_knob.set_target(controls.lead_drive);
@@ -477,6 +485,10 @@ impl Amp {
         self.gain.snap();
         self.gain_knob.snap();
         self.volume.set_knob(self.gain_knob.target() as f64);
+        if self.has_volume {
+            self.volume
+                .set_bright(self.bright_pf.target() as f64 * 1e-12);
+        }
         self.volume.reset();
         for knob in &mut self.knobs {
             knob.snap();
@@ -578,6 +590,9 @@ impl Amp {
                 if *knob_clock >= KNOB_UPDATE_EVERY {
                     *knob_clock = 0;
                     stack.set_knobs(bass, mid, treble);
+                    if has_volume {
+                        volume.set_bright(bright_pf * 1e-12);
+                    }
                     let source = if grid_coupled {
                         volume.set_knob(gain_knob);
                         volume.grid_resistance()
@@ -964,8 +979,8 @@ mod tests {
     #[test]
     fn a_channel_change_fades_through_silence() {
         let sr = 48_000.0;
-        let on = |channel| Controls {
-            archetype: Archetype::RectifiedLead,
+        let on = |(archetype, channel)| Controls {
+            archetype,
             channel,
             ..Controls::default()
         };
@@ -981,14 +996,26 @@ mod tests {
                 }
                 amp.process(block);
             }
-            assert_eq!(amp.controls().channel, to);
+            assert_eq!(amp.controls().channel, to.1);
             y
         };
-        for (from, to) in [
-            (Channel::Main, Channel::SecondClean),
-            (Channel::SecondClean, Channel::Second),
-            (Channel::Second, Channel::Main),
+        for (archetype, from, to) in [
+            (
+                Archetype::RectifiedLead,
+                Channel::Main,
+                Channel::SecondClean,
+            ),
+            (
+                Archetype::RectifiedLead,
+                Channel::SecondClean,
+                Channel::Second,
+            ),
+            (Archetype::RectifiedLead, Channel::Second, Channel::Main),
+            (Archetype::AmericanLead, Channel::Second, Channel::Main),
+            (Archetype::BoutiqueLead, Channel::Main, Channel::Second),
+            (Archetype::CaliforniaLead, Channel::Main, Channel::Second),
         ] {
+            let (from, to) = ((archetype, from), (archetype, to));
             let y = run(from, to);
             let step = |r: &[f32]| r.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
             let steady = step(&y[12_000..24_000]).max(step(&y[60_000..]));
@@ -1036,6 +1063,10 @@ mod tests {
             (Archetype::BritishChime, Channel::Main),
             (Archetype::BritishCrunch, Channel::Main),
             (Archetype::BritishLead, Channel::Main),
+            (Archetype::AmericanLead, Channel::Second),
+            (Archetype::AmericanLead, Channel::SecondClean),
+            (Archetype::BoutiqueLead, Channel::Second),
+            (Archetype::CaliforniaLead, Channel::Second),
             (Archetype::RectifiedLead, Channel::Second),
             (Archetype::RectifiedLead, Channel::SecondClean),
         ] {
@@ -1469,6 +1500,44 @@ mod tests {
         }
     }
 
+    /// Bright on an added channel lifts the highs, also when it is thrown while playing.
+    #[test]
+    fn an_added_channel_has_its_bright_switch() {
+        let sr = 48_000.0;
+        for (archetype, channel) in [
+            (Archetype::AmericanLead, Channel::Second),
+            (Archetype::AmericanLead, Channel::SecondClean),
+            (Archetype::BoutiqueLead, Channel::Second),
+            (Archetype::CaliforniaLead, Channel::Second),
+        ] {
+            let level = |from: Bright, to: Bright| {
+                let controls = |bright| Controls {
+                    archetype,
+                    channel,
+                    gain: 0.3,
+                    bright,
+                    ..Controls::default()
+                };
+                let mut amp = Amp::new(sr);
+                amp.set_controls(controls(from));
+                amp.reset();
+                let mut x = sine(4_000.0, 0.01, 0.6, sr);
+                let (before, after) = x.split_at_mut(9_600);
+                amp.process(before);
+                amp.set_controls(controls(to));
+                amp.process(after);
+                rms(&x[19_200..])
+            };
+            let (off, on) = (
+                level(Bright::Off, Bright::Off),
+                level(Bright::Full, Bright::Full),
+            );
+            assert!(on > 1.5 * off, "{archetype:?} {channel:?}: {off} {on}");
+            let thrown = level(Bright::Off, Bright::Full);
+            assert!((thrown / on - 1.0).abs() < 0.02, "{archetype:?}: {thrown}");
+        }
+    }
+
     /// Each switch and the low-end knob are heard on the amps that have them, and only there.
     #[test]
     fn added_controls_belong_to_their_amps() {
@@ -1524,6 +1593,13 @@ mod tests {
                 (
                     Controls {
                         lead_drive: 0.8,
+                        ..base
+                    },
+                    archetype == CaliforniaLead,
+                ),
+                (
+                    Controls {
+                        lead_master: 0.8,
                         ..base
                     },
                     archetype == CaliforniaLead,

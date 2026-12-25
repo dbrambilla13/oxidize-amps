@@ -57,7 +57,12 @@ impl Archetype {
     /// The channels it has ([`crate::Controls::channel`]), its main one first.
     pub fn channels(self) -> &'static [Channel] {
         match self {
-            Archetype::RectifiedLead => &[Channel::Main, Channel::Second, Channel::SecondClean],
+            Archetype::AmericanLead | Archetype::RectifiedLead => {
+                &[Channel::Main, Channel::Second, Channel::SecondClean]
+            }
+            Archetype::BoutiqueLead | Archetype::CaliforniaLead => {
+                &[Channel::Main, Channel::Second]
+            }
             _ => &[Channel::Main],
         }
     }

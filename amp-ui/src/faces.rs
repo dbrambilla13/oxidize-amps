@@ -237,8 +237,9 @@ static MODERN: [Control; 10] = [
 
 /// Reference: SLO-100, overdrive channel (Preamp, Bass, Middle, Treble, Master, Presence).
 /// Depth is on the back.
-static AMERICAN_LEAD: [Control; 9] = [
+static AMERICAN_LEAD: [Control; 10] = [
     MODEL,
+    channel(&["Normal", "Overdrive"]),
     head_knob("Preamp", 0, 7, Gain),
     head_knob("Bass", 1, 7, Bass),
     head_knob("Middle", 2, 7, Mid),
@@ -249,10 +250,32 @@ static AMERICAN_LEAD: [Control; 9] = [
     POWER,
 ];
 
-/// Reference: Small Box, channel 2 (Presence, Bass, Middle, Treble, Volume, Gain). Thump comes
-/// last; the Bright switch belongs to channel 1.
-static BOUTIQUE_LEAD: [Control; 9] = [
+/// Its normal channel: its own Preamp and Master, its Clean / Crunch and Bright switches.
+static AMERICAN_NORMAL: [Control; 12] = [
     MODEL,
+    channel(&["Normal", "Overdrive"]),
+    head_knob("Preamp", 0, 7, Gain).bound(Binding::Second(Gain)),
+    head_knob("Bass", 1, 7, Bass),
+    head_knob("Middle", 2, 7, Mid),
+    head_knob("Treble", 3, 7, Treble),
+    head_knob("Master", 4, 7, Master).bound(Binding::Second(Master)),
+    head_knob("Presence", 5, 7, Presence),
+    head_knob("Depth", 6, 7, Resonance),
+    grille_choice("Mode", 60.0, Binding::SecondClean, &["Clean", "Crunch"]).inverted(),
+    grille_choice(
+        "Bright",
+        84.0,
+        Binding::Bright,
+        &["Bright off", "Bright on"],
+    ),
+    POWER,
+];
+
+/// Reference: Small Box, channel 2 (Presence, Bass, Middle, Treble, Volume, Gain). Thump comes
+/// last.
+static BOUTIQUE_LEAD: [Control; 10] = [
+    MODEL,
+    channel(&["Channel 1", "Channel 2"]),
     head_knob("Presence", 0, 7, Presence),
     head_knob("Bass", 1, 7, Bass),
     head_knob("Middle", 2, 7, Mid),
@@ -263,19 +286,42 @@ static BOUTIQUE_LEAD: [Control; 9] = [
     POWER,
 ];
 
-/// Reference: Mark IIC+, lead channel (Volume 1 with its Bright switch, Treble, Bass, Middle,
-/// Master, Lead Drive; Presence is on the back), its equalizer beside the name plate. Lead Master
-/// is left out: with one channel it sets the level Master sets. "Lead Drive" is wider than its slot.
-static CALIFORNIA_LEAD: [Control; 15] = [
+/// Its channel 1: its own Volume and Gain, and the Bright switch (off, 100 or 500 pF).
+static BOUTIQUE_PLEXI: [Control; 11] = [
     MODEL,
-    head_toggle("Bright", 0, 8, Binding::Bright),
-    head_knob("Volume 1", 1, 8, Gain),
-    head_knob("Treble", 2, 8, Treble),
-    head_knob("Bass", 3, 8, Bass),
-    head_knob("Middle", 4, 8, Mid),
+    channel(&["Channel 1", "Channel 2"]),
+    head_knob("Presence", 0, 7, Presence),
+    head_knob("Bass", 1, 7, Bass),
+    head_knob("Middle", 2, 7, Mid),
+    head_knob("Treble", 3, 7, Treble),
+    head_knob("Volume", 4, 7, Master).bound(Binding::Second(Master)),
+    head_knob("Gain", 5, 7, Gain).bound(Binding::Second(Gain)),
+    head_knob("Thump", 6, 7, Resonance),
+    grille_choice(
+        "Bright",
+        72.0,
+        Binding::Bright,
+        &["Normal", "Bright", "Extra"],
+    ),
+    POWER,
+];
+
+/// Reference: Mark IIC+, lead channel (Volume 1 with its Bright switch, Treble, Bass, Middle,
+/// Master, Lead Drive, Lead Master; Presence is on the back), its equalizer beside the name plate.
+/// Bright, a pull on the original's Volume 1, is on the grille; "Lead Drive" and "Lead Master" are
+/// wider than their slots.
+static CALIFORNIA_LEAD: [Control; 17] = [
+    MODEL,
+    channel(&["Rhythm", "Lead"]),
+    BRIGHT_UNDER_CHANNEL,
+    head_knob("Volume 1", 0, 8, Gain),
+    head_knob("Treble", 1, 8, Treble),
+    head_knob("Bass", 2, 8, Bass),
+    head_knob("Middle", 3, 8, Mid),
+    head_knob("Presence", 4, 8, Presence),
     head_knob("Master", 5, 8, Master),
     head_knob("Drive", 6, 8, LeadDrive),
-    head_knob("Presence", 7, 8, Presence),
+    head_knob("Lead Vol", 7, 8, LeadMaster),
     amp_eq("80", 0),
     amp_eq("240", 1),
     amp_eq("750", 2),
@@ -283,6 +329,34 @@ static CALIFORNIA_LEAD: [Control; 15] = [
     amp_eq("6.6k", 4),
     POWER,
 ];
+
+/// Its rhythm channel: the same knobs, but for the two of the lead circuit.
+static CALIFORNIA_RHYTHM: [Control; 15] = [
+    MODEL,
+    channel(&["Rhythm", "Lead"]),
+    BRIGHT_UNDER_CHANNEL,
+    head_knob("Volume 1", 0, 8, Gain),
+    head_knob("Treble", 1, 8, Treble),
+    head_knob("Bass", 2, 8, Bass),
+    head_knob("Middle", 3, 8, Mid),
+    head_knob("Presence", 4, 8, Presence),
+    head_knob("Master", 5, 8, Master),
+    amp_eq("80", 0),
+    amp_eq("240", 1),
+    amp_eq("750", 2),
+    amp_eq("2.2k", 3),
+    amp_eq("6.6k", 4),
+    POWER,
+];
+
+/// The channel switch's own column has room for one more.
+const BRIGHT_UNDER_CHANNEL: Control = Control::widget(
+    ControlKind::Choice,
+    "Bright",
+    Rect::new(44.0, 98.0, 180.0, 118.0),
+)
+.bound(Binding::Bright)
+.named(&["Bright off", "Bright on"]);
 
 const fn amp_eq(label: &'static str, i: u8) -> Control {
     let x = 432.0 + 32.5 * i as f32;
@@ -298,7 +372,7 @@ const fn amp_eq(label: &'static str, i: u8) -> Control {
 /// channel's Modern / Vintage switch over the one that picks the rectifier (on the back).
 static RECTIFIED_LEAD: [Control; 11] = [
     MODEL,
-    CHANNEL,
+    channel(&["Orange", "Red"]),
     head_choice("Mode", -14.0, Binding::Vintage),
     head_choice("Rectifier", 14.0, Binding::TubeRectifier),
     head_knob("Gain", 2, 8, Gain),
@@ -313,8 +387,10 @@ static RECTIFIED_LEAD: [Control; 11] = [
 /// The same amp's orange channel, with its own six knobs and its own switch.
 static RECTIFIED_ORANGE: [Control; 11] = [
     MODEL,
-    CHANNEL,
-    head_choice("Mode", -14.0, Binding::SecondClean),
+    channel(&["Orange", "Red"]),
+    head_choice("Mode", -14.0, Binding::SecondClean)
+        .named(&["Clean", "Vintage"])
+        .inverted(),
     head_choice("Rectifier", 14.0, Binding::TubeRectifier),
     head_knob("Gain", 2, 8, Gain).bound(Binding::Second(Gain)),
     head_knob("Treble", 3, 8, Treble).bound(Binding::Second(Treble)),
@@ -325,13 +401,33 @@ static RECTIFIED_ORANGE: [Control; 11] = [
     POWER,
 ];
 
-/// The channel switch, on the grille.
-const CHANNEL: Control = Control::widget(
-    ControlKind::Choice,
-    "Channel",
-    Rect::new(44.0, 72.0, 180.0, 92.0),
-)
-.bound(Binding::Channel);
+/// The channel switch, on the grille: the quieter channel, the added one, on the left.
+const fn channel(names: &'static [&'static str]) -> Control {
+    Control::widget(
+        ControlKind::Choice,
+        "Channel",
+        Rect::new(44.0, 72.0, 180.0, 92.0),
+    )
+    .bound(Binding::Channel)
+    .named(names)
+    .inverted()
+}
+
+/// A second channel's own switch, on the other side of the name plate, `y` its top.
+const fn grille_choice(
+    label: &'static str,
+    y: f32,
+    binding: Binding,
+    names: &'static [&'static str],
+) -> Control {
+    Control::widget(
+        ControlKind::Choice,
+        label,
+        Rect::new(420.0, y, 556.0, y + 20.0),
+    )
+    .bound(binding)
+    .named(names)
+}
 
 /// A switch that names its positions, over the first two of eight places in the knob row, `dy`
 /// under its middle.
@@ -380,8 +476,11 @@ pub fn amp(archetype: Archetype, second: bool) -> Face {
         Archetype::BritishLead => &LEAD,
         Archetype::BoutiqueCrunch => &BOUTIQUE,
         Archetype::ModernHighGain => &MODERN,
+        Archetype::AmericanLead if second => &AMERICAN_NORMAL,
         Archetype::AmericanLead => &AMERICAN_LEAD,
+        Archetype::BoutiqueLead if second => &BOUTIQUE_PLEXI,
         Archetype::BoutiqueLead => &BOUTIQUE_LEAD,
+        Archetype::CaliforniaLead if second => &CALIFORNIA_RHYTHM,
         Archetype::CaliforniaLead => &CALIFORNIA_LEAD,
         Archetype::RectifiedLead if second => &RECTIFIED_ORANGE,
         Archetype::RectifiedLead => &RECTIFIED_LEAD,
@@ -1454,7 +1553,7 @@ mod tests {
                 .iter()
                 .filter(|c| c.kind == ControlKind::Choice)
             {
-                let Some(Scale::Steps(names)) = c.binding.map(Binding::scale) else {
+                let Some(Scale::Steps(names)) = c.steps() else {
                     panic!("{} has no names", c.label);
                 };
                 let cell = c.rect.width() / names.len() as f32;
@@ -1489,7 +1588,7 @@ mod tests {
         }
     }
 
-    /// Each channel shows its own knobs, in the same places, and the switch back.
+    /// A second channel's knobs, its own or shared, are in the same places, with the switch back.
     #[test]
     fn a_second_channel_has_its_own_knobs() {
         for archetype in Archetype::ALL
@@ -1497,18 +1596,23 @@ mod tests {
             .filter(|a| a.channels().len() > 1)
         {
             let (main, second) = (amp(archetype, false), amp(archetype, true));
-            for (a, b) in main.controls.iter().zip(second.controls) {
-                assert_eq!((a.label, a.rect), (b.label, b.rect));
-                if let Some(Binding::Amp(control)) = a.binding {
-                    assert_eq!(b.binding, Some(Binding::Second(control)));
-                }
-            }
-            assert!(
-                second
+            assert!(second.binds(Binding::Second(Gain)) || archetype == Archetype::CaliforniaLead);
+            for a in main.controls.iter() {
+                let Some(Binding::Amp(control)) = a.binding else {
+                    continue;
+                };
+                let of_the_channel = [Binding::Amp(control), Binding::Second(control)];
+                let mut same = second
                     .controls
                     .iter()
-                    .any(|c| c.binding == Some(Binding::Channel))
-            );
+                    .filter(|b| b.binding.is_some_and(|b| of_the_channel.contains(&b)));
+                match same.next() {
+                    Some(b) => assert_eq!((a.label, a.rect), (b.label, b.rect)),
+                    None => assert!(matches!(control, LeadDrive | LeadMaster), "{control:?}"),
+                }
+                assert!(same.next().is_none(), "{control:?} twice");
+            }
+            assert!(main.binds(Binding::Channel) && second.binds(Binding::Channel));
         }
     }
 
@@ -1689,7 +1793,18 @@ mod tests {
                 "{archetype:?}"
             );
             assert_eq!(drawn(Binding::AmpEq(4)), chain.eq, "{archetype:?}");
+            assert_eq!(
+                drawn(Binding::Amp(LeadMaster)),
+                chain.lead_drive.is_some(),
+                "{archetype:?}"
+            );
             assert_eq!(drawn(Binding::Bright), chain.bright.is_some());
+            let second = amp_core::Chain::for_channel(archetype, amp_core::Channel::Second);
+            assert_eq!(
+                amp(archetype, true).binds(Binding::Bright),
+                second.bright.is_some(),
+                "{archetype:?}"
+            );
             assert_eq!(drawn(Binding::LowInput), chain.low_input);
             assert_eq!(drawn(Binding::Vintage), chain.power.feedback_switch);
             assert_eq!(

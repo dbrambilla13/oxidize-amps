@@ -436,12 +436,11 @@ fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
     let Some(binding) = control.binding else {
         return;
     };
-    let face::Scale::Steps(names) = binding.scale() else {
+    let Some(scale @ face::Scale::Steps(names)) = control.steps() else {
         return;
     };
-    let scale = binding.scale();
     let rect = xf.r(control.rect);
-    let chosen = scale.plain(host.value(binding)) as usize;
+    let chosen = scale.plain(control.shown(host.value(binding))) as usize;
     let rocker = names.len() <= 3;
     let slot = xf.s(10.0);
     // The rocker's slots are as tall as `slot`, centred on the control's rectangle.
@@ -467,7 +466,7 @@ fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
         };
         let response = interact(ui, d, cell, id.with(i), Sense::click());
         if response.as_ref().is_some_and(Response::clicked) && i != chosen {
-            gesture(host, binding, scale.travel(i as f32));
+            gesture(host, binding, control.stored(scale.travel(i as f32)));
         }
         let hovered = response.as_ref().is_some_and(Response::hovered);
         hovered_any |= hovered;
