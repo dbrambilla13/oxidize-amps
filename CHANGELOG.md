@@ -22,6 +22,9 @@ it for players, in English.
   crunch, with a three-position **Bright**. Landmark 2C+ **Rhythm** is clean and wide, and its Lead
   channel gets **Lead Vol**, to balance the two. Solo 100 **Normal** has **Clean**, which stays clean
   almost all the way up, **Crunch** and **Bright**. Your sounds still open on the channel they had.
+- **Lead 6160** rebuilt from the original's 1992 factory schematic and checked against a capture of a real
+  one: a new tone and feel. **Presence** and **Resonance** now follow the original's circuit. Presets
+  and projects that use this amp will sound different.
 - **5-Band EQ**: the same five sliders as a pedal, with a level, for any amp and any place in the
   chain. Up to two, under **EQ**.
 - **Cab**: a new box, **4x12 OS**, the taller American oversize, with slightly deeper lows. With

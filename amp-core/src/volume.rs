@@ -72,6 +72,10 @@ pub struct VolumeValues {
     /// The mixer sits between the coupling capacitor and the top of the pot (JCM800 2203)
     /// instead of after the wiper; `r_other` and `c_other` then load the wiper.
     pub mixer_first: bool,
+    /// With `mixer_first`: resistors from the top of the pot to its wiper and to ground, infinite
+    /// for none. The first flattens the pot's curve.
+    pub r_top_wiper: f64,
+    pub r_top_ground: f64,
     /// The normal channel, when the inputs are jumped. Its volume follows the same knob.
     pub normal: Option<NormalChannel>,
 }
@@ -93,6 +97,8 @@ impl VolumeValues {
         c_other: 470e-12,
         r_shunt: f64::INFINITY,
         mixer_first: false,
+        r_top_wiper: f64::INFINITY,
+        r_top_ground: f64::INFINITY,
         normal: None,
     };
 
@@ -118,6 +124,8 @@ impl VolumeValues {
         c_other: 20e-12,
         r_shunt: f64::INFINITY,
         mixer_first: true,
+        r_top_wiper: f64::INFINITY,
+        r_top_ground: f64::INFINITY,
         normal: None,
     };
 
@@ -137,7 +145,7 @@ impl VolumeValues {
         }
     }
 
-    fn resistors(&self, knob: f64) -> [(usize, Option<usize>, f64); 9] {
+    fn resistors(&self, knob: f64) -> [(usize, Option<usize>, f64); 11] {
         let bottom = self.pot.0 * self.pot.1.fraction(knob);
         // Where the other channel's mixer resistor ends: its volume wiper when jumped,
         // otherwise ground through its volume at zero.
@@ -166,6 +174,8 @@ impl VolumeValues {
                 (G, None, bottom + POT_END_OHMS),
                 (G, other, self.r_other),
                 (W, None, self.r_shunt),
+                (W, Some(G), self.r_top_wiper),
+                (W, None, self.r_top_ground),
                 n0,
                 n1,
                 n2,
@@ -177,6 +187,8 @@ impl VolumeValues {
             (W, None, bottom + POT_END_OHMS),
             (W, Some(G), self.r_mix),
             (G, other, self.r_other),
+            (W, None, f64::INFINITY),
+            (W, None, f64::INFINITY),
             (W, None, f64::INFINITY),
             n0,
             n1,

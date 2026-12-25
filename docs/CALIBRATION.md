@@ -66,7 +66,7 @@ amp-cli fit --archetype crunch \
 ```
 
 It moves the free parameters (knobs, Input and also circuit values: `drive`, `feedback`,
-`resonance`, `coil`, `taper` (Gain pot curve), `mismatch` (weaker second output pair), `idle`
+`depth` (the Resonance knob), `resonance` (the speaker's peak), `coil`, `taper` (Gain pot curve), `mismatch` (weaker second output pair), `idle`
 (idle mA, fixed bias), `screen` (screen grid resistor, Ω), `pi-leak` (inverter grid leak,
 kΩ), `sag` (supply resistance, Ω)) with a coordinate search, in parallel on the cores. The
 score adds up:
@@ -182,6 +182,13 @@ hand on small-signal level and response: mean 21.5 at Gain 2, 6 and 10, with 5 t
 1984 head, two clean and one at the edge, knobs and equalizer partly fitted: mean 20.0. Its `drive_db`
 hardly matters there (−6.5 or −3.5 within 0.3), so it stays the lead channel's. American Lead's normal
 channel has no captures: it is the drawing's values, unchecked.
+
+December 2026, Modern High Gain from the factory drawing (`modern-block.set`): one calibrated capture
+of a 1993 5150 with its knobs published (9.5 dBu → Input +10.29 dB; its Post 2 is our Master 4.2).
+Nothing fitted. `compare` distance on the test signal, before → after: 17.9 → 17.0 at its Resonance
+6, 17.2 → 11.7 at 3 (`docs/DESIGN.md`, "Resonance, Depth, Thump"). Harmonics gain the most (11 → 5 dB);
+our small-signal highs above 2.5 kHz stay 6–13 dB too strong. `modern.set` is a 5150 II, another
+circuit, with inputs tuned on the old model: its score goes from 18.8 to 22.3.
 
 The captures, their renders, the DI and the manifests live in the project files (`nam/`),
 outside the repository. Alongside the numbers, a few renders to listen to always help.

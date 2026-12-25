@@ -24,6 +24,10 @@ pub struct Chain {
     pub lead_drive: Option<VolumeValues>,
     /// A fifth gain stage after the fourth. Needs `v4`.
     pub v5: Option<StageValues>,
+    /// A sixth stage after the fifth, driving the tone stack. Needs `v5`.
+    pub v6: Option<StageValues>,
+    /// A gain stage after the Master, before the phase inverter.
+    pub recovery: Option<StageValues>,
     pub follower: Option<FollowerValues>,
     /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: an ideal divider
     /// into the second stage's own coupling capacitor.
@@ -128,6 +132,8 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        v6: None,
+        recovery: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
@@ -193,6 +199,8 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::SUPER_LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
@@ -230,6 +238,8 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues {
             // 100k grid stopper plus the 220k plate's output impedance.
             r_series: 150e3,
@@ -286,6 +296,8 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
@@ -335,6 +347,8 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        v6: None,
+        recovery: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::BOUTIQUE_CRUNCH,
@@ -353,48 +367,99 @@ impl Chain {
         level_db: -13.6,
     };
 
-    /// Reference: Peavey 5150, lead channel. The input stage, the lead Gain pot behind a mixer
-    /// with a bright capacitor, a cold clipper (10k unbypassed), two more stages, then the
-    /// cathode follower into the tone stack, the post gain (Master) and four 6L6s. Typical
-    /// values, not a copy of one schematic. The drive is fitted to NAM captures of the lead
-    /// channel at Gain 3, 5 and 10, which all wanted the power amp driven 13–19 dB less than the
-    /// first guess; the level makes up the loss, so at noon it is as loud as the Crunch.
+    /// Reference: Peavey 5150 (1992), lead channel, from the factory drawing 81501510
+    /// (docs/DESIGN.md, "Preamp chain").
     pub const MODERN_HIGH_GAIN: Self = Self {
+        // V1A.
         v1: StageValues {
-            ck: 0.68e-6,
-            c_plate: 470e-12,
+            ra: 220e3,
+            rk: 1.82e3,
+            ck: 1e-6,
             cin: INPUT_CIN,
+            r_stopper: 79e3,
+            b_plus: 311.0,
             ..StageValues::ECC83_PREAMP
         },
         jumped: None,
+        // V1B: the grid hangs off the Gain pot through 470k.
         v2: StageValues {
-            rk: 10e3,
-            ck: 0.0,
-            c_plate: 1e-9,
+            rk: 1.82e3,
+            ck: 1e-6,
+            cin: 0.0,
+            r_stopper: 470e3,
+            b_plus: 311.0,
             ..StageValues::ECC83_PREAMP
         },
+        // V2A, the cold clipper: 470k into 1M before the grid, 1 nF to ground after the plate's
+        // coupling capacitor.
         v3: Some(StageValues {
-            cin: 1e-9,
-            ck: 1e-6,
-            r_leak: 470e3,
+            rk: 39e3,
+            ck: 0.0,
+            r_leak: 1.47e6,
+            r_stopper: 320e3,
+            divider: 1e6 / 1.47e6,
             c_plate: 1e-9,
+            b_plus: 311.0,
             ..StageValues::ECC83_PREAMP
         }),
+        // V2B: 220k plate.
         v4: Some(StageValues {
-            cin: 2.2e-9,
-            ck: 0.0,
-            r_leak: 470e3,
-            c_plate: 2.2e-9,
+            ra: 183e3,
+            rk: 1.82e3,
+            ck: 1e-6,
+            r_leak: 330e3,
+            r_stopper: 220e3,
+            b_plus: 302.0,
             ..StageValues::ECC83_PREAMP
         }),
         lead_drive: None,
-        v5: None,
-        follower: Some(FollowerValues::ECC83_FOLLOWER),
-        // A flatter Gain pot than an audio taper: NAM captures of a 5150 at Gain 5 matched ours
-        // only near 7 with the usual curve, while Gain 10 already matched.
+        // V5B: 1M into 100k before the grid.
+        v5: Some(StageValues {
+            ra: 180e3,
+            rk: 2.2e3,
+            ck: 0.0,
+            r_leak: 1.1e6,
+            r_stopper: 48e3,
+            divider: 100.0 / 1100.0,
+            b_plus: 302.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        // V5A: 1M from the plate back to the grid, 1M in and 1M to ground.
+        v6: Some(StageValues {
+            ra: 83.3e3,
+            rk: 2.2e3,
+            ck: 0.0,
+            r_leak: 2e6,
+            r_stopper: 422e3,
+            divider: 0.5,
+            r_feedback: 1e6,
+            b_plus: 313.5,
+            ..StageValues::ECC83_PREAMP
+        }),
+        // V3A.
+        recovery: Some(StageValues {
+            ra: 68e3,
+            rk: 3.3e3,
+            ck: 4.7e-9,
+            // Not on the drawing as such: the phase inverter's Miller capacitance behind its 100k
+            // and the 100 pF on each side's power grids, lumped here.
+            c_plate: 160e-12,
+            cin: 47e-9,
+            r_leak: 180e3,
+            r_stopper: 1e3,
+            b_plus: 328.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        follower: None,
         volume: Some(VolumeValues {
-            source: 38e3,
-            pot: (1e6, Taper::Curve(8.0)),
+            source: 45e3,
+            pot: (1e6, Taper::Log),
+            c_bright: 1e-9,
+            c_mix: 2.2e-9,
+            r_other: f64::INFINITY,
+            c_other: 0.0,
+            r_top_wiper: 1e6,
+            r_top_ground: 1e6,
             ..VolumeValues::LEAD
         }),
         stack: ToneStackValues::MODERN_HIGH_GAIN,
@@ -406,8 +471,8 @@ impl Chain {
         eq: false,
         power: PowerValues::MODERN_HIGH_GAIN,
         gain_taper: 100.0,
-        drive_db: -25.0,
-        level_db: 18.9,
+        drive_db: -39.5,
+        level_db: 5.43,
     };
 
     /// Reference: Soldano SLO-100, overdrive channel, after Rob Robinette's annotated schematic.
@@ -453,6 +518,8 @@ impl Chain {
         }),
         lead_drive: None,
         v5: None,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues {
             c_couple: 20e-9,
@@ -504,6 +571,8 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
@@ -583,6 +652,8 @@ impl Chain {
             c_other: 20e-12,
             r_shunt: f64::INFINITY,
             mixer_first: false,
+            r_top_wiper: f64::INFINITY,
+            r_top_ground: f64::INFINITY,
             normal: None,
         }),
         // 100k from 410 V into the Lead Master's 83k pad. The divider before it (220k ∥ 250 pF,
@@ -598,6 +669,8 @@ impl Chain {
             c_grid: 170e-12,
             ..StageValues::ECC83_PREAMP
         }),
+        v6: None,
+        recovery: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::CALIFORNIA_LEAD,
@@ -659,6 +732,8 @@ impl Chain {
         v4: Some(RECTIFIED_V3A),
         lead_drive: None,
         v5: None,
+        v6: None,
+        recovery: None,
         // Straight on V3a's plate: only its output impedance in series.
         follower: Some(FollowerValues {
             b_plus: 422.0,
@@ -836,7 +911,11 @@ impl Chain {
 
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
-        self.v5.or(self.v4).or(self.v3).unwrap_or(self.v2)
+        self.v6
+            .or(self.v5)
+            .or(self.v4)
+            .or(self.v3)
+            .unwrap_or(self.v2)
     }
 
     /// Not a style: the OD1 channel of a Marshall JVM410H (drawing JVM410-60-02 and -61-02),
@@ -891,6 +970,8 @@ impl Chain {
         // V8b, DC-coupled to V7a's 220k plate, 47k cathode.
         lead_drive: None,
         v5: None,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues {
             r_series: 50e3,
             rk: 47e3,
@@ -910,6 +991,8 @@ impl Chain {
             c_other: 20e-12,
             r_shunt: f64::INFINITY,
             mixer_first: false,
+            r_top_wiper: f64::INFINITY,
+            r_top_ground: f64::INFINITY,
             normal: None,
         }),
         // Marshall stack (33k, 470 pF, 22 nF, 22 nF) with a 200k linear treble and 20k linear
@@ -990,6 +1073,8 @@ mod tests {
                 .chain(chain.v3)
                 .chain(chain.v4)
                 .chain(chain.v5)
+                .chain(chain.v6)
+                .chain(chain.recovery)
                 .chain(chain.jumped.map(|j| j.v1))
             {
                 let op = TriodeStage::new(values, 192_000.0).operating_point();

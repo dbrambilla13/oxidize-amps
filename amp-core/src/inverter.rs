@@ -83,6 +83,16 @@ impl InverterValues {
         ..Self::LEAD
     };
 
+    /// Peavey 5150 (1992): the 1959's pair with 4.7k more in the tail (the feedback's resistor),
+    /// 100k before the first grid on top of the plate that drives it.
+    pub const MODERN_HIGH_GAIN: Self = Self {
+        b_plus: 456.0,
+        r_tail: 14.7e3,
+        r_source: 140e3,
+        r_leak: 1e6,
+        ..Self::SUPER_LEAD
+    };
+
     /// Fender AB763: a higher supply and a longer tail. Typical values.
     pub const AB763: Self = Self {
         b_plus: 420.0,
