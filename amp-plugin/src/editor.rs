@@ -25,7 +25,7 @@ use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CAB_STAGES, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
-use amp_ui_egui::{Dialog, PresetBar, TunerWindow};
+use amp_ui_egui::{Dialog, MetronomeWindow, PresetBar, TunerWindow};
 
 const BAR_H: f32 = 48.0;
 const MARGIN: f32 = 16.0;
@@ -487,6 +487,7 @@ pub fn create(
         presets: PresetBar::new(amp_ir::preset_dir()),
         dialog: Dialog::default(),
         tuner: TunerWindow::default(),
+        metronome: MetronomeWindow::default(),
     };
     create_egui_editor(
         default_state(),
@@ -507,6 +508,7 @@ pub struct App {
     presets: PresetBar,
     dialog: Dialog,
     tuner: TunerWindow,
+    metronome: MetronomeWindow,
 }
 
 impl NiceEguiApp for App {
@@ -526,6 +528,8 @@ impl NiceEguiApp for App {
         // A closed window cannot turn the tuner off: never leave the output muted.
         self.tuner.open = false;
         self.levels.set_tuner(false);
+        self.metronome.open = false;
+        self.levels.set_metronome(false, 100, 4, 0);
         self.context = None;
     }
 
@@ -535,6 +539,7 @@ impl NiceEguiApp for App {
         };
         let setter = &context.param_setter();
         self.tuner.show(ui.ctx(), &self.levels);
+        self.metronome.show(ui.ctx(), &self.levels);
         let (params, shared, levels, gui, presets, dialog) = (
             &self.params,
             &self.shared,
@@ -645,6 +650,14 @@ impl NiceEguiApp for App {
                         });
                         if ui.button(label).clicked() {
                             self.tuner.open = !self.tuner.open;
+                        }
+                        let label = RichText::new("Metronome").color(if self.metronome.open {
+                            ACCENT
+                        } else {
+                            WHITE
+                        });
+                        if ui.button(label).clicked() {
+                            self.metronome.open = !self.metronome.open;
                         }
                         ui.add_space(12.0);
                         amp_ui_egui::limit_lamp(ui, levels.take_held());

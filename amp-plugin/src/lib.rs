@@ -2118,6 +2118,7 @@ impl Plugin for AmpPlugin {
                     Some(second),
                 );
                 self.levels.mute(&self.level_shared, first, Some(second));
+                self.levels.click(&self.level_shared, first, Some(second));
                 for other in others {
                     other.copy_from_slice(first);
                 }
@@ -2127,6 +2128,7 @@ impl Plugin for AmpPlugin {
                 self.levels
                     .protect(&self.level_shared, &mut self.rig, protect, first, None);
                 self.levels.mute(&self.level_shared, first, None);
+                self.levels.click(&self.level_shared, first, None);
             }
         }
         ProcessStatus::Normal

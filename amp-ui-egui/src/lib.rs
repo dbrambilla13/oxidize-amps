@@ -14,9 +14,11 @@ use egui::{
 
 mod cab;
 mod chain;
+mod metronome;
 mod presets;
 mod tuner;
 pub use chain::chain;
+pub use metronome::MetronomeWindow;
 pub use presets::{Dialog, PresetBar};
 pub use tuner::TunerWindow;
 

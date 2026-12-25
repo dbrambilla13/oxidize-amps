@@ -6,6 +6,9 @@ it for players, in English.
 
 ## 0.5.0-beta.2
 
+- **Metronome** in the app and the plugin (button at the top right, next to the Tuner): a wind-up
+  metronome whose pendulum swings with the click. Slide its weight to set the tempo, from 30 to
+  300 bpm, or type it or tap it; 1 to 12 beats per bar with a higher first beat, and its own volume.
 - **New amp: Landmark 2C+**, the lead channel of a compact Californian head of the mid-1980s: liquid
   leads and tight, scooped metal rhythms. Two gains in a row (**Volume 1** and **Drive**), tone
   controls before the distortion, and the amp's own five-band **equalizer** after it (80, 240,
