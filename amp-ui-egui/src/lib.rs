@@ -195,6 +195,7 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
             ControlKind::Led => led(host, d, xf, control),
             ControlKind::ModelSelect => model_select(ui, host, d, xf, control, id),
             ControlKind::Choice => choice(ui, host, d, xf, control, id),
+            ControlKind::Switch => switch(ui, host, d, xf, control, id),
             ControlKind::Menu => menu(ui, host, d, xf, control, id),
             ControlKind::IrSelect => ir_select(ui, host, d, xf, control, id),
             ControlKind::CabFront => cab::front(ui, host, d, xf, control, id),
@@ -474,6 +475,62 @@ fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
             ink,
         );
     }
+}
+
+/// Two or three named positions as a rocker switch: a box whose lever fills the chosen slot, the
+/// names stacked beside it (the chosen one lit). A click on a slot or its name picks it.
+fn switch(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
+    let Some(binding) = control.binding else {
+        return;
+    };
+    let Some(scale @ face::Scale::Steps(names)) = control.steps() else {
+        return;
+    };
+    let rect = xf.r(control.rect);
+    let chosen = scale.plain(control.shown(host.value(binding))) as usize;
+    let slot = rect.height() / names.len() as f32;
+    let body = Rect::from_min_size(rect.min, vec2(xf.s(14.0), rect.height()));
+    let mut hovered_any = false;
+    for (i, name) in names.iter().enumerate() {
+        let cell = Rect::from_min_size(
+            pos2(rect.left(), rect.top() + i as f32 * slot),
+            vec2(rect.width(), slot),
+        );
+        let response = interact(ui, d, cell, id.with(i), Sense::click());
+        if response.as_ref().is_some_and(Response::clicked) && i != chosen {
+            gesture(host, binding, control.stored(scale.travel(i as f32)));
+        }
+        let hovered = response.as_ref().is_some_and(Response::hovered);
+        hovered_any |= hovered;
+        let ink = if i == chosen {
+            ACCENT
+        } else if hovered {
+            WHITE
+        } else {
+            GREY
+        };
+        // On the grille, the cloth must not run through the names.
+        d.p.rect_filled(cell, CornerRadius::same(2), BLACK);
+        d.p.text(
+            pos2(body.right() + xf.s(5.0), cell.center().y),
+            Align2::LEFT_CENTER,
+            name,
+            xf.font(8.5),
+            ink,
+        );
+    }
+    let edge = if hovered_any { ACCENT } else { WHITE };
+    d.p.rect_stroke(
+        body,
+        CornerRadius::same(2),
+        Stroke::new(xf.s(1.5), edge),
+        StrokeKind::Inside,
+    );
+    let lever = Rect::from_min_size(
+        pos2(body.left(), body.top() + chosen as f32 * slot),
+        vec2(body.width(), slot),
+    );
+    d.p.rect_filled(lever.shrink(xf.s(2.5)), CornerRadius::ZERO, WHITE);
 }
 
 fn footswitch(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {

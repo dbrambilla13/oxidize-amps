@@ -598,6 +598,10 @@ pub enum ControlKind {
     Toggle,
     /// A row of named positions ([`Scale::Steps`]); a click picks one.
     Choice,
+    /// Two or three named positions ([`Scale::Steps`]) as a rocker switch: a box with a lever on
+    /// the chosen slot, the names stacked beside it, top to bottom. The rect is the box's height
+    /// at ten units a position, from its left edge to the end of the names.
+    Switch,
     /// The same choice as a drop-down menu showing the current name.
     Menu,
     /// A pedal's footswitch: a click flips its binding.
@@ -636,7 +640,8 @@ pub struct Control {
     pub inverted: bool,
     /// The positions of its list a [`ControlKind::Menu`] offers; empty for all.
     pub offers: &'static [usize],
-    /// The names of a [`ControlKind::Choice`]'s positions as this amp prints them, left to right;
+    /// The names of a [`ControlKind::Choice`] or [`ControlKind::Switch`]'s positions as this amp
+    /// prints them, left to right or top to bottom;
     /// empty for the binding's own.
     pub names: &'static [&'static str],
 }
