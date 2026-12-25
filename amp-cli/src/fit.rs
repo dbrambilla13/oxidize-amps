@@ -32,6 +32,8 @@ pub enum Param {
     Lead,
     /// A slider of the amp's own equalizer, in dB.
     Eq(u8),
+    /// The power amp's low-end control (Resonance, Depth, Thump).
+    Depth,
     /// Input gain in dB: where the reference's input level sits against ours.
     Input,
     /// [`Chain::drive_db`]: how hard the power amp is driven.
@@ -57,7 +59,7 @@ pub enum Param {
 }
 
 impl Param {
-    pub const ALL: [Param; 23] = [
+    pub const ALL: [Param; 24] = [
         Param::Gain,
         Param::Bass,
         Param::Mid,
@@ -70,6 +72,7 @@ impl Param {
         Param::Eq(2),
         Param::Eq(3),
         Param::Eq(4),
+        Param::Depth,
         Param::Input,
         Param::Drive,
         Param::Feedback,
@@ -93,6 +96,7 @@ impl Param {
             Param::Master => "master",
             Param::Lead => "lead-drive",
             Param::Eq(i) => ["eq80", "eq240", "eq750", "eq2200", "eq6600"][i as usize],
+            Param::Depth => "depth",
             Param::Input => "input",
             Param::Drive => "drive",
             Param::Feedback => "feedback",
@@ -163,6 +167,7 @@ impl Param {
                 | Param::Master
                 | Param::Lead
                 | Param::Eq(_)
+                | Param::Depth
                 | Param::Input
         )
     }
@@ -228,7 +233,7 @@ impl Values {
                 .into_iter()
                 .map(|p| {
                     let v = match p {
-                        Param::Input | Param::Eq(_) => 0.0,
+                        Param::Input | Param::Eq(_) | Param::Depth => 0.0,
                         p if p.is_control() => 5.0,
                         p => p.of_chain(&chain).unwrap_or(0.0),
                     };
@@ -313,6 +318,7 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
         mid: knob(Param::Mid),
         treble: knob(Param::Treble),
         presence: knob(Param::Presence),
+        resonance: knob(Param::Depth),
         master: knob(Param::Master),
         lead_drive: knob(Param::Lead),
         eq_db: std::array::from_fn(|i| values.get(Param::Eq(i as u8)) as f32),

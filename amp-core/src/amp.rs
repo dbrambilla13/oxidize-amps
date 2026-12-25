@@ -44,6 +44,12 @@ pub struct Amp {
     /// The fifth stage, on archetypes that have one ([`Chain::v5`]).
     v5: TriodeStage,
     has_v5: bool,
+    /// The sixth stage, on archetypes that have one ([`Chain::v6`]).
+    v6: TriodeStage,
+    has_v6: bool,
+    /// The stage after the Master, on archetypes that have one ([`Chain::recovery`]).
+    recovery: TriodeStage,
+    has_recovery: bool,
     /// The second gain pot, before the third stage's grid ([`Chain::lead_drive`]).
     lead: Volume,
     has_lead: bool,
@@ -123,6 +129,10 @@ impl Amp {
             has_v4: false,
             v5: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v5: false,
+            v6: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
+            has_v6: false,
+            recovery: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
+            has_recovery: false,
             lead: Volume::new(
                 VolumeValues::SUPER_LEAD,
                 controls.lead_drive as f64,
@@ -231,6 +241,8 @@ impl Amp {
         self.v3.set_sample_rate(rate as f64);
         self.v4.set_sample_rate(rate as f64);
         self.v5.set_sample_rate(rate as f64);
+        self.v6.set_sample_rate(rate as f64);
+        self.recovery.set_sample_rate(rate as f64);
         self.lead.set_sample_rate(rate as f64);
         self.lead_knob.set_time(SMOOTHING_MS, rate);
         self.eq.set_sample_rate(rate as f64);
@@ -272,12 +284,17 @@ impl Amp {
         self.v4 = TriodeStage::new(chain.v4.unwrap_or(chain.v2), rate);
         self.has_v5 = chain.v5.is_some();
         self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), rate);
+        self.has_v6 = chain.v6.is_some();
+        self.v6 = TriodeStage::new(chain.v6.unwrap_or(chain.v2), rate);
+        self.has_recovery = chain.recovery.is_some();
+        self.recovery = TriodeStage::new(chain.recovery.unwrap_or(chain.v2), rate);
         self.has_eq = chain.eq;
         // Each stage's grid is driven from the plate before it; v2's source follows the knobs.
         self.v1_output_impedance = self.v1.output_impedance();
         self.v3.set_source_impedance(self.v2.output_impedance());
         self.v4.set_source_impedance(self.v3.output_impedance());
         self.v5.set_source_impedance(self.v4.output_impedance());
+        self.v6.set_source_impedance(self.v5.output_impedance());
         self.has_lead = chain.lead_drive.is_some();
         if let Some(values) = chain.lead_drive {
             self.lead = Volume::new(values, self.lead_knob.target() as f64, rate);
@@ -406,6 +423,8 @@ impl Amp {
         self.v3.reset();
         self.v4.reset();
         self.v5.reset();
+        self.v6.reset();
+        self.recovery.reset();
         self.lead_knob.snap();
         self.lead.set_knob(self.lead_knob.target() as f64);
         self.lead.reset();
@@ -463,6 +482,10 @@ impl Amp {
             has_v4,
             v5,
             has_v5,
+            v6,
+            has_v6,
+            recovery,
+            has_recovery,
             lead,
             has_lead,
             lead_knob,
@@ -502,6 +525,7 @@ impl Amp {
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
         let (has_v5, has_lead, has_eq) = (*has_v5, *has_lead, *has_eq);
+        let (has_v6, has_recovery) = (*has_v6, *has_recovery);
         let (grid_coupled, stack_presence) = (*grid_coupled, *stack_presence);
         let drive_trim = *drive_trim;
         let dt = 1.0 / high_rate_hz;
@@ -558,6 +582,8 @@ impl Amp {
                         &mut *v3,
                         &mut *v4,
                         &mut *v5,
+                        &mut *v6,
+                        &mut *recovery,
                     ] {
                         stage.set_supply_droop(droop);
                     }
@@ -610,6 +636,9 @@ impl Amp {
                     if has_v5 {
                         x = v5.process(x);
                     }
+                    if has_v6 {
+                        x = v6.process(x);
+                    }
                     if has_follower {
                         x = follower.process(x);
                     }
@@ -619,6 +648,9 @@ impl Amp {
                     let mut drive = x * master.next_value() as f64 * drive_trim;
                     if has_eq {
                         drive = eq.process(drive);
+                    }
+                    if has_recovery {
+                        drive = recovery.process(drive);
                     }
                     // With the knob on the stack, the power amp's own Presence (the other
                     // channel's knob on the original) stays at noon.

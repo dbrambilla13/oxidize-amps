@@ -265,6 +265,14 @@ pub enum Presence {
     Feedback,
     /// Opens a treble cut on the phase inverter's output (an inverted Cut control).
     Cut,
+    /// The network itself: `c` and the pot (as a rheostat, full at 0) in series from the
+    /// feedback's return point to ground. `source` is what the point sees: the feedback resistor
+    /// against the one to ground.
+    Shunt {
+        c: f64,
+        pot: (f64, Taper),
+        source: f64,
+    },
 }
 
 /// Component values of a power amp, in volts, ohms, farads and amperes.
@@ -435,17 +443,46 @@ impl PowerValues {
         speaker: Speaker::OPEN_BACK,
     };
 
-    /// Reference: Peavey 5150. Four 6L6GCs in fixed bias with feedback and presence, a solid-state
-    /// rectifier and a stiff supply, into a closed 4x12. Typical values.
+    /// Reference: Peavey 5150 (1992), from the factory drawing. Not on it: B+ (496 V measured on
+    /// one), the output transformer's impedance, the idle current and the supply's resistance.
     pub const MODERN_HIGH_GAIN: Self = Self {
-        b_plus: 480.0,
-        screen: 470.0,
-        inverter: InverterValues::AB763,
-        coupling_c: 22e-9,
-        feedback_db: 10.0,
-        depth: Some(Depth::SOLDANO),
-        speaker: Speaker::CLOSED_4X12,
-        ..Self::AMERICAN_CLEAN
+        tube: Pentode::L6GC,
+        b_plus: 496.0,
+        screen: 490.0,
+        // 100 ohms on each tube's screen.
+        screen_r: 50.0,
+        mismatch: 0.0,
+        raa: 2_000.0,
+        bias: Bias::Fixed { idle: 0.0185 },
+        inverter: InverterValues::MODERN_HIGH_GAIN,
+        coupling_c: 47e-9,
+        feedback_db: 8.6,
+        presence: Presence::Shunt {
+            c: 133e-9,
+            pot: (10e3, Taper::Log),
+            source: 4.2e3,
+        },
+        depth: Some(Depth {
+            r_fb: 43.7e3,
+            pot: (1e6, Taper::Log),
+            c: 6.8e-9,
+            feedback_db: 8.6,
+        }),
+        supply: Supply {
+            source_r: 45.0,
+            // Two 330 uF in series.
+            reservoir_c: 165e-6,
+            // 400 ohms into two 100 uF in series: no choke, so an inductance too small to matter.
+            choke: Some(Choke {
+                henries: 0.1,
+                ohms: 400.0,
+                screen_c: 50e-6,
+            }),
+            preamp_tau: 0.4,
+        },
+        // As heavy as the Twin's.
+        transformer: Self::AMERICAN_CLEAN.transformer,
+        ..Self::BRITISH_CRUNCH
     };
 
     /// Reference: Trainwreck Express. A pair of EL34s into a 3.4k load, with little global
@@ -709,6 +746,10 @@ pub struct PowerAmp {
     /// The supply's source resistance, with the rectifier in use.
     supply_r: f64,
     band_coeff: f64,
+    /// The Presence knob, what it keeps of the highs' feedback and the band split's coefficient.
+    presence: f64,
+    keep: f64,
+    presence_coeff: f64,
     /// Unloaded supply voltage.
     supply_open: f64,
     speaker_on: bool,
@@ -772,6 +813,9 @@ impl PowerAmp {
             beta_on: 0.0,
             supply_r: values.supply.source_r,
             band_coeff: 0.0,
+            presence: f64::NAN,
+            keep: 1.0,
+            presence_coeff: 0.0,
             supply_open: values.b_plus,
             speaker_on: false,
             speaker: SpeakerLoad::default(),
@@ -806,6 +850,7 @@ impl PowerAmp {
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.dt = 1.0 / sample_rate;
         self.band_coeff = 1.0 - (-TAU * PRESENCE_HZ / sample_rate).exp();
+        self.presence = f64::NAN;
         self.set_resonance(0.0);
         self.speaker =
             SpeakerLoad::new(self.v.speaker, self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
@@ -854,6 +899,24 @@ impl PowerAmp {
             .map_or(self.v.resonance, |d| d.at(knob, self.v.feedback_db));
         self.depth = depth;
         self.bass_coeff = 1.0 - (-TAU * hz * self.dt).exp();
+    }
+
+    /// The feedback's band split for the Presence knob, worked out when it moves.
+    #[inline]
+    fn set_presence(&mut self, knob: f64) {
+        if knob == self.presence {
+            return;
+        }
+        self.presence = knob;
+        (self.keep, self.presence_coeff) = match self.v.presence {
+            Presence::Feedback => (1.0 - 0.9 * knob, self.band_coeff),
+            Presence::Cut => (1.0, self.band_coeff),
+            Presence::Shunt { c, pot, source } => {
+                let r = pot.0 * (1.0 - pot.1.fraction(knob));
+                let hz = 1.0 / (TAU * c * (r + source));
+                (r / (r + source), 1.0 - (-TAU * hz * self.dt).exp())
+            }
+        };
     }
 
     /// Load the output transformer with the loudspeaker (`true`) or with a resistor.
@@ -1033,7 +1096,7 @@ impl PowerAmp {
                 let diff = low + (0.25 + 0.75 * presence) * (diff - low);
                 ([common + diff, common - diff], low)
             }
-            Presence::Feedback => ([non, inv], self.cut_low),
+            Presence::Feedback | Presence::Shunt { .. } => ([non, inv], self.cut_low),
         }
     }
 
@@ -1100,11 +1163,8 @@ impl PowerAmp {
         (self.load_g, self.load_j) = (g + g_m, j - i_m - g_m * self.half);
         // The feedback signal is linear in this sample's output h: fb = alpha·h + gamma (the
         // presence band split is a one-pole filter).
-        let c = self.band_coeff;
-        let w = match self.v.presence {
-            Presence::Feedback => 1.0 - 0.9 * presence,
-            Presence::Cut => 1.0,
-        };
+        self.set_presence(presence);
+        let (c, w) = (self.presence_coeff, self.keep);
         // Resonance: the low band (one pole at its frequency) leaves the feedback by `depth`.
         let (depth, cb) = (self.depth, self.bass_coeff);
         let alpha = c + w * (1.0 - c) - depth * cb;
@@ -1438,6 +1498,18 @@ mod tests {
             let db = 20.0 * (level(1.0) / level(0.0)).log10();
             assert!(db > 3.0, "{values:?}: {db} dB");
         }
+    }
+
+    /// The 5150's Presence network: nothing at 0, the highs' feedback gone at 10, the lows alone.
+    #[test]
+    fn shunt_presence_lifts_the_highs_only() {
+        let level = |knob: f64, hz: f64| {
+            let mut amp = PowerAmp::new(PowerValues::MODERN_HIGH_GAIN, SR);
+            peak(&sine(&mut amp, 0.01, hz, 0.2, knob)[9_600..])
+        };
+        let lift = |hz: f64| 20.0 * (level(1.0, hz) / level(0.0, hz)).log10();
+        let (low, high) = (lift(30.0), lift(4_000.0));
+        assert!(low < 1.0 && (3.0..12.0).contains(&high), "{low} {high} dB");
     }
 
     #[test]
