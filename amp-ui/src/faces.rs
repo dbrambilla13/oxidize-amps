@@ -54,9 +54,9 @@ const POWER: Control = Control::widget(
 
 /// The high and low inputs, over the jack.
 const INPUTS: Control = Control::widget(
-    ControlKind::Choice,
+    ControlKind::Switch,
     "Input",
-    Rect::new(30.0, 148.0, 70.0, 163.0),
+    Rect::new(30.0, 145.0, 70.0, 165.0),
 )
 .bound(Binding::LowInput);
 
@@ -202,13 +202,13 @@ static LEAD: [Control; 8] = [
 static BOUTIQUE: [Control; 8] = [
     MODEL,
     Control::widget(
-        ControlKind::Choice,
+        ControlKind::Switch,
         "Bright",
         Rect::new(
-            row_x(0, 6) - 40.0,
-            ROW_Y - 9.0,
-            row_x(0, 6) + 40.0,
-            ROW_Y + 9.0,
+            row_x(0, 6) - 25.0,
+            ROW_Y - 15.0,
+            row_x(0, 6) + 25.0,
+            ROW_Y + 15.0,
         ),
     )
     .bound(Binding::Bright),
@@ -266,8 +266,9 @@ static AMERICAN_NORMAL: [Control; 12] = [
         "Bright",
         84.0,
         Binding::Bright,
-        &["Bright off", "Bright on"],
-    ),
+        &["Bright on", "Bright off"],
+    )
+    .inverted(),
     POWER,
 ];
 
@@ -351,12 +352,13 @@ static CALIFORNIA_RHYTHM: [Control; 15] = [
 
 /// The channel switch's own column has room for one more.
 const BRIGHT_UNDER_CHANNEL: Control = Control::widget(
-    ControlKind::Choice,
+    ControlKind::Switch,
     "Bright",
-    Rect::new(44.0, 98.0, 180.0, 118.0),
+    Rect::new(44.0, 98.0, 124.0, 118.0),
 )
 .bound(Binding::Bright)
-.named(&["Bright off", "Bright on"]);
+.named(&["Bright on", "Bright off"])
+.inverted();
 
 const fn amp_eq(label: &'static str, i: u8) -> Control {
     let x = 432.0 + 32.5 * i as f32;
@@ -404,9 +406,9 @@ static RECTIFIED_ORANGE: [Control; 11] = [
 /// The channel switch, on the grille: the quieter channel, the added one, on the left.
 const fn channel(names: &'static [&'static str]) -> Control {
     Control::widget(
-        ControlKind::Choice,
+        ControlKind::Switch,
         "Channel",
-        Rect::new(44.0, 72.0, 180.0, 92.0),
+        Rect::new(44.0, 72.0, 124.0, 92.0),
     )
     .bound(Binding::Channel)
     .named(names)
@@ -421,9 +423,9 @@ const fn grille_choice(
     names: &'static [&'static str],
 ) -> Control {
     Control::widget(
-        ControlKind::Choice,
+        ControlKind::Switch,
         label,
-        Rect::new(420.0, y, 556.0, y + 20.0),
+        Rect::new(420.0, y, 500.0, y + 10.0 * names.len() as f32),
     )
     .bound(binding)
     .named(names)
@@ -434,9 +436,9 @@ const fn grille_choice(
 const fn head_choice(label: &'static str, dy: f32, binding: Binding) -> Control {
     let (x, y) = (row_x(0, 8) + 31.0, ROW_Y + dy);
     Control::widget(
-        ControlKind::Choice,
+        ControlKind::Switch,
         label,
-        Rect::new(x - 42.0, y - 9.0, x + 42.0, y + 9.0),
+        Rect::new(x - 42.0, y - 10.0, x + 42.0, y + 10.0),
     )
     .bound(binding)
 }
@@ -1611,6 +1613,28 @@ mod tests {
                 for name in names {
                     // About 5.6 units a capital at the row's 8.5 lettering.
                     assert!(name.len() as f32 * 5.6 <= cell, "{name} in {cell}");
+                }
+            }
+        }
+    }
+
+    /// A switch's rect is its box: ten units a position, with room for the box and its names.
+    #[test]
+    fn switch_rects_hold_their_positions() {
+        for face in all_faces() {
+            for c in face
+                .controls
+                .iter()
+                .filter(|c| c.kind == ControlKind::Switch)
+            {
+                let Some(Scale::Steps(names)) = c.steps() else {
+                    panic!("{} has no names", c.label);
+                };
+                assert!((2..=3).contains(&names.len()), "{}", c.label);
+                assert_eq!(c.rect.height(), 10.0 * names.len() as f32, "{}", c.label);
+                for name in names {
+                    // The box is 14 wide and 5 apart from the names, 5.6 units a capital.
+                    assert!(name.len() as f32 * 5.6 + 19.0 <= c.rect.width(), "{name}");
                 }
             }
         }
