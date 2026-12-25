@@ -281,7 +281,15 @@ fn archetype_name(a: Archetype) -> &'static str {
 const SECOND_CHANNEL: &str = "/2";
 
 fn style_name(a: Archetype, second: bool) -> String {
-    let newer = second && matches!(a, Archetype::AmericanLead | Archetype::BoutiqueLead);
+    let newer = second
+        && matches!(
+            a,
+            Archetype::BritishChime
+                | Archetype::BritishCrunch
+                | Archetype::ModernHighGain
+                | Archetype::AmericanLead
+                | Archetype::BoutiqueLead
+        );
     let mark = if newer { SECOND_CHANNEL } else { "" };
     format!("{}{mark}", archetype_name(a))
 }

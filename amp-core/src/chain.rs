@@ -14,6 +14,9 @@ pub struct Chain {
     /// The second channel, on archetypes whose inputs can be jumped ([`crate::Controls::jumped`]).
     pub jumped: Option<Jumped>,
     pub v2: StageValues,
+    /// The Gain pot goes straight to the power amp: `v1` and `volume` are the whole preamp, the
+    /// stages after them, the follower and the stack are not there.
+    pub direct: bool,
     /// A third gain stage after the second (the British Lead's), coupled through its own
     /// capacitor and grid leak.
     pub v3: Option<StageValues>,
@@ -82,6 +85,29 @@ pub struct Jumped {
 /// The input stage takes the guitar directly: no coupling capacitor, so a large one.
 const INPUT_CIN: f64 = 1e-6;
 
+/// The normal channel's triode of a 1959.
+const SUPER_LEAD_NORMAL: StageValues = StageValues {
+    rk: 820.0,
+    ck: 250e-6,
+    cin: INPUT_CIN,
+    b_plus: 282.0,
+    ..StageValues::ECC83_PREAMP
+};
+
+/// The Modern High Gain's rhythm volume, on Crunch. shortcut: the 2.2M that keeps the Bright
+/// switch's capacitor charged stays across the 1M with the switch on (2 dB more lows than the
+/// original's), move it with the switch if that is ever heard.
+const MODERN_RHYTHM_VOLUME: VolumeValues = VolumeValues {
+    source: 45e3,
+    c_bright: 180e-12,
+    r_mix: 687e3,
+    c_mix: 0.0,
+    r_other: f64::INFINITY,
+    c_other: 0.0,
+    pre_mix: Some((2.2e6, 470e-12)),
+    ..VolumeValues::LEAD
+};
+
 /// The Rectified Lead's last gain stage, V3a.
 const RECTIFIED_V3A: StageValues = StageValues {
     ra: 220e3,
@@ -128,6 +154,7 @@ impl Chain {
             ck: 25e-6,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: None,
         v4: None,
         lead_drive: None,
@@ -173,13 +200,7 @@ impl Chain {
         // fully bypassed 820 Ω cathode (250 µF), so it passes the lows the bright channel
         // thins out.
         jumped: Some(Jumped {
-            v1: StageValues {
-                rk: 820.0,
-                ck: 250e-6,
-                cin: INPUT_CIN,
-                b_plus: 282.0,
-                ..StageValues::ECC83_PREAMP
-            },
+            v1: SUPER_LEAD_NORMAL,
             channel: NormalChannel::SUPER_LEAD,
         }),
         // The second triode's grid hangs straight off the mixer, as on the 1959: no coupling
@@ -195,6 +216,7 @@ impl Chain {
             r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: None,
         v4: None,
         lead_drive: None,
@@ -234,6 +256,7 @@ impl Chain {
             cin: 1e-9,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: None,
         v4: None,
         lead_drive: None,
@@ -286,6 +309,7 @@ impl Chain {
         },
         // 2.2 nF into the third stage: NAM captures of a 2203 at Gain 1, 5 and 10 all have about
         // 9 dB less bass between 100 and 300 Hz than the 22 nF gave.
+        direct: false,
         v3: Some(StageValues {
             rk: 820.0,
             ck: 0.0,
@@ -338,6 +362,7 @@ impl Chain {
             cin: 4.7e-9,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: Some(StageValues {
             rk: 820.0,
             ck: 0.0,
@@ -392,6 +417,7 @@ impl Chain {
         },
         // V2A, the cold clipper: 470k into 1M before the grid, 1 nF to ground after the plate's
         // coupling capacitor.
+        direct: false,
         v3: Some(StageValues {
             rk: 39e3,
             ck: 0.0,
@@ -498,6 +524,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         // The divider's Thevenin equivalent: 1M / 1.47M of the signal through 470k ∥ 1M.
+        direct: false,
         v3: Some(StageValues {
             rk: 39e3,
             ck: 0.0,
@@ -561,6 +588,7 @@ impl Chain {
             ck: 0.68e-6,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: Some(StageValues {
             rk: 820.0,
             ck: 0.0,
@@ -615,6 +643,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         // 82k from 410 V into the 338k divider; 120 pF from grid to cathode.
+        direct: false,
         v3: Some(StageValues {
             tube: Tube {
                 c_gk: 121.6e-12,
@@ -654,6 +683,7 @@ impl Chain {
             mixer_first: false,
             r_top_wiper: f64::INFINITY,
             r_top_ground: f64::INFINITY,
+            pre_mix: None,
             normal: None,
         }),
         // 100k from 410 V into the Lead Master's 83k pad. The divider before it (220k ∥ 250 pF,
@@ -718,6 +748,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         // 470k / 1M before the grid, as on the American Lead.
+        direct: false,
         v3: Some(StageValues {
             rk: 39e3,
             ck: 0.0,
@@ -817,6 +848,7 @@ impl Chain {
             b_plus: 359.0,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: Some(StageValues {
             ra: 220e3,
             rk: 1.8e3,
@@ -866,6 +898,7 @@ impl Chain {
             r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: None,
         volume: Some(VolumeValues {
             pot: (1e6, Taper::Curve(30.0)),
@@ -891,6 +924,7 @@ impl Chain {
     /// frequencies and the 3.9 dB it takes off the lows come after it, in [`crate::FiveBand`]; give
     /// the stage its 0.47 µF, and the equalizer no shelf, if pushed lows should clip later.
     pub const CALIFORNIA_RHYTHM: Self = Self {
+        direct: false,
         v3: Some(StageValues {
             rk: 1e3,
             cin: 47e-9,
@@ -907,6 +941,96 @@ impl Chain {
         lead_drive: None,
         level_db: 15.45,
         ..Self::CALIFORNIA_LEAD
+    };
+
+    /// The Modern High Gain's rhythm channel on Crunch, from the same drawing: the first triode
+    /// into 2.2M ∥ 470 pF and 1M (the Bright switch's 470 pF across it) before the channel's own
+    /// 1M volume with 180 pF round its top; V1B with 22 µF more on its cathode, 220k from the cold
+    /// clipper's grid to ground, then the lead channel's stages.
+    pub const MODERN_RHYTHM: Self = Self {
+        v2: StageValues {
+            ck: 23e-6,
+            ..Self::MODERN_HIGH_GAIN.v2
+        },
+        // 470k into 1M ∥ 220k.
+        v3: Some(StageValues {
+            rk: 39e3,
+            ck: 0.0,
+            r_leak: 650e3,
+            r_stopper: 130e3,
+            divider: 180.0 / 650.0,
+            c_plate: 1e-9,
+            b_plus: 311.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        volume: Some(MODERN_RHYTHM_VOLUME),
+        bright: Some(BrightSwitch {
+            pf: [470.0, 470.0],
+            taper: 100.0,
+        }),
+        level_db: 6.68,
+        ..Self::MODERN_HIGH_GAIN
+    };
+
+    /// The same on Clean: 470k ∥ 270 pF instead of the 2.2M, and 39k from the top of the volume to
+    /// ground (its 0.1 µF left out: 0.9 dB at 82 Hz).
+    pub const MODERN_RHYTHM_CLEAN: Self = Self {
+        volume: Some(VolumeValues {
+            pre_mix: Some((470e3, 270e-12)),
+            r_shunt: 39e3,
+            ..MODERN_RHYTHM_VOLUME
+        }),
+        level_db: 10.87,
+        ..Self::MODERN_RHYTHM
+    };
+
+    /// The British Crunch's normal channel (Volume II) with the high-treble one at zero: the
+    /// triode of [`Chain::jumped`], 22 nF into its own 1M volume, and a mixer without the
+    /// capacitor. The other channel's 470k ∥ 470 pF then takes the highs down from 1.4 kHz.
+    pub const BRITISH_NORMAL: Self = Self {
+        v1: SUPER_LEAD_NORMAL,
+        jumped: None,
+        volume: Some(VolumeValues {
+            c_couple: 22e-9,
+            c_bright: 0.0,
+            c_mix: 0.0,
+            ..VolumeValues::SUPER_LEAD
+        }),
+        level_db: -12.38,
+        ..Self::BRITISH_CRUNCH
+    };
+
+    /// The British Chime's normal channel, from the Vox drawing AC30/TB: one triode, 47 nF into
+    /// its 500k volume and 220k to the phase inverter, which the Top Boost's own 220k (from its
+    /// tone controls, about 100k at its volume's zero) loads. No tone controls but the Cut. The
+    /// triode shares its 1.5k ∥ 25 µF with the other channel's, so it has twice the resistance.
+    pub const CHIME_NORMAL: Self = Self {
+        v1: StageValues {
+            ra: 220e3,
+            rk: 3e3,
+            ck: 12.5e-6,
+            cin: INPUT_CIN,
+            b_plus: 275.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        direct: true,
+        follower: None,
+        volume: Some(VolumeValues {
+            source: 49e3,
+            c_couple: 47e-9,
+            pot: (500e3, Taper::Log),
+            c_bright: 0.0,
+            r_mix: 220e3,
+            c_mix: 0.0,
+            r_other: 240e3,
+            c_other: 0.0,
+            ..VolumeValues::SUPER_LEAD
+        }),
+        // Undoes the Master the panel has not (at noon): volts at the phase inverter are the
+        // original's.
+        drive_db: 30.3,
+        level_db: -11.79,
+        ..Self::BRITISH_CHIME
     };
 
     /// The stage whose plate drives the follower or the stack: the last one.
@@ -944,6 +1068,7 @@ impl Chain {
         // V7b: 22 nF, then 220k into a 470k leak; 10k cathode, 82k + 22k plate with 1 nF across.
         // Orange mode, the one the recordings fit: C45's 1 µF grounds the 82k/22k junction, so
         // the stage works into 22k from a supply about HT minus its current through the 82k.
+        direct: false,
         v3: Some(StageValues {
             ra: 22e3,
             b_plus: 239.0,
@@ -993,6 +1118,7 @@ impl Chain {
             mixer_first: false,
             r_top_wiper: f64::INFINITY,
             r_top_ground: f64::INFINITY,
+            pre_mix: None,
             normal: None,
         }),
         // Marshall stack (33k, 470 pF, 22 nF, 22 nF) with a 200k linear treble and 20k linear
@@ -1039,6 +1165,12 @@ impl Chain {
     /// other, the second one's where it has no Clean switch.
     pub fn for_channel(archetype: Archetype, channel: Channel) -> Self {
         match (archetype, channel) {
+            (Archetype::BritishChime, Channel::Second | Channel::SecondClean) => Self::CHIME_NORMAL,
+            (Archetype::BritishCrunch, Channel::Second | Channel::SecondClean) => {
+                Self::BRITISH_NORMAL
+            }
+            (Archetype::ModernHighGain, Channel::Second) => Self::MODERN_RHYTHM,
+            (Archetype::ModernHighGain, Channel::SecondClean) => Self::MODERN_RHYTHM_CLEAN,
             (Archetype::AmericanLead, Channel::Second) => Self::AMERICAN_NORMAL,
             (Archetype::AmericanLead, Channel::SecondClean) => Self::AMERICAN_NORMAL_CLEAN,
             (Archetype::BoutiqueLead, Channel::Second | Channel::SecondClean) => {

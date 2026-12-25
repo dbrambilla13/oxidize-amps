@@ -234,6 +234,9 @@ pub struct AmpModel {
     /// Double Recto's two switches: Vintage instead of Modern, tubes instead of diodes.
     pub vintage: bool,
     pub tube_rectifier: bool,
+    pub chime_ch2: Second,
+    pub crunch_ch2: Second,
+    pub modern_ch2: Second,
     pub american_lead_ch2: Second,
     pub boutique_lead_ch2: Second,
     pub california_lead_ch2: Second,
@@ -263,6 +266,9 @@ impl Default for AmpModel {
             rectified_lead: Knobs::default(),
             vintage: false,
             tube_rectifier: false,
+            chime_ch2: Second::default(),
+            crunch_ch2: Second::default(),
+            modern_ch2: Second::default(),
             american_lead_ch2: Second::default(),
             boutique_lead_ch2: Second::default(),
             california_lead_ch2: Second::default(),
@@ -308,6 +314,9 @@ impl AmpModel {
     /// The chosen style's second channel; the Double Recto's, unheard, for an amp with one.
     pub fn second(&self) -> &Second {
         match self.style {
+            Style::Chime => &self.chime_ch2,
+            Style::Crunch => &self.crunch_ch2,
+            Style::Modern => &self.modern_ch2,
             Style::AmericanLead => &self.american_lead_ch2,
             Style::BoutiqueLead => &self.boutique_lead_ch2,
             Style::CaliforniaLead => &self.california_lead_ch2,
@@ -317,6 +326,9 @@ impl AmpModel {
 
     pub fn second_mut(&mut self) -> &mut Second {
         match self.style {
+            Style::Chime => &mut self.chime_ch2,
+            Style::Crunch => &mut self.crunch_ch2,
+            Style::Modern => &mut self.modern_ch2,
             Style::AmericanLead => &mut self.american_lead_ch2,
             Style::BoutiqueLead => &mut self.boutique_lead_ch2,
             Style::CaliforniaLead => &mut self.california_lead_ch2,

@@ -538,6 +538,22 @@ struct AmpBlock {
     american_lead: AmpKnobs,
     #[nested(id_prefix = "boutique_lead", group = "Little Box")]
     boutique_lead: AmpKnobs,
+    /// Top Boost 30's and Plexi 59's channel switches, and their normal channels' volumes.
+    #[id = "chime_channel"]
+    chime_channel: BoolParam,
+    #[id = "chime_ch2_gain"]
+    chime_volume: FloatParam,
+    #[id = "crunch_channel"]
+    crunch_channel: BoolParam,
+    #[id = "crunch_ch2_gain"]
+    crunch_volume: FloatParam,
+    /// Lead 6160's channel switch, and its rhythm channel's knobs and Clean switch.
+    #[id = "modern_channel"]
+    modern_channel: BoolParam,
+    #[nested(id_prefix = "modern_ch2", group = "Lead 6160 Rhythm")]
+    modern_ch2: GainAndMaster,
+    #[id = "modern_ch2_clean"]
+    modern_clean: BoolParam,
     /// Solo 100's channel switch, and its normal channel's knobs and Clean switch.
     #[id = "american_lead_channel"]
     american_channel: BoolParam,
@@ -605,6 +621,13 @@ impl AmpBlock {
             modern: AmpKnobs::new(prefix, Style::Modern),
             american_lead: AmpKnobs::new(prefix, Style::AmericanLead),
             boutique_lead: AmpKnobs::new(prefix, Style::BoutiqueLead),
+            chime_channel: BoolParam::new(name("Top Boost 30 Normal channel"), false),
+            chime_volume: knob(&name("Top Boost 30 Normal Volume")),
+            crunch_channel: BoolParam::new(name("Plexi 59 Normal channel"), false),
+            crunch_volume: knob(&name("Plexi 59 Volume II")),
+            modern_channel: BoolParam::new(name("Lead 6160 Rhythm channel"), false),
+            modern_ch2: GainAndMaster::new(&name("Lead 6160 Rhythm")),
+            modern_clean: BoolParam::new(name("Lead 6160 Rhythm clean"), false),
             american_channel: BoolParam::new(name("Normal channel"), false),
             american_ch2: GainAndMaster::new(&name("Normal")),
             american_clean: BoolParam::new(name("Normal clean"), false),
@@ -650,6 +673,9 @@ impl AmpBlock {
     /// switch, ignores the Double Recto's ([`Chain::for_channel`]).
     fn channel(&self, style: Style) -> [&BoolParam; 2] {
         match style {
+            Style::Chime => [&self.chime_channel, &self.rectified_clean],
+            Style::Crunch => [&self.crunch_channel, &self.rectified_clean],
+            Style::Modern => [&self.modern_channel, &self.modern_clean],
             Style::AmericanLead => [&self.american_channel, &self.american_clean],
             Style::BoutiqueLead => [&self.boutique_channel, &self.rectified_clean],
             Style::CaliforniaLead => [&self.california_channel, &self.rectified_clean],
@@ -660,6 +686,9 @@ impl AmpBlock {
     /// The second channel's own knob; `None` where the two channels share it.
     fn second(&self, style: Style, control: AmpControl) -> Option<&FloatParam> {
         match style {
+            Style::Chime => (control == AmpControl::Gain).then_some(&self.chime_volume),
+            Style::Crunch => (control == AmpControl::Gain).then_some(&self.crunch_volume),
+            Style::Modern => self.modern_ch2.knob(control),
             Style::AmericanLead => self.american_ch2.knob(control),
             Style::BoutiqueLead => self.boutique_ch2.knob(control),
             Style::RectifiedLead => Some(self.rectified_ch2.knob(control)),
@@ -2314,6 +2343,14 @@ mod tests {
             "lead_drive",
             "lead_master",
             "california_lead_volume",
+            "chime_channel",
+            "amp2_chime_ch2_gain",
+            "crunch_channel",
+            "crunch_ch2_gain",
+            "modern_channel",
+            "modern_ch2_gain",
+            "amp2_modern_ch2_master",
+            "modern_ch2_clean",
             "american_lead_channel",
             "american_lead_ch2_gain",
             "american_lead_ch2_master",

@@ -42,6 +42,8 @@ pub struct Amp {
     v1_normal: TriodeStage,
     has_normal: bool,
     v2: TriodeStage,
+    /// Nothing between the Gain pot and the power amp ([`Chain::direct`]).
+    direct: bool,
     /// The third stage, on archetypes that have one ([`Chain::v3`]).
     v3: TriodeStage,
     has_v3: bool,
@@ -135,6 +137,7 @@ impl Amp {
             v1_normal: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
             has_normal: false,
             v2: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
+            direct: false,
             v3: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v3: false,
             v4: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
@@ -293,6 +296,7 @@ impl Amp {
         self.has_normal = normal.is_some();
         self.v1_normal = TriodeStage::new(normal.map_or(chain.v1, |n| n.v1), rate);
         self.v2 = TriodeStage::new(chain.v2, rate);
+        self.direct = chain.direct;
         self.has_v3 = chain.v3.is_some();
         self.v3 = TriodeStage::new(chain.v3.unwrap_or(chain.v2), rate);
         self.has_v4 = chain.v4.is_some();
@@ -318,7 +322,7 @@ impl Amp {
         }
         self.has_follower = chain.follower.is_some();
         self.has_volume = chain.volume.is_some();
-        self.grid_coupled = self.has_volume && chain.v2.cin == 0.0;
+        self.grid_coupled = self.has_volume && !chain.direct && chain.v2.cin == 0.0;
         if let Some(values) = chain.volume {
             let values = VolumeValues {
                 normal: normal.map(|n| n.channel),
@@ -541,6 +545,7 @@ impl Amp {
             v1_normal,
             has_normal,
             v2,
+            direct,
             v3,
             has_v3,
             v4,
@@ -588,6 +593,7 @@ impl Amp {
         } = self;
         // The plates swing up to about the supply either way: that maps to -6 dBFS.
         let output_scale = 0.5 / power.values().b_plus * *level_trim;
+        let direct = *direct;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
         let (has_v5, has_lead, has_eq) = (*has_v5, *has_lead, *has_eq);
@@ -672,7 +678,9 @@ impl Amp {
                     if stack_first {
                         x = stack.process(x);
                     }
-                    x = if grid_coupled {
+                    x = if direct {
+                        volume.process(x, normal)
+                    } else if grid_coupled {
                         let grid = volume.open_circuit(x, normal);
                         let y = v2.process(grid);
                         volume.commit(x, normal, v2.input_current(grid));
@@ -711,7 +719,7 @@ impl Amp {
                     if has_follower {
                         x = follower.process(x);
                     }
-                    if !stack_first {
+                    if !stack_first && !direct {
                         x = stack.process(x) * stack_trim;
                     }
                     let mut master = master.next_value() as f64;
@@ -1043,6 +1051,9 @@ mod tests {
                 Channel::Second,
             ),
             (Archetype::RectifiedLead, Channel::Second, Channel::Main),
+            (Archetype::BritishChime, Channel::Main, Channel::Second),
+            (Archetype::BritishCrunch, Channel::Second, Channel::Main),
+            (Archetype::ModernHighGain, Channel::Main, Channel::Second),
             (Archetype::AmericanLead, Channel::Second, Channel::Main),
             (Archetype::BoutiqueLead, Channel::Main, Channel::Second),
             (Archetype::CaliforniaLead, Channel::Main, Channel::Second),
@@ -1095,6 +1106,10 @@ mod tests {
             (Archetype::BritishChime, Channel::Main),
             (Archetype::BritishCrunch, Channel::Main),
             (Archetype::BritishLead, Channel::Main),
+            (Archetype::BritishChime, Channel::Second),
+            (Archetype::BritishCrunch, Channel::Second),
+            (Archetype::ModernHighGain, Channel::Second),
+            (Archetype::ModernHighGain, Channel::SecondClean),
             (Archetype::AmericanLead, Channel::Second),
             (Archetype::AmericanLead, Channel::SecondClean),
             (Archetype::BoutiqueLead, Channel::Second),
@@ -1537,6 +1552,8 @@ mod tests {
     fn an_added_channel_has_its_bright_switch() {
         let sr = 48_000.0;
         for (archetype, channel) in [
+            (Archetype::ModernHighGain, Channel::Second),
+            (Archetype::ModernHighGain, Channel::SecondClean),
             (Archetype::AmericanLead, Channel::Second),
             (Archetype::AmericanLead, Channel::SecondClean),
             (Archetype::BoutiqueLead, Channel::Second),

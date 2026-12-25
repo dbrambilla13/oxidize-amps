@@ -183,6 +183,12 @@ hand on small-signal level and response: mean 21.5 at Gain 2, 6 and 10, with 5 t
 hardly matters there (−6.5 or −3.5 within 0.3), so it stays the lead channel's. American Lead's normal
 channel has no captures: it is the drawing's values, unchecked.
 
+Modern High Gain's rhythm channel: two block letter captures without knobs (`grnHG`, `grnLG`, taken
+as Crunch and Clean) made through something that cuts the highs, so not a set to score. The difference
+between them cancels that, and is the drawing's Crunch against Clean within 0.6 dB from 80 Hz to 2 kHz
+(Bright off), at 10 dB less because of the unknown Pre Gains. British Crunch's and British
+Chime's normal channels have no captures: the drawings' values, unchecked.
+
 December 2026, Modern High Gain from the factory drawing (`modern-block.set`): one calibrated capture
 of a 1993 5150 with its knobs published (9.5 dBu → Input +10.29 dB; its Post 2 is our Master 4.2).
 Nothing fitted. `compare` distance on the test signal, before → after: 17.9 → 17.0 at its Resonance

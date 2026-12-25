@@ -221,9 +221,9 @@ impl From<BrightArg> for amp_core::Bright {
 #[derive(Clone, Copy, ValueEnum)]
 enum ChannelArg {
     Main,
-    /// Little Box: Channel 1. Landmark 2C+: Rhythm. Solo 100: Normal, Crunch. Double Recto: Orange, Vintage.
+    /// Top Boost 30, Plexi 59: Normal. Lead 6160: Rhythm, Crunch. Little Box: Channel 1. Landmark 2C+: Rhythm. Solo 100: Normal, Crunch. Double Recto: Orange, Vintage.
     Second,
-    /// Solo 100: Normal, Clean. Double Recto: Orange, Clean.
+    /// Lead 6160: Rhythm, Clean. Solo 100: Normal, Clean. Double Recto: Orange, Clean.
     SecondClean,
 }
 
