@@ -76,6 +76,9 @@ pub struct VolumeValues {
     /// for none. The first flattens the pot's curve.
     pub r_top_wiper: f64,
     pub r_top_ground: f64,
+    /// With `mixer_first`: a second resistor and capacitor, in parallel, before the mixer's.
+    /// Not together with `normal`, whose node it uses.
+    pub pre_mix: Option<(f64, f64)>,
     /// The normal channel, when the inputs are jumped. Its volume follows the same knob.
     pub normal: Option<NormalChannel>,
 }
@@ -99,6 +102,7 @@ impl VolumeValues {
         mixer_first: false,
         r_top_wiper: f64::INFINITY,
         r_top_ground: f64::INFINITY,
+        pre_mix: None,
         normal: None,
     };
 
@@ -126,6 +130,7 @@ impl VolumeValues {
         mixer_first: true,
         r_top_wiper: f64::INFINITY,
         r_top_ground: f64::INFINITY,
+        pre_mix: None,
         normal: None,
     };
 
@@ -166,10 +171,14 @@ impl VolumeValues {
         let [n0, n1, n2] = normal;
         if self.mixer_first {
             // Nodes renamed: P is the coupling capacitor's far side, W the pot's top, G the
-            // wiper.
+            // wiper; P2 the junction of the two mixers.
+            let (mixer, n1) = match self.pre_mix {
+                Some((ohms, _)) => (P2, (P, Some(P2), ohms)),
+                None => (P, n1),
+            };
             return [
                 (S, None, self.source),
-                (P, Some(W), self.r_mix),
+                (mixer, Some(W), self.r_mix),
                 (W, Some(G), self.pot.0 - bottom + POT_END_OHMS),
                 (G, None, bottom + POT_END_OHMS),
                 (G, other, self.r_other),
@@ -201,9 +210,13 @@ impl VolumeValues {
         // Unused when not jumped: a capacitor between two grounded nodes.
         let normal = (S2, Some(P2), self.normal.map_or(1e-12, |n| n.c_couple));
         if self.mixer_first {
+            let (mixer, normal) = match self.pre_mix {
+                Some((_, farads)) => (P2, (P, Some(P2), farads)),
+                None => (P, normal),
+            };
             return [
                 (S, Some(P), self.c_couple),
-                (P, Some(W), self.c_mix),
+                (mixer, Some(W), self.c_mix),
                 (W, Some(G), self.c_bright),
                 (G, other, self.c_other),
                 normal,
@@ -474,6 +487,12 @@ mod tests {
             VolumeValues::SUPER_LEAD,
             VolumeValues::SUPER_LEAD_JUMPED,
             VolumeValues::LEAD,
+            VolumeValues {
+                c_mix: 0.0,
+                r_shunt: 39e3,
+                pre_mix: Some((470e3, 270e-12)),
+                ..VolumeValues::LEAD
+            },
         ] {
             for knob in [0.2, 0.5, 0.8] {
                 for hz in [100.0, 1_000.0, 5_000.0] {

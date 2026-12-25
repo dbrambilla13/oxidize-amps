@@ -144,12 +144,23 @@ static BRIGHT_HEAD_DRAWING: [Shape; 10] = {
 
 /// Reference: AC30 Top Boost (Volume, Treble, Bass, Cut); the Cut is Presence turned round. The
 /// original has no Mid (the 10k is fixed) and no master: the model holds both at noon.
-static CHIME: [Control; 7] = [
+static CHIME: [Control; 8] = [
     MODEL,
+    channel(&["Normal", "Top Boost"]),
     INPUTS,
     head_knob("Volume", 0, 4, Gain),
     head_knob("Treble", 1, 4, Treble),
     head_knob("Bass", 2, 4, Bass),
+    head_knob("Cut", 3, 4, Presence).inverted(),
+    POWER,
+];
+
+/// Its normal channel: a volume of its own, and no tone controls but the Cut.
+static CHIME_NORMAL: [Control; 6] = [
+    MODEL,
+    channel(&["Normal", "Top Boost"]),
+    INPUTS,
+    head_knob("Volume", 0, 4, Gain).bound(Binding::Second(Gain)),
     head_knob("Cut", 3, 4, Presence).inverted(),
     POWER,
 ];
@@ -169,10 +180,11 @@ static CLEAN: [Control; 8] = [
 ];
 
 /// Reference: 1959 Super Lead (Presence, Bass, Middle, Treble, Volume I); the jumper cable
-/// feeds the normal channel too. The original has no master: the model holds it at noon.
-/// Volume II comes later.
-static CRUNCH: [Control; 9] = [
+/// feeds the normal channel too, at the same volume. The original has no master: the model holds
+/// it at noon.
+static CRUNCH: [Control; 10] = [
     MODEL,
+    channel(&["Normal", "High treble"]),
     INPUTS,
     head_knob("Presence", 0, 6, Presence),
     head_knob("Bass", 1, 6, Bass),
@@ -180,6 +192,19 @@ static CRUNCH: [Control; 9] = [
     head_knob("Treble", 3, 6, Treble),
     head_knob("Volume I", 4, 6, Gain),
     head_toggle("Jumper", 5, 6, Binding::Jumped),
+    POWER,
+];
+
+/// Its normal channel alone, with Volume II.
+static BRITISH_NORMAL: [Control; 9] = [
+    MODEL,
+    channel(&["Normal", "High treble"]),
+    INPUTS,
+    head_knob("Presence", 0, 6, Presence),
+    head_knob("Bass", 1, 6, Bass),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Treble", 3, 6, Treble),
+    head_knob("Volume II", 4, 6, Gain).bound(Binding::Second(Gain)),
     POWER,
 ];
 
@@ -222,8 +247,9 @@ static BOUTIQUE: [Control; 8] = [
 
 /// Reference: 5150 lead channel (Pre Gain, Low, Mid, High, Post Gain, Resonance,
 /// Presence). The high input is the high-gain one.
-static MODERN: [Control; 10] = [
+static MODERN: [Control; 11] = [
     MODEL,
+    channel(&["Rhythm", "Lead"]),
     INPUTS,
     head_knob("Pre Gain", 0, 7, Gain),
     head_knob("Low", 1, 7, Bass),
@@ -232,6 +258,23 @@ static MODERN: [Control; 10] = [
     head_knob("Post Gain", 4, 7, Master),
     head_knob("Resonance", 5, 7, Resonance),
     head_knob("Presence", 6, 7, Presence),
+    POWER,
+];
+
+/// Its rhythm channel: its own Pre Gain and Post Gain, its Crunch and Bright switches.
+static MODERN_RHYTHM: [Control; 13] = [
+    MODEL,
+    channel(&["Rhythm", "Lead"]),
+    INPUTS,
+    head_knob("Pre Gain", 0, 7, Gain).bound(Binding::Second(Gain)),
+    head_knob("Low", 1, 7, Bass),
+    head_knob("Mid", 2, 7, Mid),
+    head_knob("High", 3, 7, Treble),
+    head_knob("Post Gain", 4, 7, Master).bound(Binding::Second(Master)),
+    head_knob("Resonance", 5, 7, Resonance),
+    head_knob("Presence", 6, 7, Presence),
+    CLEAN_OR_CRUNCH,
+    BRIGHT_UNDER_MODE,
     POWER,
 ];
 
@@ -261,15 +304,20 @@ static AMERICAN_NORMAL: [Control; 12] = [
     head_knob("Master", 4, 7, Master).bound(Binding::Second(Master)),
     head_knob("Presence", 5, 7, Presence),
     head_knob("Depth", 6, 7, Resonance),
-    grille_choice("Mode", 60.0, Binding::SecondClean, &["Clean", "Crunch"]).inverted(),
-    grille_choice(
-        "Bright",
-        84.0,
-        Binding::Bright,
-        &["Bright off", "Bright on"],
-    ),
+    CLEAN_OR_CRUNCH,
+    BRIGHT_UNDER_MODE,
     POWER,
 ];
+
+/// The two switches of a second channel with a clean and a crunch mode.
+const CLEAN_OR_CRUNCH: Control =
+    grille_choice("Mode", 60.0, Binding::SecondClean, &["Clean", "Crunch"]).inverted();
+const BRIGHT_UNDER_MODE: Control = grille_choice(
+    "Bright",
+    84.0,
+    Binding::Bright,
+    &["Bright off", "Bright on"],
+);
 
 /// Reference: Small Box, channel 2 (Presence, Bass, Middle, Treble, Volume, Gain). Thump comes
 /// last.
@@ -470,11 +518,14 @@ static EQ_HEAD_DRAWING: [Shape; 10] = {
 /// The face of `archetype`'s amp, with its second channel's controls if that one plays.
 pub fn amp(archetype: Archetype, second: bool) -> Face {
     let controls: &'static [Control] = match archetype {
+        Archetype::BritishChime if second => &CHIME_NORMAL,
         Archetype::BritishChime => &CHIME,
         Archetype::AmericanClean => &CLEAN,
+        Archetype::BritishCrunch if second => &BRITISH_NORMAL,
         Archetype::BritishCrunch => &CRUNCH,
         Archetype::BritishLead => &LEAD,
         Archetype::BoutiqueCrunch => &BOUTIQUE,
+        Archetype::ModernHighGain if second => &MODERN_RHYTHM,
         Archetype::ModernHighGain => &MODERN,
         Archetype::AmericanLead if second => &AMERICAN_NORMAL,
         Archetype::AmericanLead => &AMERICAN_LEAD,
@@ -1658,8 +1709,17 @@ mod tests {
                     .iter()
                     .filter(|b| b.binding.is_some_and(|b| of_the_channel.contains(&b)));
                 match same.next() {
-                    Some(b) => assert_eq!((a.label, a.rect), (b.label, b.rect)),
-                    None => assert!(matches!(control, LeadDrive | LeadMaster), "{control:?}"),
+                    Some(b) => {
+                        assert_eq!(a.rect, b.rect);
+                        let numbered = b.label == "Volume II";
+                        assert!(a.label == b.label || numbered, "{}", b.label);
+                    }
+                    // The lead circuit's knobs, and the Top Boost's tone controls.
+                    None => assert!(
+                        matches!(control, LeadDrive | LeadMaster)
+                            || archetype == Archetype::BritishChime,
+                        "{archetype:?} {control:?}"
+                    ),
                 }
                 assert!(same.next().is_none(), "{control:?} twice");
             }

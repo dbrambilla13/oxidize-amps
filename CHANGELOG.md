@@ -22,6 +22,10 @@ it for players, in English.
   crunch, with a three-position **Bright**. Landmark 2C+ **Rhythm** is clean and wide, and its Lead
   channel gets **Lead Vol**, to balance the two. Solo 100 **Normal** has **Clean**, which stays clean
   almost all the way up, **Crunch** and **Bright**. Your sounds still open on the channel they had.
+- **Lead 6160, Plexi 59 and Top Boost 30: second channels** too. Lead 6160 **Rhythm** has its own **Pre Gain**
+  and **Post Gain**, **Clean** or **Crunch** and **Bright**. Plexi 59 **Normal**, with **Volume II**, is the
+  dark, round side of the amp. Top Boost 30 **Normal** is one tube straight into the power amp: plain,
+  warm and full, with only **Cut** to shape it.
 - **Lead 6160** rebuilt from the original's 1992 factory schematic and checked against a capture of a real
   one: a new tone and feel. **Presence** and **Resonance** now follow the original's circuit. Presets
   and projects that use this amp will sound different.

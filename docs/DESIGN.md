@@ -335,8 +335,7 @@ The first stage takes the guitar without a coupling capacitor.
   stack's normalisation (−15.8 dB) and adds the 470k / 33k loss (−23.7 dB), so volts are the
   original's. Our Master curve is steeper than its pot: Master 5 is its Post Gain at about 3.
   Which channel each relay contact belongs to follows from K1 and K2, whose coils are in series:
-  in the lead channel V2A's 220k to ground and V1B's 22 µF are out. Left out: the rhythm channel, the
-  effects loop and V3B, the cathode follower that feeds it.
+  in the lead channel V2A's 220k to ground and V1B's 22 µF are out. Left out: the effects loop and V3B, the cathode follower that feeds it.
 - **California Lead**: from a public SPICE netlist of the Mark IIC+ (github.com/jamesdunne/mkiicp-experiments,
   `spice/mkiic+-full.net`), which other redraws of the schematic agree with. The first triode and
   a Fender tone stack, Volume 1 with its 180 pF Bright switch and the second triode are the
@@ -388,6 +387,21 @@ The first stage takes the guitar without a coupling capacitor.
 - **California Lead, rhythm channel** (DBR-294, `Chain::CALIFORNIA_RHYTHM`): the clean pair, then
   3.3M ∥ 20 pF over 680k ∥ 47 pF into the recovery triode, which here can saturate. Every knob is
   shared with the lead channel, as on the original.
+- **Modern High Gain, rhythm channel** (`Chain::MODERN_RHYTHM` and `_CLEAN`): the same drawing with
+  its relays at rest. V1A goes through two mixers in series (`VolumeValues::pre_mix`) into the 1M
+  Clean Pre with 180 pF round its top: 470k ∥ 270 pF (*Clean*) or 2.2M ∥ 470 pF (*Crunch*), then 1M
+  with the Bright switch's 470 pF; *Clean* adds 39k from the pot's top to ground. V1B's cathode has 22 µF
+  more, and 220k from V2A's grid to ground takes 8 dB before the cold clipper. The rest is the
+  lead channel's, with a Post of its own. The 0.1 µF under the 39k is left out (0.9 dB at 82 Hz).
+- **Crunch, normal channel** (`Chain::BRITISH_NORMAL`): Volume II with Volume I at zero. The jumped
+  channel's triode and 22 nF into the shared second triode, through 470k with no capacitor. The other
+  channel's 470k ∥ 470 pF to ground takes the highs down from 1.4 kHz: that is its dark voice.
+- **Chime, normal channel** (`Chain::CHIME_NORMAL`): from the Vox drawing AC30/TB
+  ([el34world](https://el34world.com/charts/Schematics/files/vox/Vox_ac30.pdf), sheet 2). One triode
+  (220k from 275 V, its 1.5k shared with the other channel's), 47 nF, a 500k volume and 220k to the
+  phase inverter, loaded by the Top Boost's 220k and tone controls. Nothing else
+  (`Chain::direct`): only the Cut acts on it. `drive_db` is not fitted: it undoes the Master held at
+  noon, so volts at the phase inverter are the original's.
 - **Chime**: the values are typical, not a copy of one schematic. The "bright" capacitor on
   the volume is still missing.
 
@@ -400,7 +414,7 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
   off, 100 pF or 500 pF (some drawings say 50 pF for the small one). California Lead: 180 pF, on or off. The 2203, 5150 and SLO have
   theirs always in, in the volume network. On
   channels with a `Chain::volume` network the capacitor joins the network
-  (`Volume::set_bright`): the Small Box's channel 1 (off, 100 or 500 pF) and the SLO's normal channel.
+  (`Volume::set_bright`): the Small Box's channel 1 (off, 100 or 500 pF), the SLO's normal channel and the 5150's rhythm one (470 pF).
   Checked on NAM captures of a Twin reissue, Bright on and off: at Volume 10 no change, at 8
   about +5 dB at 8 kHz. Our Twin's Volume is linear (`gain_taper`, fitted to the drive of a 1971
   one), which gave only +1 dB, so the capacitor follows the pot's own audio curve
@@ -419,7 +433,8 @@ saved sounds play. `Chain::for_channel` gives each channel, and each mode of it,
 with its own `level_db`: the loudness rule holds for each, and `amp-cli level` and `bench` list them all.
 `Controls` carries only the knobs of the channel that plays; the hosts keep both sets. Which knobs a
 channel has of its own follows the original: all six on the Rectified Lead, Gain and Master on the
-American Lead and Boutique Lead, none on the California Lead.
+Modern High Gain, American Lead and Boutique Lead, Gain on the British Chime and British Crunch, none on
+the California Lead.
 A preset saved on a channel added after its amp was released marks the style (`boutique_lead/2`), so
 an older version shows the block as missing instead of playing the wrong channel.
 Output, the rectifier and everything outside the amp are shared.
@@ -1210,19 +1225,19 @@ so the calibration tools still move them.
 
 | Amp | Original panel | Model only (held at noon) |
 | --- | --- | --- |
-| British Chime | Input Hi/Lo, Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
+| British Chime | Normal / Top Boost; Input Hi/Lo, Volume, Treble, Bass, Cut (Cut is Presence in reverse); Normal has its own Volume and only the Cut | Mid and Master |
 | American Clean | Input Hi/Lo, Bright, Volume, Treble, Middle, Bass | Presence and Master |
-| British Crunch | Input Hi/Lo, Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
+| British Crunch | Normal / High treble; Input Hi/Lo, Presence, Bass, Middle, Treble, Volume I, Jumper; Normal has Volume II instead of the last two | Master |
 | British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
 | Boutique Crunch | Bright (off, 100 pF, 500 pF), Volume, Treble, Middle, Bass, Presence | Master |
-| Modern High Gain | Input Hi/Lo, Pre Gain, Low, Mid, High, Post Gain, Resonance, Presence | |
+| Modern High Gain | Rhythm / Lead; Input Hi/Lo, Pre Gain, Low, Mid, High, Post Gain, Resonance, Presence; Rhythm has its own Pre Gain and Post Gain, Clean / Crunch and Bright | |
 | American Lead | Normal / Overdrive; Preamp, Bass, Middle, Treble, Master, Presence, Depth; Normal has its own Preamp and Master, Clean / Crunch and Bright | |
 | Boutique Lead | Channel 1 / 2; Presence, Bass, Middle, Treble, Volume, Gain, Thump; channel 1 has its own Volume and Gain, and Bright (off, 100 pF, 500 pF) | |
 | California Lead | Rhythm / Lead; Bright, Volume 1, Treble, Bass, Middle, Presence, Master, five-band equalizer; on Lead also Lead Drive and Lead Master ("Drive", "Lead Vol": the slots are narrow) | |
 | Rectified Lead | Modern / Vintage, Gain, Treble, Mid, Bass, Presence, Master; Diodes / Tubes (on the back of the original); the channel switch on the grille; Orange has the same six knobs of its own, with Vintage / Clean | |
 
-Not there yet: the 1959's Volume II (two volumes instead of Gain plus Jumper: it touches the
-volume network in the DSP), the Twin's vibrato (out of scope); the reverb is a block of its own.
+Not there yet: the 1959's two volumes set apart with its inputs jumped (the Jumper keeps the normal
+channel at Volume I's setting, as saved sounds have it), the Twin's vibrato (out of scope); the reverb is a block of its own.
 
 **Grid.** The 5-slot rack became a grid of blocks between an **In** block and an **Out**
 block, both removable (the gate lives in In, the filters in Out). The top row is the main
