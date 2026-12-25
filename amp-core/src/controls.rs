@@ -23,7 +23,7 @@ pub enum Channel {
     #[default]
     Main,
     Second,
-    /// The second one with its mode switch on Clean.
+    /// The second one with its mode switch on Clean, where it has one.
     SecondClean,
 }
 
@@ -71,6 +71,8 @@ pub struct Controls {
     pub resonance: f32,
     /// The second gain pot, on archetypes with one ([`crate::Chain::lead_drive`]).
     pub lead_drive: f32,
+    /// The lead channel's own volume before the Master, on the same archetypes.
+    pub lead_master: f32,
     /// The amp's own five-band equalizer, in dB ([`crate::Chain::eq`]).
     pub eq_db: [f32; crate::AMP_EQ_BANDS],
     /// The switch that puts a capacitor across the Gain pot ([`crate::Chain::bright`]).
@@ -108,6 +110,7 @@ impl Default for Controls {
             jumped: false,
             resonance: 0.0,
             lead_drive: 0.5,
+            lead_master: 0.5,
             eq_db: [0.0; crate::AMP_EQ_BANDS],
             bright: Bright::Off,
             vintage: false,
@@ -155,6 +158,7 @@ impl Controls {
             presence: knob(self.presence),
             master: knob(self.master),
             lead_drive: knob(self.lead_drive),
+            lead_master: knob(self.lead_master),
             eq_db: self.eq_db.map(|db| {
                 if db.is_nan() {
                     0.0

@@ -434,12 +434,11 @@ fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
     let Some(binding) = control.binding else {
         return;
     };
-    let face::Scale::Steps(names) = binding.scale() else {
+    let Some(scale @ face::Scale::Steps(names)) = control.steps() else {
         return;
     };
-    let scale = binding.scale();
     let rect = xf.r(control.rect);
-    let chosen = scale.plain(host.value(binding)) as usize;
+    let chosen = scale.plain(control.shown(host.value(binding))) as usize;
     let w = rect.width() / names.len() as f32;
     for (i, name) in names.iter().enumerate() {
         let cell = Rect::from_min_size(
@@ -449,7 +448,7 @@ fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
         .shrink2(vec2(xf.s(1.5), 0.0));
         let response = interact(ui, d, cell, id.with(i), Sense::click());
         if response.as_ref().is_some_and(Response::clicked) && i != chosen {
-            gesture(host, binding, scale.travel(i as f32));
+            gesture(host, binding, control.stored(scale.travel(i as f32)));
         }
         let hovered = response.as_ref().is_some_and(Response::hovered);
         let (edge, ink) = if i == chosen {
