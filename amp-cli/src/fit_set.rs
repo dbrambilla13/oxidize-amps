@@ -28,7 +28,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use amp_core::{Archetype, Chain, Factor};
+use amp_core::{Archetype, Chain, Channel, Factor};
 use anyhow::{Context, Result, bail};
 
 use crate::fit::{Param, Phrase, Setup, Values, render};
@@ -72,6 +72,7 @@ pub fn parse(
     let mut found: Option<Archetype> = None;
     let (mut speaker_load, mut jumped) = (true, false);
     let mut vintage = false;
+    let mut channel = Channel::Main;
     let mut shared = Vec::new();
     let mut lines = Vec::new();
     let mut di = None;
@@ -93,6 +94,13 @@ pub fn parse(
             "speaker-load" => speaker_load = words.next() != Some("off"),
             "jumped" => jumped = true,
             "vintage" => vintage = true,
+            "channel" => {
+                channel = match words.next() {
+                    Some("second") => Channel::Second,
+                    Some("second-clean") => Channel::SecondClean,
+                    _ => bail!("{}: channel second or second-clean", at()),
+                }
+            }
             "free" => {
                 for name in words {
                     let p = param(name).with_context(at)?;
@@ -121,6 +129,7 @@ pub fn parse(
     }
     let setup = Setup {
         archetype,
+        channel,
         jumped,
         vintage,
         speaker_load,
@@ -138,7 +147,7 @@ pub fn parse(
             bail!("{}: {} is at {rate} Hz, not 48 kHz", at(), path.display());
         }
         let reference = Profile::analyse(&x).with_context(|| path.display().to_string())?;
-        let mut values = Values::defaults(archetype);
+        let mut values = Values::defaults(archetype, channel);
         let mut free = Vec::new();
         let mut phrase = None;
         let mut di_ref = None;
@@ -403,7 +412,7 @@ impl Set {
     /// The result: shared circuit values against the archetype's own, then each capture's
     /// settings as `amp-cli render` options.
     pub fn describe(&self) -> String {
-        let chain = Chain::for_archetype(self.setup.archetype);
+        let chain = Chain::for_channel(self.setup.archetype, self.setup.channel);
         let mut s = String::from("shared:");
         for &p in &self.shared {
             let v = self.captures[0].values.get(p);

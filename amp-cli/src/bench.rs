@@ -58,13 +58,17 @@ pub fn run(
         x.len() as f64 / rate as f64
     );
     println!(
-        "{:<18} {:>9} {:>6} {:>8} {:>8} {:>8} {:>7}",
+        "{:<26} {:>9} {:>6} {:>8} {:>8} {:>8} {:>7}",
         "archetype", "gain/mst", "mean", "p99", "p99.9", "max", "max %"
     );
-    for archetype in Archetype::ALL {
+    let channels = Archetype::ALL
+        .into_iter()
+        .flat_map(|a| a.channels().iter().map(move |&c| (a, c)));
+    for (archetype, channel) in channels {
         for (gain, master) in [(0.5, 0.5), (1.0, 1.0)] {
             let controls = Controls {
                 archetype,
+                channel,
                 gain,
                 master,
                 input_db,
@@ -75,8 +79,8 @@ pub fn run(
             let mean = t.iter().sum::<f64>() / t.len() as f64;
             let max = t[t.len() - 1];
             println!(
-                "{:<18} {:>4}/{:<4} {mean:6.0} {:8.0} {:8.0} {max:8.0} {:6.0}%",
-                format!("{archetype:?}"),
+                "{:<26} {:>4}/{:<4} {mean:6.0} {:8.0} {:8.0} {max:8.0} {:6.0}%",
+                format!("{archetype:?} {channel:?}"),
                 gain * 10.0,
                 master * 10.0,
                 at(0.99),

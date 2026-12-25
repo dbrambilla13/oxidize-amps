@@ -16,6 +16,15 @@ it for players, in English.
 - **New amp: Double Recto**, the high-gain channel of a big Californian head of the early 1990s:
   thick, dark, saturated rhythms. Two switches: **Modern** or **Vintage** (how tightly the power amp
   holds the speaker) and **Diodes** or **Tubes** (how much it gives way under hard chords).
+- **Double Recto: two channels.** The switch next to the name picks **Red**, the high-gain one, or
+  **Orange**, with knobs of its own and two modes: **Vintage**, a thick crunch that goes up to lead, and
+  **Clean**. Changing channel or mode while you play does not cut the delay and reverb tails, and
+  scenes and host automation can do it.
+- **Little Box, Landmark 2C+ and Solo 100: second channels.** The switch next to the name brings in
+  the quieter channel of the original. Little Box **Channel 1** goes from clean to classic British
+  crunch, with a three-position **Bright**. Landmark 2C+ **Rhythm** is clean and wide, and its Lead
+  channel gets **Lead Vol**, to balance the two. Solo 100 **Normal** has **Clean**, which stays clean
+  almost all the way up, **Crunch** and **Bright**. Your sounds still open on the channel they had.
 - **5-Band EQ**: the same five sliders as a pedal, with a level, for any amp and any place in the
   chain. Up to two, under **EQ**.
 - **Cab**: a new box, **4x12 OS**, the taller American oversize, with slightly deeper lows. With

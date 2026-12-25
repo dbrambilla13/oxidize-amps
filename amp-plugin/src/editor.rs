@@ -148,7 +148,8 @@ impl PluginHost<'_> {
         let p = self.params;
         let sel = self.gui.selected;
         let amp = p.amp(sel.amp);
-        let k = amp.knobs(self.style());
+        let style = self.style();
+        let k = amp.knobs(style);
         let pedal = p.pedal(sel.pedal);
         let delay = p.delay(sel.delay);
         let reverb = p.reverb(sel.reverb);
@@ -167,7 +168,15 @@ impl PluginHost<'_> {
                 AmpControl::Master => &k.master,
                 AmpControl::Resonance => &k.resonance,
                 AmpControl::LeadDrive => &amp.lead_drive,
+                AmpControl::LeadMaster => &amp.lead_master,
             }),
+            Binding::Channel => Target::Switch(amp.channel(style)[0]),
+            Binding::SecondClean => Target::Switch(amp.channel(style)[1]),
+            // A preset sets all of them: one the channels share must not reach the shared knob.
+            Binding::Second(control) => Target::Float(
+                amp.second(style, control)
+                    .unwrap_or_else(|| amp.rectified_ch2.knob(control)),
+            ),
             Binding::AmpEq(i) => Target::Float(amp.eq_band(i)),
             Binding::Output => Target::Float(&k.output_db),
             Binding::SpeakerLoad => Target::Switch(&p.speaker_load),

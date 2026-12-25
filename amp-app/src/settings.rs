@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use amp_core::{
-    Archetype, Bright, Controls, DelayControls, DelayKind, EqControls, FilterControls,
+    Archetype, Bright, Channel, Controls, DelayControls, DelayKind, EqControls, FilterControls,
     GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
     PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
 };
@@ -14,7 +14,7 @@ use amp_ir::{
     CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES,
 };
 use amp_ui::grid::MAX_ROWS;
-use amp_ui::{BlockId, BlockKind, Grid};
+use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 
 use crate::audio::Live;
 use serde::{Deserialize, Serialize};
@@ -137,6 +137,36 @@ impl Knobs {
     }
 }
 
+impl Knobs {
+    pub fn knob(&self, control: AmpControl) -> f32 {
+        match control {
+            AmpControl::Gain => self.gain,
+            AmpControl::Bass => self.bass,
+            AmpControl::Mid => self.mid,
+            AmpControl::Treble => self.treble,
+            AmpControl::Presence => self.presence,
+            AmpControl::Master => self.master,
+            AmpControl::Resonance => self.resonance,
+            // Kept outside: [`AmpModel::lead_drive`], [`AmpModel::lead_master`].
+            AmpControl::LeadDrive | AmpControl::LeadMaster => 0.0,
+        }
+    }
+
+    /// The knob of `control`; `None` for the ones kept outside ([`AmpModel::lead_drive`]).
+    pub fn knob_mut(&mut self, control: AmpControl) -> Option<&mut f32> {
+        Some(match control {
+            AmpControl::Gain => &mut self.gain,
+            AmpControl::Bass => &mut self.bass,
+            AmpControl::Mid => &mut self.mid,
+            AmpControl::Treble => &mut self.treble,
+            AmpControl::Presence => &mut self.presence,
+            AmpControl::Master => &mut self.master,
+            AmpControl::Resonance => &mut self.resonance,
+            AmpControl::LeadDrive | AmpControl::LeadMaster => return None,
+        })
+    }
+}
+
 /// Every style starts at the same Output: the archetypes match in level at noon.
 impl Default for Knobs {
     fn default() -> Self {
@@ -169,6 +199,16 @@ impl Default for Pedal {
     }
 }
 
+/// An amp's second channel: on, its Clean switch and its own knobs (Gain to Master). One that
+/// the channels share is the first channel's.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Second {
+    pub on: bool,
+    pub clean: bool,
+    pub knobs: Knobs,
+}
+
 /// One amp block: its style, each style's own knobs and its switches.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -183,13 +223,19 @@ pub struct AmpModel {
     pub american_lead: Knobs,
     pub boutique_lead: Knobs,
     pub california_lead: Knobs,
-    /// Landmark 2C+'s second gain pot (0 to 10) and its own equalizer, in dB.
+    /// Landmark 2C+'s second gain pot, its lead channel's volume (0 to 10) and its own equalizer,
+    /// in dB.
     pub lead_drive: f32,
+    pub lead_master: f32,
     pub eq_db: [f32; amp_core::AMP_EQ_BANDS],
     pub rectified_lead: Knobs,
     /// Double Recto's two switches: Vintage instead of Modern, tubes instead of diodes.
     pub vintage: bool,
     pub tube_rectifier: bool,
+    pub american_lead_ch2: Second,
+    pub boutique_lead_ch2: Second,
+    pub california_lead_ch2: Second,
+    pub rectified_lead_ch2: Second,
     /// The Crunch's inputs jumped.
     pub jumped: bool,
     /// The amp block on, or bypassed.
@@ -210,10 +256,15 @@ impl Default for AmpModel {
             boutique_lead: Knobs::default(),
             california_lead: Knobs::default(),
             lead_drive: 5.0,
+            lead_master: 5.0,
             eq_db: [0.0; amp_core::AMP_EQ_BANDS],
             rectified_lead: Knobs::default(),
             vintage: false,
             tube_rectifier: false,
+            american_lead_ch2: Second::default(),
+            boutique_lead_ch2: Second::default(),
+            california_lead_ch2: Second::default(),
+            rectified_lead_ch2: Second::default(),
             jumped: false,
             amp_on: true,
         }
@@ -249,6 +300,25 @@ impl AmpModel {
             Style::BoutiqueLead => &mut self.boutique_lead,
             Style::CaliforniaLead => &mut self.california_lead,
             Style::RectifiedLead => &mut self.rectified_lead,
+        }
+    }
+
+    /// The chosen style's second channel; the Double Recto's, unheard, for an amp with one.
+    pub fn second(&self) -> &Second {
+        match self.style {
+            Style::AmericanLead => &self.american_lead_ch2,
+            Style::BoutiqueLead => &self.boutique_lead_ch2,
+            Style::CaliforniaLead => &self.california_lead_ch2,
+            _ => &self.rectified_lead_ch2,
+        }
+    }
+
+    pub fn second_mut(&mut self) -> &mut Second {
+        match self.style {
+            Style::AmericanLead => &mut self.american_lead_ch2,
+            Style::BoutiqueLead => &mut self.boutique_lead_ch2,
+            Style::CaliforniaLead => &mut self.california_lead_ch2,
+            _ => &mut self.rectified_lead_ch2,
         }
     }
 }
@@ -886,8 +956,9 @@ impl Amp {
         let m = self.model(copy);
         let k = m.knobs();
         let grid = self.grid();
-        Controls {
+        let controls = Controls {
             archetype: m.style.archetype(),
+            channel: Channel::Main,
             gain: k.gain / 10.0,
             bass: k.bass / 10.0,
             mid: k.mid / 10.0,
@@ -902,6 +973,7 @@ impl Amp {
             tube_rectifier: m.tube_rectifier,
             resonance: k.resonance / 10.0,
             lead_drive: m.lead_drive / 10.0,
+            lead_master: m.lead_master / 10.0,
             eq_db: m.eq_db,
             bright: Bright::ALL
                 .get(usize::from(k.bright))
@@ -912,7 +984,29 @@ impl Amp {
             amp_on: m.amp_on && grid.contains(BlockId::new(BlockKind::Amp, copy as u8)),
             gate: self.gate(&grid),
         }
-        .without_absent_knobs()
+        .without_absent_knobs();
+        let second = m.second();
+        if !second.on || controls.archetype.channels().len() == 1 {
+            return controls;
+        }
+        let face = amp_ui::faces::amp(controls.archetype, true);
+        let own = |control, shared| {
+            if face.binds(Binding::Second(control)) {
+                second.knobs.knob(control) / 10.0
+            } else {
+                shared
+            }
+        };
+        Controls {
+            channel: Channel::from_switches(true, second.clean),
+            gain: own(AmpControl::Gain, controls.gain),
+            bass: own(AmpControl::Bass, controls.bass),
+            mid: own(AmpControl::Mid, controls.mid),
+            treble: own(AmpControl::Treble, controls.treble),
+            presence: own(AmpControl::Presence, controls.presence),
+            master: own(AmpControl::Master, controls.master),
+            ..controls
+        }
     }
 
     fn gate(&self, grid: &Grid) -> GateControls {

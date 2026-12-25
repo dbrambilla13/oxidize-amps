@@ -13,7 +13,7 @@
 
 use std::fmt::Write as _;
 
-use amp_core::{Amp, Archetype, Bias, Chain, Controls, Factor, OverdriveControls};
+use amp_core::{Amp, Archetype, Bias, Chain, Channel, Controls, Factor, OverdriveControls};
 
 use crate::probe::{self, Profile};
 
@@ -209,6 +209,7 @@ impl Param {
 #[derive(Debug, Clone, Copy)]
 pub struct Setup {
     pub archetype: Archetype,
+    pub channel: Channel,
     pub jumped: bool,
     pub vintage: bool,
     pub speaker_load: bool,
@@ -221,8 +222,8 @@ pub struct Values(pub Vec<(Param, f64)>);
 
 impl Values {
     /// The archetype's own circuit values and noon knobs, the input at 0 dB.
-    pub fn defaults(archetype: Archetype) -> Self {
-        let chain = Chain::for_archetype(archetype);
+    pub fn defaults(archetype: Archetype, channel: Channel) -> Self {
+        let chain = Chain::for_channel(archetype, channel);
         Values(
             Param::ALL
                 .into_iter()
@@ -256,7 +257,7 @@ impl Values {
     /// code change).
     pub fn describe(&self, setup: &Setup) -> String {
         let mut s = String::new();
-        let chain = Chain::for_archetype(setup.archetype);
+        let chain = Chain::for_channel(setup.archetype, setup.channel);
         for (p, v) in &self.0 {
             match p {
                 Param::Lead if chain.lead_drive.is_none() => {}
@@ -280,6 +281,11 @@ impl Values {
         if setup.vintage {
             s.push_str(" --vintage");
         }
+        match setup.channel {
+            Channel::Main => {}
+            Channel::Second => s.push_str(" --channel second"),
+            Channel::SecondClean => s.push_str(" --channel second-clean"),
+        }
         if !setup.speaker_load {
             s.push_str(" --no-speaker-load");
         }
@@ -298,7 +304,7 @@ impl Values {
 pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f32> {
     let mut amp = Amp::new(rate as f32);
     amp.set_oversampling(setup.oversampling);
-    let mut chain = Chain::for_archetype(setup.archetype);
+    let mut chain = Chain::for_channel(setup.archetype, setup.channel);
     for &(p, v) in &values.0 {
         if p.of_chain(&chain).is_some() {
             p.apply(&mut chain, v);
@@ -308,6 +314,7 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
     let knob = |p| (values.get(p) / 10.0) as f32;
     amp.set_controls(Controls {
         archetype: setup.archetype,
+        channel: setup.channel,
         gain: knob(Param::Gain),
         bass: knob(Param::Bass),
         mid: knob(Param::Mid),

@@ -43,7 +43,7 @@ pub use archetype::Archetype;
 pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
 pub use chain::{BrightSwitch, Chain, Jumped};
 pub use compressor::{Compressor, CompressorValues};
-pub use controls::{Bright, Controls};
+pub use controls::{Bright, Channel, Controls};
 pub use delay::{Delay, DelayControls, DelayKind};
 pub use eq::{
     AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, EqControls, FiveBand, GraphicEq, ToneEq,

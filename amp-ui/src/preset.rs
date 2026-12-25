@@ -63,6 +63,7 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("master", Binding::Amp(Master)),
             ("resonance", Binding::Amp(Resonance)),
             ("lead_drive", Binding::Amp(LeadDrive)),
+            ("lead_master", Binding::Amp(LeadMaster)),
             ("eq80", Binding::AmpEq(0)),
             ("eq240", Binding::AmpEq(1)),
             ("eq750", Binding::AmpEq(2)),
@@ -72,6 +73,14 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("low_input", Binding::LowInput),
             ("vintage", Binding::Vintage),
             ("tube_rectifier", Binding::TubeRectifier),
+            ("channel", Binding::Channel),
+            ("ch2_clean", Binding::SecondClean),
+            ("ch2_gain", Binding::Second(Gain)),
+            ("ch2_bass", Binding::Second(Bass)),
+            ("ch2_mid", Binding::Second(Mid)),
+            ("ch2_treble", Binding::Second(Treble)),
+            ("ch2_presence", Binding::Second(Presence)),
+            ("ch2_master", Binding::Second(Master)),
             ("output", Binding::Output),
         ],
         BlockKind::Cab => &[
@@ -260,6 +269,23 @@ fn archetype_name(a: Archetype) -> &'static str {
     }
 }
 
+/// Marks the style of an amp on its second channel, where the amp was released before the
+/// channel: a version without it shows the block as missing, instead of playing the wrong channel.
+const SECOND_CHANNEL: &str = "/2";
+
+fn style_name(a: Archetype, second: bool) -> String {
+    let newer = second && matches!(a, Archetype::AmericanLead | Archetype::BoutiqueLead);
+    let mark = if newer { SECOND_CHANNEL } else { "" };
+    format!("{}{mark}", archetype_name(a))
+}
+
+fn archetype_of(style: &str) -> Option<Archetype> {
+    let name = style.strip_suffix(SECOND_CHANNEL).unwrap_or(style);
+    Archetype::ALL
+        .into_iter()
+        .find(|a| archetype_name(*a) == name)
+}
+
 /// One block's part of a preset.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BlockState {
@@ -381,7 +407,7 @@ impl BlockState {
         };
         let style = self.style.as_deref();
         self.copy < kind.copies()
-            && style.is_none_or(|s| Archetype::ALL.into_iter().any(|a| archetype_name(a) == s))
+            && style.is_none_or(|s| archetype_of(s).is_some())
             && bindings(kind).iter().all(|(key, b)| {
                 !matches!(b.scale(), Scale::Steps(_))
                     || self
@@ -437,7 +463,7 @@ impl Snapshot {
                     block: kind_name(kind).into(),
                     copy,
                     style: (kind == BlockKind::Amp)
-                        .then(|| archetype_name(host.archetype()).to_string()),
+                        .then(|| style_name(host.archetype(), host.value(Binding::Channel) > 0.5)),
                     ir: (kind == BlockKind::Cab && with_ir).then(|| host.ir()),
                     values: bindings(kind)
                         .iter()
@@ -476,10 +502,7 @@ impl Snapshot {
             }
             host.select(BlockId::new(kind, state.copy));
             // The style first: an amp's knobs belong to the chosen style.
-            if let Some(a) = Archetype::ALL
-                .into_iter()
-                .find(|a| Some(archetype_name(*a)) == state.style.as_deref())
-            {
+            if let Some(a) = state.style.as_deref().and_then(archetype_of) {
                 host.set_archetype(a);
             }
             if let Some(ir) = state.ir.as_ref().filter(|n| is_file_name(n)) {
@@ -951,6 +974,29 @@ mod tests {
         assert_eq!(b.values[&(BlockKind::Amp, 0, Binding::Output)], 0.25);
         assert_eq!(b.values[&(BlockKind::Amp, 0, Binding::GateOn)], 1.0);
         assert_eq!(Preset::capture(&mut b, "Lead"), preset);
+    }
+
+    /// An older version looks a style up by its whole name: it must not find an amp it would play
+    /// on the wrong channel.
+    #[test]
+    fn an_added_channel_is_marked_in_the_style() {
+        let mut m = sample();
+        m.styles.insert(0, Archetype::BoutiqueLead);
+        let style = |m: &mut Mock| {
+            let blocks = Snapshot::capture(m, true).blocks;
+            blocks.into_iter().find_map(|b| b.style).unwrap()
+        };
+        assert_eq!(style(&mut m), "boutique_lead");
+        m.values.insert((BlockKind::Amp, 0, Binding::Channel), 1.0);
+        assert_eq!(style(&mut m), "boutique_lead/2");
+        let preset = Preset::capture(&mut m, "Channel 1");
+        assert!(preset.blocks.iter().all(BlockState::playable));
+        let mut back = Mock::default();
+        preset.apply(&mut back);
+        assert_eq!(back.styles[&0], Archetype::BoutiqueLead);
+        assert_eq!(back.values[&(BlockKind::Amp, 0, Binding::Channel)], 1.0);
+        m.styles.insert(0, Archetype::RectifiedLead);
+        assert_eq!(style(&mut m), "rectified_lead");
     }
 
     #[test]

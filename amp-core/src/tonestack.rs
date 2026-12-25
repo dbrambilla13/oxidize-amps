@@ -184,6 +184,18 @@ impl ToneStackValues {
         ..Self::BRITISH_LEAD
     };
 
+    /// Reference: the same amp's orange channel: 500 pF, and the shunt fixed. Its Presence is in
+    /// the power amp.
+    pub const RECTIFIED_ORANGE: Self = Self {
+        c_treble: 500e-12,
+        presence: Some(PresenceShunt {
+            r: 22e3,
+            c: 3e-9,
+            pot: (0.0, Taper::Linear),
+        }),
+        ..Self::RECTIFIED_LEAD
+    };
+
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,

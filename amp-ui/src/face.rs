@@ -109,10 +109,12 @@ pub enum AmpControl {
     Resonance,
     /// The second gain pot, on amps with one.
     LeadDrive,
+    /// The lead channel's own volume, on the same amps.
+    LeadMaster,
 }
 
 impl AmpControl {
-    pub const ALL: [AmpControl; 8] = [
+    pub const ALL: [AmpControl; 9] = [
         AmpControl::Gain,
         AmpControl::Bass,
         AmpControl::Mid,
@@ -121,6 +123,7 @@ impl AmpControl {
         AmpControl::Master,
         AmpControl::Resonance,
         AmpControl::LeadDrive,
+        AmpControl::LeadMaster,
     ];
 }
 
@@ -130,6 +133,12 @@ impl AmpControl {
 pub enum Binding {
     /// One of the chosen amp's knobs.
     Amp(AmpControl),
+    /// Which of the amp's two channels plays ([`amp_core::Channel`]).
+    Channel,
+    /// One of the second channel's own knobs, Gain to Master.
+    Second(AmpControl),
+    /// The second channel's mode switch on Clean.
+    SecondClean,
     /// The chosen amp's Output, in dB: its place in the level the amps share.
     Output,
     /// Both channels of a 1959-style amp fed together.
@@ -347,6 +356,8 @@ impl Binding {
             Binding::ModMix => modulation.mix,
             Binding::ModVolume => modulation.volume,
             Binding::Jumped
+            | Binding::Channel
+            | Binding::SecondClean
             | Binding::Bright
             | Binding::Vintage
             | Binding::TubeRectifier
@@ -391,6 +402,7 @@ impl Binding {
             | Binding::EqBand(_)
             | Binding::EqLevel => s.travel(0.0),
             Binding::Amp(_)
+            | Binding::Second(_)
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
@@ -408,6 +420,7 @@ impl Binding {
         use amp_core::{delay, filters, gate};
         match self {
             Binding::Amp(_)
+            | Binding::Second(_)
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
@@ -427,6 +440,8 @@ impl Binding {
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
+            Binding::Channel => Scale::Steps(&["Main", "Second"]),
+            Binding::SecondClean => Scale::Steps(&["Drive", "Clean"]),
             Binding::LowInput => Scale::Steps(&["Hi", "Lo"]),
             Binding::Vintage => Scale::Steps(&["Modern", "Vintage"]),
             Binding::TubeRectifier => Scale::Steps(&["Diodes", "Tubes"]),
@@ -621,6 +636,9 @@ pub struct Control {
     pub inverted: bool,
     /// The positions of its list a [`ControlKind::Menu`] offers; empty for all.
     pub offers: &'static [usize],
+    /// The names of a [`ControlKind::Choice`]'s positions as this amp prints them, left to right;
+    /// empty for the binding's own.
+    pub names: &'static [&'static str],
 }
 
 impl Control {
@@ -632,6 +650,7 @@ impl Control {
             binding: Some(binding),
             inverted: false,
             offers: &[],
+            names: &[],
         }
     }
 
@@ -650,6 +669,7 @@ impl Control {
             binding: None,
             inverted: false,
             offers: &[],
+            names: &[],
         }
     }
 
@@ -662,6 +682,19 @@ impl Control {
 
     pub const fn offering(self, offers: &'static [usize]) -> Self {
         Self { offers, ..self }
+    }
+
+    pub const fn named(self, names: &'static [&'static str]) -> Self {
+        Self { names, ..self }
+    }
+
+    /// The scale of its positions: by its own names if it has any, else the binding's.
+    pub fn steps(&self) -> Option<Scale> {
+        if self.names.is_empty() {
+            self.binding.map(Binding::scale)
+        } else {
+            Some(Scale::Steps(self.names))
+        }
     }
 
     /// The value shown on the face, from the binding's value.
