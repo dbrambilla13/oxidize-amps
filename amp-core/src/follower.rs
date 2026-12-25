@@ -13,10 +13,11 @@
 //! own, asymmetric clipping. There are no capacitors, so each sample is a 2×2 Newton solve.
 
 use crate::Tube;
+use crate::triode::Tangent;
 
 const MAX_ITER: usize = 16;
 /// In volts, as for the triode stage.
-const TOL: f64 = 1e-4;
+const TOL: f64 = 5e-4;
 
 /// Component values of a cathode follower, in volts and ohms.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,6 +50,7 @@ pub struct CathodeFollower {
     g: f64,
     k: f64,
     k_rest: f64,
+    tangent: Tangent,
     /// The supply in `v` before any sag ([`CathodeFollower::set_supply_droop`]).
     b_nominal: f64,
 }
@@ -62,6 +64,7 @@ impl CathodeFollower {
             g: input_rest,
             k: input_rest,
             k_rest: 0.0,
+            tangent: Tangent::default(),
             b_nominal: values.b_plus,
         };
         f.reset();
@@ -81,7 +84,8 @@ impl CathodeFollower {
         self.g = self.input_rest;
         self.k = self.input_rest;
         for _ in 0..200 {
-            if self.solve(self.input_rest) < TOL {
+            self.evaluate();
+            if self.step(self.input_rest) < TOL {
                 break;
             }
         }
@@ -93,13 +97,23 @@ impl CathodeFollower {
         self.k_rest
     }
 
-    /// One Newton step towards the solution for the driving voltage `vs`; returns its size.
+    /// Node voltages: grid, plate (on the supply), cathode.
     #[inline]
-    fn solve(&mut self, vs: f64) -> f64 {
+    fn at(&self) -> [f64; 3] {
+        [self.g, self.v.b_plus, self.k]
+    }
+
+    #[inline]
+    fn evaluate(&mut self) {
+        self.tangent = Tangent::new(&self.v.tube, self.at());
+    }
+
+    /// One Newton step along the tube's tangent towards the solution for the driving voltage
+    /// `vs`; returns how far it lands from where the tube was evaluated.
+    #[inline]
+    fn step(&mut self, vs: f64) -> f64 {
         let v = &self.v;
-        let vgk = self.g - self.k;
-        let (ip, dip_g, dip_p) = v.tube.plate(vgk, v.b_plus - self.k);
-        let (ig, dig) = v.tube.grid(vgk);
+        let ((ip, dip_g, dip_p), (ig, dig)) = self.tangent.currents(self.at());
 
         // Residuals: current into the grid node and out of the cathode node.
         let f1 = (vs - self.g) / v.r_series - ig;
@@ -119,17 +133,21 @@ impl CathodeFollower {
         let dk = dk.clamp(-20.0, 20.0);
         self.g += dg;
         self.k = (self.k + dk).clamp(0.0, v.b_plus);
-        dg.abs().max(dk.abs())
+        self.tangent.distance(self.at())
     }
 
     /// One sample: the driving plate's swing around its DC point in, the cathode's swing out.
     #[inline]
     pub fn process(&mut self, swing: f64) -> f64 {
         let vs = self.input_rest + swing;
+        // As in `TriodeStage::process`: the first step reuses the last sample's tangent.
+        let mut distance = self.step(vs);
         for _ in 0..MAX_ITER {
-            if self.solve(vs) < TOL {
+            if distance < TOL {
                 break;
             }
+            self.evaluate();
+            distance = self.step(vs);
         }
         self.k - self.k_rest
     }

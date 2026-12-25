@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use amp_core::{
     AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Channel, Controls,
     DelayControls, DelayKind, EqControls, FilterControls, GateControls, ModulationControls,
-    ModulationKind, OverdriveControls, OverdriveKind, PathControls, ReverbControls, ReverbKind,
-    SimCab, SimControl, SplitControls, SplitMode, ToneEqControls, delay, eq, filters, gate, mix,
-    modulation, split,
+    ModulationKind, OverdriveControls, OverdriveKind, Oversampling, PathControls, ReverbControls,
+    ReverbKind, SimCab, SimControl, SplitControls, SplitMode, ToneEqControls, delay, eq, filters,
+    gate, mix, modulation, split,
 };
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -202,6 +202,30 @@ enum InputChannel {
     #[id = "in2"]
     #[name = "Input 2"]
     Two,
+}
+
+/// [`Oversampling`] as the host shows it. Ids are saved in hosts' projects.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+pub(crate) enum InternalRate {
+    #[id = "low"]
+    #[name = "96 kHz"]
+    Low,
+    #[id = "standard"]
+    #[name = "192 kHz"]
+    Standard,
+    #[id = "high"]
+    #[name = "384 kHz"]
+    High,
+}
+
+impl From<InternalRate> for Oversampling {
+    fn from(rate: InternalRate) -> Self {
+        match rate {
+            InternalRate::Low => Self::Low,
+            InternalRate::Standard => Self::Standard,
+            InternalRate::High => Self::High,
+        }
+    }
 }
 
 /// The overdrive pedal's kinds, as the host shows them. Ids are saved in hosts' projects.
@@ -1283,6 +1307,8 @@ struct AmpParams {
     /// Holds the output under full scale and tames sudden jumps ([`amp_core::OutputGuard`]).
     #[id = "protect"]
     protect: BoolParam,
+    #[id = "oversampling"]
+    oversampling: EnumParam<InternalRate>,
     #[nested]
     pedal: PedalParams,
     #[nested(id_prefix = "od2", group = "Overdrive 2")]
@@ -1531,6 +1557,8 @@ impl Default for AmpParams {
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             speaker_load: BoolParam::new("Speaker load", true),
             protect: BoolParam::new("Output protection", true),
+            // Each change fades the output out and in: not something to automate.
+            oversampling: EnumParam::new("Oversampling", InternalRate::Standard).non_automatable(),
             pedal: PedalParams::new("Overdrive"),
             pedal2: PedalParams::new("Overdrive 2"),
             pedal3: PedalParams::new("Overdrive 3"),
@@ -1947,6 +1975,7 @@ impl AmpParams {
         RigControls {
             gate: self.gate(),
             input_db: self.input_db.value(),
+            oversampling: self.oversampling.value().into(),
             pedals: std::array::from_fn(|i| self.pedal_controls(i)),
             amps: std::array::from_fn(|i| self.amp_controls(i)),
             cabs_on: std::array::from_fn(|i| match i.checked_sub(CABS) {
@@ -2455,6 +2484,7 @@ mod tests {
             "five2_five_on",
             "mod4_mod_mix",
             "protect",
+            "oversampling",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} missing");
         }
