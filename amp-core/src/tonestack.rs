@@ -65,6 +65,11 @@ pub struct ToneStackValues {
     pub load: f64,
     /// A Presence knob here instead of in the power amp's feedback.
     pub presence: Option<PresenceShunt>,
+    /// The Mid pot as three terminals, with this resistor from its top to ground: `c_mid` on the
+    /// wiper, the Bass pot on the top. `None`: a rheostat under both.
+    pub mid_top: Option<f64>,
+    /// A resistor and a capacitor in series from the stack's input to ground.
+    pub input_shunt: Option<(f64, f64)>,
 }
 
 /// A treble cut from the stack's output to ground: a resistor, a capacitor and a pot (as a
@@ -95,6 +100,8 @@ impl ToneStackValues {
         mid: (10e3, Taper::Log),
         load: 1e6,
         presence: None,
+        mid_top: None,
+        input_shunt: None,
     };
 
     /// Reference: Marshall 1959 Super Lead, driven by the cathode follower.
@@ -109,6 +116,8 @@ impl ToneStackValues {
         mid: (25e3, Taper::Log),
         load: 1e6,
         presence: None,
+        mid_top: None,
+        input_shunt: None,
     };
 
     /// Reference: Vox AC30 Top Boost values (50 pF, 1M pots, 22 nF) in the FMV form of later
@@ -124,6 +133,8 @@ impl ToneStackValues {
         mid: (20e3, Taper::Linear),
         load: 1e6,
         presence: None,
+        mid_top: None,
+        input_shunt: None,
     };
 
     /// Reference: JCM800 2203: the Marshall values with the 25k mid pot linear, as on the
@@ -146,11 +157,18 @@ impl ToneStackValues {
         ..Self::BRITISH_CRUNCH
     };
 
-    /// Reference: Peavey 5150, after the cathode follower: Marshall-like values with a 47k slope
-    /// and a 250k treble pot. Typical values.
+    /// Reference: Peavey 5150 (1992). No cathode follower: the last plate drives it through 470k
+    /// into 33k (the Thevenin equivalent here; the loss is in [`crate::Chain::drive_db`]), with
+    /// 10 nF and 47k to ground. The load is both channels' Post Gain pots.
     pub const MODERN_HIGH_GAIN: Self = Self {
+        source: 30.8e3,
         slope: 47e3,
+        c_treble: 570e-12,
         treble: (250e3, Taper::Linear),
+        mid: (50e3, Taper::Linear),
+        load: 500e3,
+        mid_top: Some(47e3),
+        input_shunt: Some((47e3, 10e-9)),
         ..Self::BRITISH_CRUNCH
     };
 
@@ -201,17 +219,31 @@ impl ToneStackValues {
     }
 
     /// Resistors (node, other node or ground, ohms) for knobs in `0..=1`.
-    fn resistors(&self, bass: f64, mid: f64, treble: f64) -> [(usize, Option<usize>, f64); 7] {
+    fn resistors(&self, bass: f64, mid: f64, treble: f64) -> [(usize, Option<usize>, f64); 9] {
         let pot = |(ohms, taper): (f64, Taper), knob: f64| ohms * taper.fraction(knob);
         let t = pot(self.treble, treble);
+        let bass = pot(self.bass, bass) + POT_END_OHMS;
+        let mid = pot(self.mid, mid) + POT_END_OHMS;
+        // The Mid pot's top joins only resistors (Bass, the pot's upper part, `mid_top`): the
+        // delta equivalent of that star takes it out of the circuit.
+        let (a_m, a_gnd, m_gnd) = match self.mid_top {
+            Some(top) => {
+                let upper = self.mid.0 - mid + 2.0 * POT_END_OHMS;
+                let sum = bass * upper + upper * top + top * bass;
+                (sum / top, sum / upper, sum / bass)
+            }
+            None => (bass, f64::INFINITY, f64::INFINITY),
+        };
         [
             (IN, None, self.source),
             (TOP, Some(OUT), self.treble.0 - t + POT_END_OHMS),
             (OUT, Some(A), t + POT_END_OHMS),
             (OUT, None, self.load),
             (IN, Some(X), self.slope),
-            (A, Some(M), pot(self.bass, bass) + POT_END_OHMS),
-            (M, None, pot(self.mid, mid) + POT_END_OHMS),
+            (A, Some(M), a_m),
+            (M, None, mid),
+            (A, None, a_gnd),
+            (M, None, m_gnd),
         ]
     }
 
@@ -265,6 +297,11 @@ impl ToneStackValues {
             let (r, x) = (shunt.ohms(0.5), 1.0 / (w * shunt.c));
             stamp(&mut g, OUT, None, r / (r * r + x * x));
             stamp(&mut b, OUT, None, x / (r * r + x * x));
+        }
+        if let Some((r, c)) = self.input_shunt {
+            let x = 1.0 / (w * c);
+            stamp(&mut g, IN, None, r / (r * r + x * x));
+            stamp(&mut b, IN, None, x / (r * r + x * x));
         }
         for r in 0..NODES {
             for c in 0..NODES {
@@ -333,6 +370,11 @@ pub struct ToneStack {
     shunt_z: f64,
     shunt_v: f64,
     shunt_i: f64,
+    /// The same for [`ToneStackValues::input_shunt`].
+    in_g: f64,
+    in_z: f64,
+    in_v: f64,
+    in_i: f64,
 }
 
 impl ToneStack {
@@ -350,6 +392,10 @@ impl ToneStack {
             shunt_z: 0.0,
             shunt_v: 0.0,
             shunt_i: 0.0,
+            in_g: 0.0,
+            in_z: 0.0,
+            in_v: 0.0,
+            in_i: 0.0,
         };
         stack.set_sample_rate(sample_rate);
         stack
@@ -394,6 +440,7 @@ impl ToneStack {
     pub fn reset(&mut self) {
         self.history = [0.0; 3];
         (self.shunt_v, self.shunt_i) = (0.0, 0.0);
+        (self.in_v, self.in_i) = (0.0, 0.0);
     }
 
     /// The stack's output impedance at the current knobs ([`ToneStack::set_knobs`]).
@@ -416,6 +463,11 @@ impl ToneStack {
             (1.0 / (shunt.ohms(self.presence) + z), z)
         });
         stamp(&mut g, OUT, None, self.shunt_g);
+        (self.in_g, self.in_z) = self.values.input_shunt.map_or((0.0, 0.0), |(r, c)| {
+            let z = 0.5 / (c * self.sample_rate);
+            (1.0 / (r + z), z)
+        });
+        stamp(&mut g, IN, None, self.in_g);
         for col in 0..NODES {
             let mut unit = [0.0; NODES];
             unit[col] = 1.0;
@@ -439,6 +491,8 @@ impl ToneStack {
         // The Presence branch: a resistor and a trapezoidal capacitor in series.
         let shunt_rest = self.shunt_v + self.shunt_z * self.shunt_i;
         i[OUT] += self.shunt_g * shunt_rest;
+        let in_rest = self.in_v + self.in_z * self.in_i;
+        i[IN] += self.in_g * in_rest;
         let mut v = [0.0; NODES];
         for (vr, row) in v.iter_mut().zip(&self.inverse) {
             *vr = row.iter().zip(&i).map(|(a, b)| a * b).sum();
@@ -449,6 +503,8 @@ impl ToneStack {
         }
         self.shunt_i = self.shunt_g * (v[OUT] - shunt_rest);
         self.shunt_v = shunt_rest + self.shunt_z * self.shunt_i;
+        self.in_i = self.in_g * (v[IN] - in_rest);
+        self.in_v = in_rest + self.in_z * self.in_i;
         v[OUT]
     }
 }
@@ -615,6 +671,8 @@ mod tests {
         }
         let without = ToneStackValues {
             presence: None,
+            mid_top: None,
+            input_shunt: None,
             ..values
         };
         assert!(db(&without, (0.5, 0.5, 0.5), 8e3) > level(1.0, 8e3) + 1.0);

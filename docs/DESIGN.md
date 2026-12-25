@@ -38,7 +38,7 @@ trademarks and appear only as technical references. The shown name changes only 
 | British Crunch | Plexi 59 | Marshall Plexi (1959 Super Lead) | two cascaded 12AX7 triodes (channels jumped), cathode follower | FMV with Marshall values after the cathode follower: high mids | 4× EL34 with feedback and presence | in the preamp and, at high master, in the power amp |
 | British Lead | Brit 800 | Marshall JCM800 2203 | three cascaded 12AX7 triodes, the second a cold clipper; cathode follower | like the Crunch | like the Crunch; Master is the master volume | in the preamp; the power amp joins above Master 5 |
 | Boutique Crunch | Wreck Express | Trainwreck Express | three cascaded 12AX7 triodes, tone stack right after the first, no cathode follower | FMV with Marshall capacitors, 250k Bass and 50k Mid, driven by the plate: Treble and Mid decide how hard the later stages are pushed | 2× EL34 into 3.4k, little feedback (4 dB), presence and master | in the preamp; from clean-crunch country rock to lead |
-| Modern High Gain | Lead 6160 | Peavey 5150 (lead channel) | four cascaded 12AX7 triodes, the second a cold clipper; small capacitors between stages and on the plates; cathode follower | FMV after the cathode follower, 47k slope | 4× 6L6 with feedback and presence; Master is the post gain | all in the preamp |
+| Modern High Gain | Lead 6160 | Peavey 5150 (lead channel) | seven 12AX7 triodes: five in cascade, the third a 39k cold clipper, a unity buffer, and one more after the Post Gain; no cathode follower | FMV after the buffer, 47k slope | 4× 6L6 with light feedback (8.6 dB from the schematic), presence and resonance; Master is the Post Gain | all in the preamp |
 | American Lead | Solo 100 | Soldano SLO-100 (Overdrive channel) | four cascaded 12AX7 triodes, the third a 39k cold clipper behind a 470k / 1M divider; cathode follower | like the Lead, 47k slope | 4× 6L6 into 2.2k with strong feedback (14 dB from the schematic, 22 fitted to the NAM captures) and presence | all in the preamp |
 | Boutique Lead | Little Box | Friedman Small Box (channel 2) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback (22 dB, fitted to the NAM captures) and presence | all in the preamp |
 | California Lead | Landmark 2C+ | Mesa/Boogie Mark IIC+ (lead channel) | 12AX7: a Fender-like clean pair, then three more triodes in cascade behind a second gain pot; no cathode follower | FMV with Fender values right after the first triode: it shapes what gets distorted | 4× 6L6 with feedback and presence, after the amp's own five-band equalizer | all in the preamp |
@@ -233,12 +233,12 @@ At ±80 V the top rises by 61 V and the bottom falls by 79 V.
 
 | | American Clean | British Crunch | British Chime | British Lead | Boutique Crunch | Modern High Gain | American Lead | Boutique Lead |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 220k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF, 470 pF on the plate | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
-| Then | tone stack, Gain | Gain | Gain | Gain (mixer before the pot) | tone stack (from the plate), Gain | Gain (mixer before the pot) | Gain (470k ∥ 2 nF mixer before the 500k pot) | Gain (mixer before the pot) |
-| Second triode | 100k, 1.5k ∥ 25 µF | 100k, 820 Ω ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 10k unbypassed (cold clipper) | 100k, 1.5k ∥ 0.68 µF | 100k, 10k unbypassed (cold clipper), 1 nF on the plate | 100k, 1.8k ∥ 1 µF, 470k grid | 100k, 10k ∥ 0.68 µF (cold but bypassed) |
-| Third triode | — | — | — | 100k, 820 Ω unbypassed, 470k leak | 100k, 820 Ω unbypassed, 470k leak | 1 nF input, 1.5k ∥ 1 µF, 470k leak, 1 nF on the plate | 20 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 4.7 nF input, 820 Ω unbypassed, 470k leak |
-| Fourth triode | — | — | — | — | — | 2.2 nF input, 1.5k unbypassed, 470k leak, 2.2 nF on the plate | 20 nF, 220k grid, 220k, 1.8k ∥ 1 µF | — |
-| Then | — | cathode follower, tone stack | cathode follower (150k in series), tone stack | cathode follower, tone stack | — | cathode follower, tone stack | cathode follower, tone stack | cathode follower, tone stack |
+| First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 220k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 220k, 1.82k ∥ 1 µF, B+ 311 V | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
+| Then | tone stack, Gain | Gain | Gain | Gain (mixer before the pot) | tone stack (from the plate), Gain | Gain (470k ∥ 2.2 nF mixer before the pot) | Gain (470k ∥ 2 nF mixer before the 500k pot) | Gain (mixer before the pot) |
+| Second triode | 100k, 1.5k ∥ 25 µF | 100k, 820 Ω ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 10k unbypassed (cold clipper) | 100k, 1.5k ∥ 0.68 µF | 100k, 1.82k ∥ 1 µF, 470k grid | 100k, 1.8k ∥ 1 µF, 470k grid | 100k, 10k ∥ 0.68 µF (cold but bypassed) |
+| Third triode | — | — | — | 100k, 820 Ω unbypassed, 470k leak | 100k, 820 Ω unbypassed, 470k leak | 22 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 20 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 4.7 nF input, 820 Ω unbypassed, 470k leak |
+| Fourth triode | — | — | — | — | — | 220k grid, 220k, 1.82k ∥ 1 µF; then two more stages (below) | 20 nF, 220k grid, 220k, 1.8k ∥ 1 µF | — |
+| Then | — | cathode follower, tone stack | cathode follower (150k in series), tone stack | cathode follower, tone stack | — | tone stack (from the plate), Master, one more triode | cathode follower, tone stack | cathode follower, tone stack |
 
 The first stage takes the guitar without a coupling capacitor.
 
@@ -314,20 +314,29 @@ The first stage takes the guitar without a coupling capacitor.
   power amp (four EL34s, 8 dB) and the Marshall's pots (Bass 1M, Mid 25k) every fit lowered
   the feedback and the Bass and raised the Mid. With a 250k Bass, 50k Mid and the new power
   amp, at the knobs of the Gain 6.2 capture the distance falls from 14.2 to 11.
-- **Modern High Gain**: inspired by the 5150's lead channel. Four cascaded stages, the
-  second a cold clipper as on the 2203. What sets it apart is the filtering: small coupling
-  capacitors (1 and 2.2 nF into 470k) cut the bass before it reaches the saturating stages,
-  and a capacitor across the plate resistor (`StageValues::c_plate`) on almost every stage
-  cuts the treble. The small-signal response of the NAM capture of a 5150 II (lead channel,
-  Gain 5) is a narrow bell around 1.6 kHz: −16 dB at 160 Hz, −35 dB at 12.5 kHz. The first
-  draft without those capacitors had 23 dB more treble; with these values the distance from
-  the reference falls from 40 to 15. The power amp has four 6L6s with feedback and presence;
-  the Master acts as post gain. Fitted to three captures of the lead channel (Gain 3, 5 and
-  10): all wanted the power amp pushed 13–19 dB less (`drive_db` from −10 to −25, with
-  `level_db` +22 for the same loudness as the Crunch at noon) and the preamp more saturated,
-  with Presence at maximum. With those values the distance at Gain 5 falls to 13. It stays
-  more dynamic than the real one (crest factor), and the level the captures were made at is
-  unknown: the rest is in DBR-201.
+- **Modern High Gain**: the 5150's lead channel from the 1992 factory drawing (81501510, sheets 1–3,
+  [el34world](https://el34world.com/charts/Schematics/files/Peavey/5150_evh.pdf)); until December
+  2026 it had typical values. In order:
+  - V1A (220k, 1.82k ∥ 1 µF) through 22 nF and 470k ∥ 2.2 nF into the 1M Pre Gain, with 1 nF and 1M
+    from its top to its wiper and 1M to ground (`VolumeValues::r_top_wiper`, `r_top_ground`);
+  - V1B (100k) behind 470k; V2A, the cold clipper (39k unbypassed), behind 470k / 1M, its plate
+    loaded by 1 nF; V2B (220k) behind 220k;
+  - V5B (220k, 2.2k unbypassed) behind **1M / 100k**, a loss of 21 dB between two saturated stages;
+  - V5A (100k, 2.2k), with 1M from plate to grid (`StageValues::r_feedback`) and 1M in: a buffer of
+    gain about −0.9. There is **no cathode follower**: it drives the stack through 470k into 33k ∥
+    (47k + 10 nF) (`ToneStackValues::input_shunt`);
+  - the stack: 47k, 570 pF, 22 nF, 22 nF, High 250k and Mid 50k linear, Low 1M audio, 47k from the top
+    of Mid to ground. Mid is a three-terminal pot here (`ToneStackValues::mid_top`);
+  - Post Gain, then V3A (68k, 3.3k ∥ 4.7 nF), a gain stage before the inverter (`Chain::recovery`).
+
+  A plate that works into a load has the two in parallel as `ra`, with the `b_plus` that keeps its
+  operating point. The drawing prints no voltages: 456, 328 and 311 V come from its dropping
+  resistors (4k, 22k, 10k) and the tubes' own currents. `drive_db` is not fitted: it undoes the
+  stack's normalisation (−15.8 dB) and adds the 470k / 33k loss (−23.7 dB), so volts are the
+  original's. Our Master curve is steeper than its pot: Master 5 is its Post Gain at about 3.
+  Which channel each relay contact belongs to follows from K1 and K2, whose coils are in series:
+  in the lead channel V2A's 220k to ground and V1B's 22 µF are out. Left out: the rhythm channel, the
+  effects loop and V3B, the cathode follower that feeds it.
 - **California Lead**: from a public SPICE netlist of the Mark IIC+ (github.com/jamesdunne/mkiicp-experiments,
   `spice/mkiic+-full.net`), which other redraws of the schematic agree with. The first triode and
   a Fender tone stack, Volume 1 with its 180 pF Bright switch and the second triode are the
@@ -372,8 +381,8 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
   about +5 dB at 8 kHz. Our Twin's Volume is linear (`gain_taper`, fitted to the drive of a 1971
   one), which gave only +1 dB, so the capacitor follows the pot's own audio curve
   (`BrightSwitch::taper`), fitted to the level of the same captures at Volume 4, 6, 8 and 10.
-- **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and
-  the 5150, whose manual gives the high input twice the gain). It also loads the pickup (136k
+- **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and,
+  with 22k, the 5150, whose manual gives the high input twice the gain). It also loads the pickup (136k
   against 1M), which a DI recorded into a high impedance cannot show: left out. The 2203's skips
   the first triode, 24 dB quieter at noon: tried on guitar and dropped, so the Brit 800 has the
   high input only. Express, SLO and Small Box have one input.
@@ -462,6 +471,15 @@ steeper than the Gain: about −30 dB at noon).
 - **Presence**: with feedback it reduces the feedback above 2 kHz (by up to 90%). On the
   Chime, which has no feedback, it opens a treble-cut filter on the difference between the
   inverter's two outputs (the Cut sits between the two plates): it is the Cut in reverse.
+  The 5150's is the drawing's network (`Presence::Shunt`): 0.133 µF and a 10k audio pot from the
+  feedback's return point to ground, so the frequency moves with the knob (84 to 285 Hz) and most of
+  the effect is above 5.
+- **Modern High Gain**: 4× 6L6GC, 496 V (measured on one, not on the drawing), 400 Ω and 50 µF to the
+  screens, 100 Ω on each, 47 nF coupling, 165 µF reservoir. Feedback 8.6 dB, worked out from 39k
+  into 4.7k off the 8 Ω tap and our open-loop gain. Not on the drawing: Raa (2k), idle (18.5 mA, cold
+  as these amps are known to run), the transformer's core (the Twin's). The inverter's Miller
+  capacitance behind its 100k and the 100 pF at the power grids are one 160 pF at V3A's plate:
+  without them the edges at Gain and Master 10 made the output solve three times slower.
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
@@ -493,13 +511,15 @@ takes the lows' away, so they come up. At 0 the control is not there (the defaul
 changes for older projects).
 
 - **Values.** SLO-100: 39k, 4.7 nF, 1M, 10% of it at half travel, loop closed 7 dB below the open
-  one ([ampbooks](https://www.ampbooks.com/mobile/amp-technology/slo-feedback/)). The 5150 has the
-  same 39k and 4.7 nF; its pot's value is assumed equal. The Small Box has no public schematic:
+  one ([ampbooks](https://www.ampbooks.com/mobile/amp-technology/slo-feedback/)). The 5150's drawing
+  has the same 39k and 1M with 6.8 nF, and its loop comes out 8.6 dB. The Small Box has no public schematic:
   forum posts give 4.7 nF and a 1M pot for Thump, the resistor is assumed.
 - **Range.** Our feedback is fitted to captures (22 dB on two of the three amps), far above the
   schematic's: taking it away as the network says would lift the lows by up to 19 dB. The depth is
   scaled so they come up as much as in the original's loop, 6.6 dB at most.
-- **Not verified against captures.** The two SLO captures (Depth 0 and 5) also differ in
+- **Against captures.** The 1993 5150 published at Resonance 6 has far less low end than the drawing's
+  network gives there (about 9 dB less at 125–160 Hz; Resonance 2–3 fits best). Its speaker load is
+  unknown, and the peak where the loop gain is highest depends on it, so the drawing's values stay. The two SLO captures (Depth 0 and 5) also differ in
   their low-cut switch, Gain and Master, which hide it.
 
 ## Power supply and speaker

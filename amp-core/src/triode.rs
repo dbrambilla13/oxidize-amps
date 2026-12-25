@@ -135,6 +135,9 @@ pub struct StageValues {
     /// after it (the SLO's 470k into 1M) as its Thevenin equivalent, with `r_leak` and
     /// `r_stopper` set to the divider's total and parallel resistances. 1 for none.
     pub divider: f64,
+    /// Resistor from the plate back to the grid through a large capacitor (AC only), infinite
+    /// for none: the stage becomes a low-impedance buffer of gain near -1.
+    pub r_feedback: f64,
 }
 
 impl StageValues {
@@ -153,6 +156,7 @@ impl StageValues {
         c_plate: 0.0,
         c_grid: 0.0,
         divider: 1.0,
+        r_feedback: f64::INFINITY,
     };
 }
 
@@ -187,6 +191,8 @@ pub struct TriodeStage {
     /// The same for the capacitor from the grid to ground.
     ggr: f64,
     hgr: f64,
+    /// Conductance of [`StageValues::r_feedback`]; zero while the DC point settles.
+    gfb: f64,
     // Node voltages of the last sample: grid, plate, cathode.
     g: f64,
     p: f64,
@@ -223,6 +229,7 @@ impl TriodeStage {
             hpl: 0.0,
             ggr: 0.0,
             hgr: 0.0,
+            gfb: 0.0,
             g: 0.0,
             p: values.b_plus * 0.6,
             k: 1.0,
@@ -298,6 +305,7 @@ impl TriodeStage {
         self.hpl = 0.0;
         self.ggr = 0.0;
         self.hgr = 0.0;
+        self.gfb = 0.0;
         self.g = 0.0;
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
@@ -331,6 +339,7 @@ impl TriodeStage {
         self.hpl = self.gpl * (self.v.b_plus - self.p);
         self.ggr = 2.0 * self.v.c_grid / self.t;
         self.hgr = self.ggr * self.g;
+        self.gfb = 1.0 / self.v.r_feedback;
     }
 
     /// Voltages across the electrode capacitances: grid–plate, grid–cathode, plate–cathode.
@@ -387,17 +396,19 @@ impl TriodeStage {
         };
 
         // Residuals: grid, plate and cathode node currents.
-        let f1 = (va - self.g) * ys - self.hs - ig - c_gp - c_gk - (self.ggr * self.g - self.hgr);
+        let i_fb = self.gfb * (self.p - self.dc.plate - self.g);
+        let f1 =
+            (va - self.g) * ys - self.hs - ig - c_gp - c_gk - (self.ggr * self.g - self.hgr) + i_fb;
         let i_plate_c = self.gpl * (v.b_plus - self.p) - self.hpl;
-        let f2 = (v.b_plus - self.p) / v.ra + i_plate_c - ip + c_gp - c_pk;
+        let f2 = (v.b_plus - self.p) / v.ra + i_plate_c - ip + c_gp - c_pk - i_fb;
         let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k) + c_gk + c_pk;
 
         // Jacobian rows over (g, p, k).
-        let j11 = ys * (dva - 1.0) - dig - g_gp - g_gk - self.ggr;
-        let j12 = g_gp;
+        let j11 = ys * (dva - 1.0) - dig - g_gp - g_gk - self.ggr - self.gfb;
+        let j12 = g_gp + self.gfb;
         let j13 = dig + g_gk;
-        let j21 = -dip_g + g_gp;
-        let j22 = -1.0 / v.ra - self.gpl - dip_p - g_gp - g_pk;
+        let j21 = -dip_g + g_gp + self.gfb;
+        let j22 = -1.0 / v.ra - self.gpl - dip_p - g_gp - g_pk - self.gfb;
         let j23 = dip_g + dip_p + g_pk;
         let j31 = dip_g + dig + g_gk;
         let j32 = dip_p + g_pk;
@@ -533,6 +544,35 @@ mod tests {
         assert!(tilt(plain).abs() < 1.0, "without: {}", tilt(plain));
         // 1 nF across 100k (in parallel with the plate resistance): a corner near 2–3 kHz.
         assert!(tilt(capped) < -8.0, "with: {}", tilt(capped));
+    }
+
+    #[test]
+    fn plate_feedback_makes_a_unity_inverter() {
+        // The 5150's V5A as its schematic has it, 1M in and 1M back (the grid leak in the divider).
+        let v = StageValues {
+            rk: 2.2e3,
+            ck: 0.0,
+            r_leak: 2e6,
+            r_stopper: 500e3,
+            divider: 0.5,
+            r_feedback: 1e6,
+            ..StageValues::ECC83_PREAMP
+        };
+        let gain = |v, level: f64| {
+            let out = run_sine(&mut TriodeStage::new(v, SR), 1_000.0, level, 0.3);
+            let (lo, hi) = peak_to_peak(&out[out.len() / 2..]);
+            (hi - lo) / (2.0 * level)
+        };
+        assert!((0.8..1.0).contains(&gain(v, 0.1)), "{}", gain(v, 0.1));
+        assert!((gain(v, 20.0) / gain(v, 0.1) - 1.0).abs() < 0.05);
+        let open = StageValues {
+            r_feedback: f64::INFINITY,
+            ..v
+        };
+        assert!(gain(open, 0.1) > 10.0 * gain(v, 0.1));
+        // The resistor carries no DC: the bias point stays.
+        let op = |v| TriodeStage::new(v, SR).operating_point().plate;
+        assert_eq!(op(v), op(open));
     }
 
     #[test]

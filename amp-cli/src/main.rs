@@ -155,7 +155,7 @@ struct FitArgs {
     #[arg(long)]
     probe_reference: Option<PathBuf>,
     /// Parameters to move, comma-separated: gain, bass, mid, treble, presence, master, lead-drive,
-    /// eq80, eq240, eq750, eq2200, eq6600, input, drive, feedback, resonance, coil, taper, mismatch, idle, screen, pi-leak, sag.
+    /// eq80, eq240, eq750, eq2200, eq6600, depth, input, drive, feedback, resonance, coil, taper, mismatch, idle, screen, pi-leak, sag.
     #[arg(long, default_value = "gain,bass,mid,treble,presence,master,input")]
     free: String,
     /// Starting values, e.g. `--start gain=8 --start input=-1.6`. Others start at noon (knobs),

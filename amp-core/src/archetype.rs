@@ -17,8 +17,9 @@ pub enum Archetype {
     /// the first triode, so Treble also sets how hard the next two stages are driven; EL34s
     /// with a master.
     BoutiqueCrunch,
-    /// Reference: Peavey 5150, lead channel. Four cascaded 12AX7 stages (the second a cold
-    /// clipper), a cathode follower into the tone stack, post gain, four 6L6s.
+    /// Reference: Peavey 5150 (1992), lead channel, from the factory drawing. Five 12AX7 stages in
+    /// cascade (the third a cold clipper), a unity buffer into the tone stack, one more after the
+    /// Post Gain.
     ModernHighGain,
     /// Reference: Soldano SLO-100, overdrive channel. Four 12AX7 stages (the third a cold
     /// clipper with a 39k cathode), a cathode follower into a Marshall-like stack, a master

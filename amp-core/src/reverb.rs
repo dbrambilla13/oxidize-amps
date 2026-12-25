@@ -148,6 +148,7 @@ const SPRING_TRANSITION_HZ: f32 = 4_300.0;
 /// cathode resistor, half the capacitor. The transformer has almost no DC drop, so the
 /// supply is raised to put the plate near the AB763's 400 V.
 const DRIVER: StageValues = StageValues {
+    r_feedback: f64::INFINITY,
     tube: Tube::ECC81,
     b_plus: 490.0,
     ra: 45.6e3,
@@ -164,6 +165,7 @@ const DRIVER: StageValues = StageValues {
 };
 /// The recovery: a 12AX7 stage, its grid on the tank's output coil (DC-coupled, 2.25k).
 const RECOVERY: StageValues = StageValues {
+    r_feedback: f64::INFINITY,
     tube: Tube::ECC83,
     b_plus: 300.0,
     ra: 100e3,

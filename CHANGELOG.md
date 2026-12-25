@@ -13,6 +13,9 @@ it for players, in English.
 - **New amp: Double Recto**, the high-gain channel of a big Californian head of the early 1990s:
   thick, dark, saturated rhythms. Two switches: **Modern** or **Vintage** (how tightly the power amp
   holds the speaker) and **Diodes** or **Tubes** (how much it gives way under hard chords).
+- **Lead 6160** rebuilt from the original's 1992 factory schematic and checked against a capture of a real
+  one: a new tone and feel. **Presence** and **Resonance** now follow the original's circuit. Presets
+  and projects that use this amp will sound different.
 - **5-Band EQ**: the same five sliders as a pedal, with a level, for any amp and any place in the
   chain. Up to two, under **EQ**.
 - **Cab**: a new box, **4x12 OS**, the taller American oversize, with slightly deeper lows. With
