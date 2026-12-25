@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use amp_ir::{LevelShared, METRO_BEATS, METRO_BPM};
-use egui::{Context, RichText, Stroke};
+use egui::{Align2, Context, RichText, Stroke};
 
 use crate::theme::{ACCENT, BLACK, DIM, WHITE};
 
@@ -50,7 +50,9 @@ impl MetronomeWindow {
                 .frame(frame)
                 .collapsible(false)
                 .resizable(false)
+                .anchor(Align2::RIGHT_TOP, [-12.0, 48.0])
                 .show(ctx, |ui| {
+                    ui.set_width(260.0);
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::DragValue::new(&mut self.bpm)
@@ -62,14 +64,17 @@ impl MetronomeWindow {
                             self.tap();
                         }
                     });
-                    ui.add(egui::Slider::new(&mut self.bpm, METRO_BPM).show_value(false));
                     ui.horizontal(|ui| {
                         ui.label("Beats per bar");
                         ui.add(egui::DragValue::new(&mut self.beats).range(METRO_BEATS));
                     });
                     ui.horizontal(|ui| {
                         ui.label("Volume");
-                        ui.add(egui::Slider::new(&mut self.volume, 0..=100).suffix("%"));
+                        ui.add(
+                            egui::DragValue::new(&mut self.volume)
+                                .range(0..=100)
+                                .suffix("%"),
+                        );
                     });
                     ui.add_space(8.0);
                     let (label, colour) = if self.running {
