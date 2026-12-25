@@ -80,6 +80,14 @@ impl Slot {
 /// How long the output takes to fade out or in when the tuner opens or closes.
 const MUTE_FADE: f32 = 0.015;
 
+/// The metronome's range, in beats per minute, and of beats per bar.
+pub const METRO_BPM: std::ops::RangeInclusive<u32> = 30..=300;
+pub const METRO_BEATS: std::ops::RangeInclusive<u32> = 1..=12;
+/// The click: a short decaying sine, higher on the first beat of the bar.
+const CLICK_SECONDS: f32 = 0.04;
+const CLICK_DECAY: f32 = 150.0;
+const CLICK_HZ: (f32, f32) = (1600.0, 1000.0);
+
 /// The latest input samples, a circular buffer the tuner reads while it is on.
 #[derive(Debug)]
 struct TunerRing {
@@ -105,6 +113,11 @@ pub struct LevelShared {
     tuner_on: AtomicBool,
     tuner_rate: AtomicU32,
     tuner_ring: Mutex<TunerRing>,
+    metro_on: AtomicBool,
+    metro_bpm: AtomicU32,
+    metro_beats: AtomicU32,
+    /// The click's level, in percent.
+    metro_volume: AtomicU32,
     /// The output was held down since the window last looked.
     held: AtomicBool,
 }
@@ -148,6 +161,18 @@ impl LevelShared {
         f32::from_bits(self.tuner_rate.load(Ordering::Relaxed))
     }
 
+    /// Start or stop the metronome: a click mixed into the output, after the amp.
+    pub fn set_metronome(&self, on: bool, bpm: u32, beats: u32, volume: u32) {
+        self.metro_bpm.store(bpm, Ordering::Relaxed);
+        self.metro_beats.store(beats, Ordering::Relaxed);
+        self.metro_volume.store(volume, Ordering::Relaxed);
+        self.metro_on.store(on, Ordering::Release);
+    }
+
+    pub fn metronome_on(&self) -> bool {
+        self.metro_on.load(Ordering::Acquire)
+    }
+
     /// Whether the output protection has held the output down since the last call.
     pub fn take_held(&self) -> bool {
         self.held.swap(false, Ordering::Relaxed)
@@ -175,6 +200,12 @@ pub struct LevelStage {
     guard: OutputGuard,
     /// The raw guitar's peak in the current block.
     guitar_peak: f32,
+    /// Samples until the next click, the beat of the bar it is, and how far the sounding one is.
+    click_wait: f32,
+    click_beat: u32,
+    click_age: usize,
+    click_hz: f32,
+    click_running: bool,
 }
 
 impl LevelStage {
@@ -186,6 +217,11 @@ impl LevelStage {
             output: OutputCalibrator::default(),
             guard: OutputGuard::new(sample_rate),
             guitar_peak: 0.0,
+            click_wait: 0.0,
+            click_beat: 0,
+            click_age: usize::MAX,
+            click_hz: CLICK_HZ.0,
+            click_running: false,
         }
     }
 
@@ -260,6 +296,57 @@ impl LevelStage {
         }
     }
 
+    /// Call with the block that goes out, after [`Self::mute`]: adds the metronome's click to
+    /// both channels. The tuner's mute does not silence it.
+    pub fn click(&mut self, shared: &LevelShared, left: &mut [f32], mut right: Option<&mut [f32]>) {
+        let on = shared.metronome_on();
+        let len = (CLICK_SECONDS * self.sample_rate) as usize;
+        if !on {
+            self.click_running = false;
+            if self.click_age >= len {
+                return;
+            }
+        }
+        let bpm = shared.metro_bpm.load(Ordering::Relaxed);
+        let bpm = bpm.clamp(*METRO_BPM.start(), *METRO_BPM.end()) as f32;
+        let beats = shared.metro_beats.load(Ordering::Relaxed);
+        let beats = beats.clamp(*METRO_BEATS.start(), *METRO_BEATS.end());
+        let gain = shared.metro_volume.load(Ordering::Relaxed).min(100) as f32 / 100.0 * 0.5;
+        let period = 60.0 / bpm * self.sample_rate;
+        if on && !self.click_running {
+            // Starting: the first click is now, on the first beat.
+            self.click_running = true;
+            self.click_wait = 0.0;
+            self.click_beat = 0;
+        }
+        for (i, l) in left.iter_mut().enumerate() {
+            if on {
+                if self.click_wait <= 0.0 {
+                    self.click_hz = if self.click_beat == 0 {
+                        CLICK_HZ.0
+                    } else {
+                        CLICK_HZ.1
+                    };
+                    self.click_beat = (self.click_beat + 1) % beats;
+                    self.click_age = 0;
+                    self.click_wait += period;
+                }
+                self.click_wait -= 1.0;
+            }
+            if self.click_age < len {
+                let t = self.click_age as f32 / self.sample_rate;
+                let s = (std::f32::consts::TAU * self.click_hz * t).cos()
+                    * (-CLICK_DECAY * t).exp()
+                    * gain;
+                self.click_age += 1;
+                *l += s;
+                if let Some(r) = right.as_deref_mut().and_then(|r| r.get_mut(i)) {
+                    *r += s;
+                }
+            }
+        }
+    }
+
     /// Call with the block that goes out, after the amp and the cabinet.
     pub fn after(&mut self, out: &[f32], shared: &LevelShared) {
         if shared.output.request.swap(false, Ordering::Acquire) {
@@ -291,6 +378,25 @@ mod tests {
         let mut back = [1.0f32; 960];
         stage.mute(&shared, &mut back, None);
         assert!(back[0] < 0.01 && back[959] == 1.0);
+    }
+
+    #[test]
+    fn metronome_clicks_on_the_beat_and_stops() {
+        let shared = LevelShared::default();
+        let mut stage = LevelStage::new(48_000.0);
+        let mut off = [0.0f32; 480];
+        stage.click(&shared, &mut off, None);
+        assert!(off.iter().all(|&v| v == 0.0));
+        shared.set_metronome(true, 120, 4, 100);
+        let (mut l, mut r) = (vec![0.0f32; 48_000], vec![0.0f32; 48_000]);
+        stage.click(&shared, &mut l, Some(&mut r));
+        // 120 bpm at 48 kHz: a click every 24 000 samples, silence between.
+        assert!(l[0] > 0.4 && l[24_000] > 0.4 && l[12_000].abs() < 1e-6);
+        assert_eq!(l, r);
+        shared.set_metronome(false, 120, 4, 100);
+        let mut after = vec![0.0f32; 4_800];
+        stage.click(&shared, &mut after, None);
+        assert!(after[4_000..].iter().all(|&v| v == 0.0));
     }
 
     #[test]

@@ -440,6 +440,7 @@ impl OutputState {
             self.levels
                 .protect(&self.shared.levels, &mut self.rig, true, mono, Some(right));
             self.levels.mute(&self.shared.levels, mono, Some(right));
+            self.levels.click(&self.shared.levels, mono, Some(right));
             let out = &mut data[done * self.channels..(done + n) * self.channels];
             for ((frame, &l), &r) in out
                 .chunks_exact_mut(self.channels)

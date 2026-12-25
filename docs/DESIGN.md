@@ -1104,6 +1104,14 @@ the plugin (not part of presets). Notes are spelled with `#` (the window's font 
 `cargo run -p amp-ui-egui --example tuner` shows the window over one synthetic string
 (`AMP_TUNER_SCENE`, `AMP_TUNER_TUNING`); under Xvfb `import -window root` takes the screenshot.
 
+## Metronome
+
+A utility next to the Tuner (top right, app and plugin). `LevelStage::click` (amp-ir) adds a
+short decaying sine to the output after the tuner's mute, so it is heard while the tuner is on and
+never goes through the amp or the cabinet; it is outside the presets. 30 to 300 bpm (tap tempo),
+1 to 12 beats per bar (the first is higher), a volume. Its own clock, not the host's tempo. The
+window is a floating one, not a modal, and closing it (or the plugin's editor) stops the click.
+
 ## Interface
 
 The plugin window is a **grid of blocks** (see "Grid" below), with the signal going from
