@@ -157,7 +157,7 @@ const DRIVER: StageValues = StageValues {
     r_leak: 1e6,
     // No stopper on the AB763: this is the wiring and the channel's source impedance.
     r_stopper: 1e3,
-    c_stopper: 0.0,
+    c_divider: 0.0,
     c_plate: 0.0,
     c_grid: 0.0,
     divider: 1.0,
@@ -173,7 +173,7 @@ const RECOVERY: StageValues = StageValues {
     r_leak: 1e6,
     // The tank's output coil.
     r_stopper: 2.25e3,
-    c_stopper: 0.0,
+    c_divider: 0.0,
     c_plate: 0.0,
     c_grid: 0.0,
     divider: 1.0,

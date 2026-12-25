@@ -620,8 +620,8 @@ fn fold(left: &mut [f32], right: &[f32]) {
 mod tests {
     use super::*;
     use amp_core::SplitMode;
-    use amp_core::{Archetype, Cabinet};
-    use amp_ui::Span;
+    use amp_core::{Archetype, Cabinet, Channel};
+    use amp_ui::{BlockId, Span};
 
     fn sine(n: usize) -> Vec<f32> {
         (0..n).map(|i| 0.1 * (i as f32 * 0.05).sin()).collect()
@@ -851,6 +851,47 @@ mod tests {
         let step = |r: &[f32]| r.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
         let steady = step(&y[30_000..40_000]).max(step(&y[80_000..]));
         assert!(step(&y[40_000..80_000]) <= steady * 1.5, "{steady}");
+    }
+
+    /// A channel change stays inside the amp: the delay after it still repeats what was played.
+    #[test]
+    fn a_channel_change_keeps_the_tails() {
+        let run = |to: Channel| {
+            let on = |channel| RigControls {
+                amps: [Controls {
+                    archetype: Archetype::RectifiedLead,
+                    channel,
+                    ..Controls::default()
+                }; AMPS],
+                delays: [DelayControls {
+                    on: true,
+                    time_ms: 500.0,
+                    ..DelayControls::default()
+                }; DELAYS],
+                ..RigControls::default()
+            };
+            let mut grid = Grid::default();
+            for col in 0..3 {
+                assert!(grid.remove(0, col));
+            }
+            assert!(grid.place(BlockId::new(BlockKind::Amp, 0), 0, 1));
+            assert!(grid.place(BlockId::new(BlockKind::Delay, 0), 0, 2));
+            let mut rig = Rig::new(48_000.0);
+            rig.set_controls(&on(Channel::Main));
+            // A note for 0.2 s, the change at 0.4 s, the repeat from 0.5 s.
+            let mut y = sine(9_600);
+            y.resize(48_000, 0.0);
+            for (k, chunk) in y.chunks_mut(480).enumerate() {
+                rig.set_controls(&on(if k < 40 { Channel::Main } else { to }));
+                rig.process(&grid, chunk, None);
+            }
+            y[24_480..33_600].iter().map(|v| v * v).sum::<f32>()
+        };
+        let (kept, changed) = (run(Channel::Main), run(Channel::Second));
+        assert!(
+            kept > 0.0 && (changed / kept - 1.0).abs() < 0.05,
+            "{changed} {kept}"
+        );
     }
 
     /// An empty grid, amp off: the guitar reaches both sides as it came in.
