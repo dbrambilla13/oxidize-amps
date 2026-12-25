@@ -456,7 +456,7 @@ const fn channel(names: &'static [&'static str]) -> Control {
     Control::widget(
         ControlKind::Switch,
         "Channel",
-        Rect::new(44.0, 72.0, 124.0, 92.0),
+        Rect::new(44.0, 72.0, 126.0, 92.0),
     )
     .bound(Binding::Channel)
     .named(names)
