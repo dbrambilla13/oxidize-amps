@@ -87,6 +87,8 @@ pub const METRO_BEATS: std::ops::RangeInclusive<u32> = 1..=12;
 const CLICK_SECONDS: f32 = 0.04;
 const CLICK_DECAY: f32 = 150.0;
 const CLICK_HZ: (f32, f32) = (1600.0, 1000.0);
+/// One beat of `LevelShared::metro_at`'s low 24 bits; the beat of the bar is in the high 8.
+const SWING_UNIT: f32 = (1 << 22) as f32;
 
 /// The latest input samples, a circular buffer the tuner reads while it is on.
 #[derive(Debug)]
@@ -118,6 +120,8 @@ pub struct LevelShared {
     metro_beats: AtomicU32,
     /// The click's level, in percent.
     metro_volume: AtomicU32,
+    /// Where the click is, for the window: see [`Self::metronome_at`].
+    metro_at: AtomicU32,
     /// The output was held down since the window last looked.
     held: AtomicBool,
 }
@@ -173,6 +177,13 @@ impl LevelShared {
         self.metro_on.load(Ordering::Acquire)
     }
 
+    /// The beat of the bar now sounding (from 0) and the pendulum's place in its two-beat swing,
+    /// `0.0..2.0`, a click at each whole number. As of the last block that went out.
+    pub fn metronome_at(&self) -> (u32, f32) {
+        let at = self.metro_at.load(Ordering::Relaxed);
+        (at >> 24, (at & 0xff_ffff) as f32 / SWING_UNIT)
+    }
+
     /// Whether the output protection has held the output down since the last call.
     pub fn take_held(&self) -> bool {
         self.held.swap(false, Ordering::Relaxed)
@@ -200,9 +211,12 @@ pub struct LevelStage {
     guard: OutputGuard,
     /// The raw guitar's peak in the current block.
     guitar_peak: f32,
-    /// Samples until the next click, the beat of the bar it is, and how far the sounding one is.
-    click_wait: f32,
+    /// How far the current beat is, `0.0..1.0`, which one of the bar it is, and whether the
+    /// pendulum is on its way back. A phase, so a new tempo carries on from the same place.
+    click_phase: f64,
     click_beat: u32,
+    click_back: bool,
+    /// Samples since the last click started.
     click_age: usize,
     click_hz: f32,
     click_running: bool,
@@ -217,8 +231,9 @@ impl LevelStage {
             output: OutputCalibrator::default(),
             guard: OutputGuard::new(sample_rate),
             guitar_peak: 0.0,
-            click_wait: 0.0,
+            click_phase: 0.0,
             click_beat: 0,
+            click_back: false,
             click_age: usize::MAX,
             click_hz: CLICK_HZ.0,
             click_running: false,
@@ -308,30 +323,36 @@ impl LevelStage {
             }
         }
         let bpm = shared.metro_bpm.load(Ordering::Relaxed);
-        let bpm = bpm.clamp(*METRO_BPM.start(), *METRO_BPM.end()) as f32;
+        let bpm = bpm.clamp(*METRO_BPM.start(), *METRO_BPM.end());
         let beats = shared.metro_beats.load(Ordering::Relaxed);
         let beats = beats.clamp(*METRO_BEATS.start(), *METRO_BEATS.end());
         let gain = shared.metro_volume.load(Ordering::Relaxed).min(100) as f32 / 100.0 * 0.5;
-        let period = 60.0 / bpm * self.sample_rate;
+        let step = f64::from(bpm) / 60.0 / f64::from(self.sample_rate);
         if on && !self.click_running {
             // Starting: the first click is now, on the first beat.
             self.click_running = true;
-            self.click_wait = 0.0;
-            self.click_beat = 0;
+            self.click_phase = 1.0;
+            self.click_beat = beats;
+            self.click_back = true;
         }
         for (i, l) in left.iter_mut().enumerate() {
             if on {
-                if self.click_wait <= 0.0 {
+                if self.click_phase >= 1.0 {
+                    self.click_phase -= 1.0;
+                    // Past the end also when the bar has just been made shorter.
+                    self.click_beat += 1;
+                    if self.click_beat >= beats {
+                        self.click_beat = 0;
+                    }
+                    self.click_back = !self.click_back;
                     self.click_hz = if self.click_beat == 0 {
                         CLICK_HZ.0
                     } else {
                         CLICK_HZ.1
                     };
-                    self.click_beat = (self.click_beat + 1) % beats;
                     self.click_age = 0;
-                    self.click_wait += period;
                 }
-                self.click_wait -= 1.0;
+                self.click_phase += step;
             }
             if self.click_age < len {
                 let t = self.click_age as f32 / self.sample_rate;
@@ -344,6 +365,11 @@ impl LevelStage {
                     *r += s;
                 }
             }
+        }
+        if on {
+            let swing = self.click_phase.min(0.999) as f32 + f32::from(u8::from(self.click_back));
+            let at = self.click_beat << 24 | (swing * SWING_UNIT) as u32;
+            shared.metro_at.store(at, Ordering::Relaxed);
         }
     }
 
@@ -390,13 +416,34 @@ mod tests {
         shared.set_metronome(true, 120, 4, 100);
         let (mut l, mut r) = (vec![0.0f32; 48_000], vec![0.0f32; 48_000]);
         stage.click(&shared, &mut l, Some(&mut r));
-        // 120 bpm at 48 kHz: a click every 24 000 samples, silence between.
-        assert!(l[0] > 0.4 && l[24_000] > 0.4 && l[12_000].abs() < 1e-6);
+        // 120 bpm at 48 kHz: a click every 24 000 samples (give or take one), silence between.
+        assert!(l[0] > 0.4 && l[23_999..=24_001].iter().any(|&v| v > 0.4));
+        assert!(l[12_000].abs() < 1e-6);
         assert_eq!(l, r);
         shared.set_metronome(false, 120, 4, 100);
         let mut after = vec![0.0f32; 4_800];
         stage.click(&shared, &mut after, None);
         assert!(after[4_000..].iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn metronome_tells_the_window_where_the_beat_is() {
+        let shared = LevelShared::default();
+        let mut stage = LevelStage::new(48_000.0);
+        let mut run = |beats, samples| {
+            shared.set_metronome(true, 120, beats, 0);
+            stage.click(&shared, &mut vec![0.0; samples], None);
+            shared.metronome_at()
+        };
+        let near = |(beat, swing): (u32, f32), b, s: f32| beat == b && (swing - s).abs() < 1e-3;
+        assert!(near(run(3, 12_000), 0, 0.5));
+        assert!(near(run(3, 24_000), 1, 1.5));
+        assert!(near(run(3, 24_000), 2, 0.5));
+        // A new bar, while the pendulum swings on by twos.
+        assert!(near(run(3, 24_000), 0, 1.5));
+        // A shorter bar starts again at once instead of counting past its end.
+        assert!(near(run(3, 48_000), 2, 1.5));
+        assert!(near(run(2, 24_000), 0, 0.5));
     }
 
     #[test]
