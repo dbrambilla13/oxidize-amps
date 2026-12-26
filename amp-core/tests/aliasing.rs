@@ -17,9 +17,6 @@ const LIMITS: [(Oversampling, [f64; 3]); 4] = [
     (Oversampling::High, [-75.0, -50.0, -38.0]),
     (Oversampling::Hybrid, [-58.0, -43.0, -28.0]),
 ];
-/// The rebuilt Lead 6160 breaks them: its fourth and fifth triodes (`fast`: 4 and 5) clip after more
-/// gain than any other amp's and fold up to 11 dB more. Open: run those two twice as fast.
-const LEAD_6160: f64 = 12.0;
 /// Gain and Master at 10 fold much more, but nothing may be louder than this: a tone of the
 /// circuit's own is (the Lead 6160 at 96 kHz once gave -10 dB).
 const FLAT_OUT: f64 = -17.0;
@@ -97,14 +94,6 @@ fn amp_stray_db(
     stray_db(rate, hz, STEADY, |block| amp.process(block))
 }
 
-fn open_db(voice: Voice) -> f64 {
-    if voice == (Archetype::ModernHighGain, Channel::Main) {
-        LEAD_6160
-    } else {
-        0.0
-    }
-}
-
 type Voice = (Archetype, Channel);
 
 /// Runs `check` on every channel of every amp, each amp on its own thread.
@@ -134,7 +123,6 @@ fn aliasing_stays_under_the_limits() {
             let got = NOTES.map(|hz| amp_stray_db(a, 48_000.0, q, 0.5, hz));
             line += &format!(" | {} {:.0} {:.0} {:.0}", q.name(), got[0], got[1], got[2]);
             for (db, limit) in got.iter().zip(limits) {
-                let limit = limit + open_db(a);
                 assert!(*db < limit, "{line}: {limit} allowed");
             }
         }
@@ -147,7 +135,7 @@ fn no_amp_makes_a_tone_of_its_own_at_any_rate() {
     each_amp(|a| {
         for rate in HOST_RATES {
             for (q, limits) in LIMITS {
-                for (knobs, limit) in [(0.5, limits[1] + open_db(a)), (1.0, FLAT_OUT)] {
+                for (knobs, limit) in [(0.5, limits[1]), (1.0, FLAT_OUT)] {
                     let db = amp_stray_db(a, rate, q, knobs, NOTES[1]);
                     assert!(
                         db < limit,

@@ -60,6 +60,9 @@ pub struct Amp {
     /// The fifth stage, on archetypes that have one ([`Chain::v5`]).
     v5: TriodeStage,
     has_v5: bool,
+    /// Runs `v5` and `v6` at twice the rate of what is around them, on [`Chain::double_v5`].
+    v5_doubler: Doubler,
+    double_v5: bool,
     /// The sixth stage, on archetypes that have one ([`Chain::v6`]).
     v6: TriodeStage,
     has_v6: bool,
@@ -154,6 +157,8 @@ impl Amp {
             has_v4: false,
             v5: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v5: false,
+            v5_doubler: Doubler::new(),
+            double_v5: false,
             v6: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v6: false,
             recovery: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
@@ -251,6 +256,10 @@ impl Amp {
         self.oversampler.factor()
     }
 
+    fn v5_rate(&self) -> f64 {
+        self.stage_rate(5) * if self.double_v5 { 2.0 } else { 1.0 }
+    }
+
     /// Rate of one stage, numbered as in [`Chain::fast`].
     fn stage_rate(&self, stage: usize) -> f64 {
         let [first, last] = self.fast;
@@ -291,8 +300,8 @@ impl Amp {
         self.v2.set_sample_rate(self.stage_rate(2));
         self.v3.set_sample_rate(self.stage_rate(3));
         self.v4.set_sample_rate(self.stage_rate(4));
-        self.v5.set_sample_rate(self.stage_rate(5));
-        self.v6.set_sample_rate(self.stage_rate(5));
+        self.v5.set_sample_rate(self.v5_rate());
+        self.v6.set_sample_rate(self.v5_rate());
         self.recovery.set_sample_rate(self.stage_rate(POWER));
         self.lead.set_sample_rate(self.stage_rate(3));
         self.lead_knob.set_time(SMOOTHING_MS, rate);
@@ -339,9 +348,10 @@ impl Amp {
         self.has_v4 = chain.v4.is_some();
         self.v4 = TriodeStage::new(chain.v4.unwrap_or(chain.v2), rates[4]);
         self.has_v5 = chain.v5.is_some();
-        self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), rates[5]);
+        self.double_v5 = chain.double_v5;
+        self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), self.v5_rate());
         self.has_v6 = chain.v6.is_some();
-        self.v6 = TriodeStage::new(chain.v6.unwrap_or(chain.v2), rates[5]);
+        self.v6 = TriodeStage::new(chain.v6.unwrap_or(chain.v2), self.v5_rate());
         self.has_recovery = chain.recovery.is_some();
         self.recovery = TriodeStage::new(chain.recovery.unwrap_or(chain.v2), rates[POWER]);
         self.has_eq = chain.eq;
@@ -534,6 +544,7 @@ impl Amp {
         self.v3.reset();
         self.v4.reset();
         self.v5.reset();
+        self.v5_doubler.reset();
         self.v6.reset();
         self.recovery.reset();
         self.lead_knob.snap();
@@ -596,6 +607,8 @@ impl Amp {
             has_v4,
             v5,
             has_v5,
+            v5_doubler,
+            double_v5,
             v6,
             has_v6,
             recovery,
@@ -645,6 +658,7 @@ impl Amp {
         let (grid_coupled, stack_presence) = (*grid_coupled, *stack_presence);
         let (drive_trim, master_bypass) = (*drive_trim, *master_bypass);
         let (hybrid, [first, last]) = (*hybrid, *fast);
+        let double_v5 = *double_v5;
         let bright_taper = bright_switch.map_or(1.0, |b| b.taper as f32);
         let v1_output_impedance = *v1_output_impedance;
         oversampler.process(block, |high_rate| {
@@ -768,10 +782,15 @@ impl Amp {
                         x = v4.process(x);
                     }
                     if has_v5 && on(5) {
-                        x = v5.process(x);
-                    }
-                    if has_v6 && on(5) {
-                        x = v6.process(x);
+                        let mut last = |x: f64| {
+                            let x = v5.process(x);
+                            if has_v6 { v6.process(x) } else { x }
+                        };
+                        x = if double_v5 {
+                            v5_doubler.process(x, last)
+                        } else {
+                            last(x)
+                        };
                     }
                     if on(TONE) {
                         if has_follower {
