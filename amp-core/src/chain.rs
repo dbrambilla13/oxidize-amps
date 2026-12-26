@@ -53,6 +53,10 @@ pub struct Chain {
     /// The amp's own five-band equalizer ([`crate::FiveBand`]), after the Master.
     pub eq: bool,
     pub power: PowerValues,
+    /// First and last stage that make this amp's aliasing, the ones [`crate::Oversampling::Hybrid`]
+    /// runs at the full rate. 1 to 5 are the gain stages, then [`TONE`] and [`POWER`].
+    /// `tests/aliasing.rs` checks the choice.
+    pub fast: [usize; 2],
     /// Curve of the Gain pot on archetypes with no [`Chain::volume`] network: the knob at `k`
     /// passes `(b^k - 1) / (b - 1)`. 100 is an audio taper (-21 dB at noon); 1 is linear.
     pub gain_taper: f64,
@@ -63,6 +67,12 @@ pub struct Chain {
     /// below [`crate::OUTPUT_TARGET_LUFS`] (a guitar peaking at 1 V).
     pub level_db: f64,
 }
+
+/// The follower and the tone stack in [`Chain::fast`] (a stack before the second gain stage goes
+/// with that stage).
+pub const TONE: usize = 6;
+/// The Master, the amp's equalizer and the power amp in [`Chain::fast`].
+pub const POWER: usize = 7;
 
 /// The Bright switch: a capacitor across the top of the Gain pot.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -175,6 +185,7 @@ impl Chain {
         master_bypass: None,
         stack_first: true,
         eq: false,
+        fast: [POWER, POWER],
         power: PowerValues::AMERICAN_CLEAN,
         // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10: its compression and
         // harmonics grow with the knob as through a linear pot, not an audio one, and the
@@ -232,6 +243,7 @@ impl Chain {
         master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [POWER, POWER],
         power: PowerValues::BRITISH_CRUNCH,
         gain_taper: 100.0,
         drive_db: 22.0,
@@ -276,6 +288,7 @@ impl Chain {
         master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [2, POWER],
         power: PowerValues::BRITISH_CHIME,
         // Fitted to NAM captures of an AC30 at Volume 5 and 10: the audio taper left noon about
         // 10 dB short, and the captures saturate in the power amp (third harmonic) more than in
@@ -331,6 +344,7 @@ impl Chain {
         master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [3, POWER],
         power: PowerValues {
             inverter: InverterValues::LEAD,
             ..PowerValues::BRITISH_CRUNCH
@@ -386,6 +400,7 @@ impl Chain {
         master_bypass: None,
         stack_first: true,
         eq: false,
+        fast: [3, POWER],
         power: PowerValues::BOUTIQUE_CRUNCH,
         gain_taper: 100.0,
         drive_db: 0.0,
@@ -495,6 +510,7 @@ impl Chain {
         master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [3, TONE],
         power: PowerValues::MODERN_HIGH_GAIN,
         gain_taper: 100.0,
         drive_db: -39.5,
@@ -562,6 +578,7 @@ impl Chain {
         master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [3, TONE],
         power: PowerValues::AMERICAN_LEAD,
         gain_taper: 100.0,
         drive_db: -1.0,
@@ -610,6 +627,7 @@ impl Chain {
         master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [3, TONE],
         power: PowerValues::BOUTIQUE_LEAD,
         gain_taper: 100.0,
         drive_db: -4.0,
@@ -714,6 +732,7 @@ impl Chain {
         master_bypass: None,
         stack_first: true,
         eq: true,
+        fast: [3, TONE],
         power: PowerValues::CALIFORNIA_LEAD,
         gain_taper: 100.0,
         drive_db: -6.5,
@@ -779,6 +798,7 @@ impl Chain {
         master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [3, TONE],
         power: PowerValues::RECTIFIED_LEAD,
         gain_taper: 100.0,
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
@@ -1136,6 +1156,7 @@ impl Chain {
         stack_first: false,
         // Resonance at the setting that fits the recordings (unknown on the panel).
         eq: false,
+        fast: [3, TONE],
         power: PowerValues {
             inverter: InverterValues::LEAD,
             resonance: (0.5, 150.0),

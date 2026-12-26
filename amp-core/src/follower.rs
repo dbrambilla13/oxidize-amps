@@ -13,7 +13,7 @@
 //! own, asymmetric clipping. There are no capacitors, so each sample is a 2×2 Newton solve.
 
 use crate::Tube;
-use crate::triode::Tangent;
+use crate::triode::{Tangent, limit_step};
 
 const MAX_ITER: usize = 16;
 /// In volts, as for the triode stage.
@@ -129,8 +129,7 @@ impl CathodeFollower {
         }
         let dg = ((-f1) * j22 - j12 * (-f2)) / det;
         let dk = (j11 * (-f2) - j21 * (-f1)) / det;
-        let dg = dg.clamp(-20.0, 20.0);
-        let dk = dk.clamp(-20.0, 20.0);
+        let [dg, _, dk] = limit_step(self.at(), [dg, 0.0, dk]);
         self.g += dg;
         self.k = (self.k + dk).clamp(0.0, v.b_plus);
         self.tangent.distance(self.at())
@@ -139,7 +138,13 @@ impl CathodeFollower {
     /// One sample: the driving plate's swing around its DC point in, the cathode's swing out.
     #[inline]
     pub fn process(&mut self, swing: f64) -> f64 {
-        let vs = self.input_rest + swing;
+        self.solve(self.input_rest + swing);
+        self.k - self.k_rest
+    }
+
+    /// Newton for one sample; returns the last step, under [`TOL`] when it got there.
+    #[inline]
+    fn solve(&mut self, vs: f64) -> f64 {
         // As in `TriodeStage::process`: the first step reuses the last sample's tangent.
         let mut distance = self.step(vs);
         for _ in 0..MAX_ITER {
@@ -149,7 +154,7 @@ impl CathodeFollower {
             self.evaluate();
             distance = self.step(vs);
         }
-        self.k - self.k_rest
+        distance
     }
 
     /// Grid and cathode voltages after the last sample.
@@ -161,6 +166,19 @@ impl CathodeFollower {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// See `triode::tests::every_stage_is_solved_whatever_the_swing`.
+    #[test]
+    fn is_solved_whatever_the_swing() {
+        let mut f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 180.0);
+        for swing in [20.0, 70.0, 150.0, 300.0] {
+            for i in 0..2_000 {
+                let vs = f.input_rest + swing * (i as f64 * 0.27).sin();
+                let left = f.solve(vs);
+                assert!(left < TOL, "{swing} V, sample {i}: {left} V to go");
+            }
+        }
+    }
 
     /// Plate of `StageValues::ECC83_PREAMP` at rest.
     const PLATE_REST: f64 = 170.1017;
