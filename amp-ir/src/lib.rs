@@ -15,7 +15,7 @@ use std::sync::{Mutex, RwLock};
 use amp_core::{Cabinet, FilterControls, MAX_IR_SECONDS, OutFilters, SimCab, Smoothed, prepare_ir};
 
 pub mod levels;
-pub use levels::{CalibrationState, LevelShared, LevelStage};
+pub use levels::{CalibrationState, LevelShared, LevelStage, METRO_BEATS, METRO_BPM};
 pub mod rig;
 pub use rig::{
     AMPS, CAB_STAGES, CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RIG_BLOCK, Rig,
