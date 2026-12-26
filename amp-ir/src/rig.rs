@@ -209,7 +209,7 @@ impl Rig {
         self.oversampling = oversampling;
         let factor = Factor::for_quality(self.sample_rate, oversampling);
         for amp in &mut self.amps {
-            amp.set_oversampling(factor);
+            amp.set_quality(oversampling);
         }
         for pedal in &mut self.pedals {
             pedal.set_oversampling(factor);

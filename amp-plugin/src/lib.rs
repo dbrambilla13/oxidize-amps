@@ -215,6 +215,9 @@ pub(crate) enum InternalRate {
     #[id = "high"]
     #[name = "384 kHz"]
     High,
+    #[id = "hybrid"]
+    #[name = "Hybrid"]
+    Hybrid,
 }
 
 impl From<InternalRate> for Oversampling {
@@ -223,6 +226,7 @@ impl From<InternalRate> for Oversampling {
             InternalRate::Low => Self::Low,
             InternalRate::Standard => Self::Standard,
             InternalRate::High => Self::High,
+            InternalRate::Hybrid => Self::Hybrid,
         }
     }
 }

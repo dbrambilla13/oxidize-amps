@@ -797,7 +797,7 @@ enum Slot {
 
 /// What the Oversampling choice in the settings does, for the player.
 pub const OVERSAMPLING_HINT: &str = "Lower: less CPU, but high notes with a lot of gain can sound \
-     harsh. Higher: cleaner, about twice the CPU.";
+     harsh. Higher: cleaner, about twice the CPU. Hybrid: near 192 kHz for less CPU.";
 
 /// The settings dialog: a modal with the audio options; `content` draws them.
 #[derive(Default)]

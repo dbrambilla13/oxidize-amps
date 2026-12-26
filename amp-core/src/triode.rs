@@ -207,6 +207,31 @@ impl Tangent {
     }
 }
 
+/// Shorten a Newton step `(dg, dp, dk)` that would land where the tube's tangent says little: the
+/// grid far above the cathode, or the plate below it, past the knee. Only those need a limit, and
+/// the whole step is scaled: limits per node bend the step off its direction, and in volts per
+/// iteration they run out of iterations on the swings of a high-gain stage (at 96 kHz the Lead
+/// 6160 then sang a note of its own). `at` holds the node voltages before the step.
+#[inline]
+pub(crate) fn limit_step([g, p, k]: [f64; 3], step: [f64; 3]) -> [f64; 3] {
+    let [dg, dp, dk] = step;
+    let (rise, fall) = (dg - dk, dk - dp);
+    // Nearly every step: worth its own exit.
+    if rise <= 2.0 && fall <= 0.8 * (p - k) {
+        return step;
+    }
+    let mut scale = 1.0f64;
+    let room = 2.0 + (k - g).max(0.0);
+    if rise > room {
+        scale = room / rise;
+    }
+    let room = 0.8 * (p - k);
+    if room > 0.0 && fall > room {
+        scale = scale.min(room / fall);
+    }
+    step.map(|d| d * scale)
+}
+
 pub struct TriodeStage {
     v: StageValues,
     tangent: Tangent,
@@ -469,11 +494,7 @@ impl TriodeStage {
             + b1 * (j21 * j32 - j22 * j31))
             / det;
 
-        // Limit the step so a large input cannot throw the solver out of the tube's range.
-        let limit = |x: f64, m: f64| x.clamp(-m, m);
-        let dg = limit(dg, 2.0);
-        let dp = limit(dp, 50.0);
-        let dk = limit(dk, 2.0);
+        let [dg, dp, dk] = limit_step([self.g, self.p, self.k], [dg, dp, dk]);
         self.g += dg;
         // Clamped before measuring: at cutoff the plate sits on B+ and a step that keeps pushing
         // must count as converged, or every such sample runs MAX_ITER.
@@ -482,9 +503,9 @@ impl TriodeStage {
         self.tangent.distance([self.g, self.p, self.k])
     }
 
-    /// Process one sample: input volts in, plate volts relative to the operating point out.
+    /// Newton for one sample; returns the last step, under [`TOL`] when it got there.
     #[inline]
-    pub fn process(&mut self, vin: f64) -> f64 {
+    fn solve(&mut self, vin: f64) -> f64 {
         // The first step reuses the last sample's tangent: from one sample to the next the tube
         // moves so little that it saves an evaluation nearly every time.
         let mut distance = self.step(vin);
@@ -495,6 +516,13 @@ impl TriodeStage {
             self.evaluate();
             distance = self.step(vin);
         }
+        distance
+    }
+
+    /// Process one sample: input volts in, plate volts relative to the operating point out.
+    #[inline]
+    pub fn process(&mut self, vin: f64) -> f64 {
+        self.solve(vin);
         // Update the capacitor histories from the converged voltages.
         let va = self.node_a(vin);
         let vc = vin * self.v.divider - va;
@@ -536,12 +564,40 @@ impl TriodeStage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Archetype, Chain};
     use std::f64::consts::TAU;
 
     const SR: f64 = 192_000.0;
 
     fn stage() -> TriodeStage {
         TriodeStage::new(StageValues::ECC83_PREAMP, SR)
+    }
+
+    /// An unfinished solve leaves the wrong charge in the capacitors, and the stage then makes
+    /// tones of its own: whatever the swing, at the lowest rate the amps run at.
+    #[test]
+    fn every_stage_is_solved_whatever_the_swing() {
+        for archetype in Archetype::ALL {
+            let c = Chain::for_archetype(archetype);
+            let stages = [Some(c.v1), Some(c.v2), c.v3, c.v4, c.v5];
+            for (n, values) in stages.into_iter().enumerate() {
+                let Some(values) = values else { continue };
+                for (source, swing) in [(0.0, 5.0), (40e3, 60.0), (200e3, 150.0), (40e3, 300.0)] {
+                    let mut s = TriodeStage::new(values, 88_200.0);
+                    s.set_source_impedance(source);
+                    for i in 0..2_000 {
+                        let vin = swing * (i as f64 * 0.27).sin();
+                        let left = s.solve(vin);
+                        s.process(vin);
+                        assert!(
+                            left < TOL,
+                            "{archetype:?} v{} {swing} V, sample {i}: {left} V to go",
+                            n + 1
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

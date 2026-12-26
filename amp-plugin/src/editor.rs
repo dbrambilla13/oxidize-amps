@@ -739,6 +739,7 @@ impl NiceEguiApp for App {
                         (InternalRate::Low, Oversampling::Low.name()),
                         (InternalRate::Standard, Oversampling::Standard.name()),
                         (InternalRate::High, Oversampling::High.name()),
+                        (InternalRate::Hybrid, Oversampling::Hybrid.name()),
                     ],
                 );
                 caption(ui, OVERSAMPLING_HINT);

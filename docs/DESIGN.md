@@ -133,21 +133,41 @@ rejection above 130 dB. On a hard-driven 5 kHz sine the worst alias goes from �
 and inaudible.
 
 **The player's choice** (`Oversampling`, in Settings): 96, 192 (default) or 384 kHz inside, half or
-twice `Factor::for_rate`. `Rig` changes it behind the same fade as a grid change. It is not in
-presets, since it depends on the computer, and the plugin's parameter cannot be automated. Measured
-on steady notes: what is not a harmonic of the note, below 20 kHz and against the whole signal.
+twice `Factor::for_rate`, or Hybrid. `Rig` changes it behind the same fade as a grid change. It is
+not in presets, since it depends on the computer, and the plugin's parameter cannot be automated.
 
-| Amp, 0.3 V in, Gain 5 | Note | 96 kHz | 192 kHz | 384 kHz |
-| --- | --- | --- | --- | --- |
-| Blackface Twin | 220 Hz | −72 dB | −89 dB | −110 dB |
-| Blackface Twin | 1318 Hz | −53 dB | −72 dB | −94 dB |
-| Solo 100 | 220 Hz | −60 dB | −80 dB | −102 dB |
-| Solo 100 | 1318 Hz | −35 dB | −55 dB | −76 dB |
-| Lead 6160 | 1318 Hz | −10 dB | −48 dB | −56 dB |
+**Aliasing and stability** (`amp-core/tests/aliasing.rs`): what a steady note leaves below 20 kHz
+away from its harmonics, against the whole signal. Gain and Master at 5, 0.3 V in, 1320 Hz (the top
+of the neck), host at 48 kHz:
 
-Each doubling buys roughly 10 to 25 dB. The circuits' own steps count too, not only the
-folding: at 96 kHz the Lead 6160 breaks into a tone that is not in the note. That is why 192 kHz
-stays the default.
+| Amp | 96 kHz | 192 kHz | 384 kHz | Hybrid | `Chain::fast` |
+| --- | --- | --- | --- | --- | --- |
+| Top Boost 30 | −53 dB | −79 dB | −101 dB | −79 dB | second triode to power amp |
+| Blackface Twin | −53 dB | −72 dB | −94 dB | −72 dB | power amp |
+| Plexi 59 | −37 dB | −51 dB | −64 dB | −52 dB | power amp |
+| Brit 800 | −49 dB | −67 dB | −83 dB | −67 dB | third triode to power amp |
+| Wreck Express | −44 dB | −64 dB | −73 dB | −64 dB | third triode to power amp |
+| Lead 6160 | −38 dB | −47 dB | −54 dB | −48 dB | third triode to tone stack |
+| Solo 100 | −35 dB | −55 dB | −76 dB | −55 dB | third triode to tone stack |
+| Little Box | −39 dB | −54 dB | −66 dB | −54 dB | third triode to tone stack |
+| Landmark 2C+ | −69 dB | −100 dB | −104 dB | −92 dB | third triode to tone stack |
+| Double Recto | −38 dB | −56 dB | −72 dB | −53 dB | third triode to tone stack |
+
+The test holds every amp to limits on three notes, and at 1320 Hz at every host rate from 44.1 to
+192 kHz with every choice, also with Gain and Master at 10. The limits are the same for all amps: a
+new one that breaks them has a stage to look at. Two causes, told apart by running the stages one
+at a time at 96 kHz with the rest at 384:
+
+- **Folding.** The high-gain amps make it in the last triode before the follower, and the stages
+  around it; with the Master at 5 their power amp adds nothing. The others make it in the power amp.
+- **An unfinished solve**, which leaves the wrong charge in the capacitors: the stage then plays a
+  tone of its own. The Lead 6160 did at 96 kHz (−10 dB). See "Triode stage", Solution.
+
+**Hybrid** runs each amp at 96 kHz and only the stages that alias, `Chain::fast`, at 192: another 2×
+half-band pair around them, sample by sample (`Doubler`), so the power supply's sag still reaches
+the preamp as before. The high-gain amps come within 3 dB of 192 kHz on that note, at about a quarter
+less CPU. Its price: with the Master at 10 the power amp clips too, and there these amps alias as at
+96 kHz (Solo 100: −25 dB against −34). Pedals run at 192.
 
 `Amp` hands each block to the oversampler in 256-sample pieces, and the non-linear stages
 run in the high-rate closure.
@@ -169,7 +189,9 @@ cathode with Rk and Ck.
   from −42 to −51 dB at 2.5 kHz. By ear the difference is small. The follower and the
   inverter do not have them.
 - **Solution**: trapezoidal capacitors, a 3×3 Newton-Raphson on the grid, cathode and plate
-  nodes, with a limited step. The operating point is computed at start-up with the
+  nodes. A step is shortened, all three nodes together, only when it would land the grid more than
+  2 V above the cathode or take the plate past the knee (`limit_step`). Limits in volts per node ran
+  out of iterations on the 100 V swings between high-gain stages. The operating point is computed at start-up with the
   capacitors open.
 
 - **Source impedance**: in series with the grid stopper is the output impedance of whatever
