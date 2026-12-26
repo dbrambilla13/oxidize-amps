@@ -163,6 +163,11 @@ at a time at 96 kHz with the rest at 384:
 - **An unfinished solve**, which leaves the wrong charge in the capacitors: the stage then plays a
   tone of its own. The Lead 6160 did at 96 kHz (−10 dB). See "Triode stage", Solution.
 
+Pedals pass under the same limits with the drive at 10, the worst at 1320 Hz being −44 dB at 96 kHz
+and −63 dB at 192 (Blue). Effects are not oversampled and need not be: far from the note they leave
+less than −50 dB at every host rate; the worst are the chorus and the detune at 44.1 kHz (−54 dB on a
+4190 Hz note), from reading between samples.
+
 **Hybrid** runs each amp at 96 kHz and only the stages that alias, `Chain::fast`, at 192: another 2×
 half-band pair around them, sample by sample (`Doubler`), so the power supply's sag still reaches
 the preamp as before. The high-gain amps come within 3 dB of 192 kHz on that note, at about a quarter
