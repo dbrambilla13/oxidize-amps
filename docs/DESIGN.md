@@ -132,6 +132,43 @@ rejection above 130 dB. On a hard-driven 5 kHz sine the worst alias goes from �
 (without) to −87 dB (4×). The last value is the residue at 23 kHz, in the transition band
 and inaudible.
 
+**The player's choice** (`Oversampling`, in Settings): 96, 192 (default) or 384 kHz inside, half or
+twice `Factor::for_rate`, or Hybrid. `Rig` changes it behind the same fade as a grid change. It is
+not in presets, since it depends on the computer, and the plugin's parameter cannot be automated.
+
+**Aliasing and stability** (`amp-core/tests/aliasing.rs`): what a steady note leaves below 20 kHz
+away from its harmonics, against the whole signal. Gain and Master at 5, 0.3 V in, 1320 Hz (the top
+of the neck), host at 48 kHz:
+
+| Amp | 96 kHz | 192 kHz | 384 kHz | Hybrid | `Chain::fast` |
+| --- | --- | --- | --- | --- | --- |
+| Top Boost 30 | −53 dB | −79 dB | −101 dB | −79 dB | second triode to power amp |
+| Blackface Twin | −53 dB | −72 dB | −94 dB | −72 dB | power amp |
+| Plexi 59 | −37 dB | −51 dB | −64 dB | −52 dB | power amp |
+| Brit 800 | −49 dB | −67 dB | −83 dB | −67 dB | third triode to power amp |
+| Wreck Express | −44 dB | −64 dB | −73 dB | −64 dB | third triode to power amp |
+| Lead 6160 | −28 dB | −40 dB | −55 dB | −40 dB | third triode to tone stack; over the limits, see the test |
+| Solo 100 | −35 dB | −55 dB | −76 dB | −55 dB | third triode to tone stack |
+| Little Box | −39 dB | −54 dB | −66 dB | −54 dB | third triode to tone stack |
+| Landmark 2C+ | −69 dB | −100 dB | −104 dB | −92 dB | third triode to tone stack |
+| Double Recto | −38 dB | −56 dB | −72 dB | −53 dB | third triode to tone stack |
+
+The test holds every amp to limits on three notes, and at 1320 Hz at every host rate from 44.1 to
+192 kHz with every choice, also with Gain and Master at 10. The limits are the same for all amps: a
+new one that breaks them has a stage to look at. Two causes, told apart by running the stages one
+at a time at 96 kHz with the rest at 384:
+
+- **Folding.** The high-gain amps make it in the last triode before the follower, and the stages
+  around it; with the Master at 5 their power amp adds nothing. The others make it in the power amp.
+- **An unfinished solve**, which leaves the wrong charge in the capacitors: the stage then plays a
+  tone of its own. The Lead 6160 did at 96 kHz (−10 dB). See "Triode stage", Solution.
+
+**Hybrid** runs each amp at 96 kHz and only the stages that alias, `Chain::fast`, at 192: another 2×
+half-band pair around them, sample by sample (`Doubler`), so the power supply's sag still reaches
+the preamp as before. The high-gain amps come within 3 dB of 192 kHz on that note, at about a quarter
+less CPU. Its price: with the Master at 10 the power amp clips too, and there these amps alias as at
+96 kHz (Solo 100: −25 dB against −34). Pedals run at 192.
+
 `Amp` hands each block to the oversampler in 256-sample pieces, and the non-linear stages
 run in the high-rate closure.
 
@@ -152,7 +189,9 @@ cathode with Rk and Ck.
   from −42 to −51 dB at 2.5 kHz. By ear the difference is small. The follower and the
   inverter do not have them.
 - **Solution**: trapezoidal capacitors, a 3×3 Newton-Raphson on the grid, cathode and plate
-  nodes, with a limited step. The operating point is computed at start-up with the
+  nodes. A step is shortened, all three nodes together, only when it would land the grid more than
+  2 V above the cathode or take the plate past the knee (`limit_step`). Limits in volts per node ran
+  out of iterations on the 100 V swings between high-gain stages. The operating point is computed at start-up with the
   capacitors open.
 
 - **Source impedance**: in series with the grid stopper is the output impedance of whatever
@@ -518,13 +557,9 @@ steeper than the Gain: about −30 dB at noon).
   Chime. There the cathode voltage rises with the mean current and the stage compresses on
   long notes.
 - **Feedback**: the output returns to the inverter's input **in the same sample**, solved
-  with the secant method. One sample of delay makes the loop unstable: I tried. β is
-  computed from the open-loop gain at rest, so the gain reduction is the design's. Starting
-  from the linear prediction and the previous sample's slope almost always closes in two
-  evaluations. The tolerance is 10 µV plus 10⁻⁴ of the output: tight at rest (a fixed 1 mV
-  tolerance left a residue at −113 dBFS in silence), loose on large swings, where it saves
-  evaluations. With the new inverter and this tolerance the Crunch costs 15% less than
-  before.
+  in the output's own Newton ("Real time"). One sample of delay makes the loop unstable: I tried. β is
+  computed from the open-loop gain at rest, so the gain reduction is the design's. The last
+  step's tolerance is 0.1 mV plus 10⁻³ of the output, and the error left is about its square.
 - **Presence**: with feedback it reduces the feedback above 2 kHz (by up to 90%). On the
   Chime, which has no feedback, it opens a treble-cut filter on the difference between the
   inverter's two outputs (the Cut sits between the two plates): it is the Cut in reverse.
@@ -1056,7 +1091,7 @@ saved in presets. With it off the lamp stays dark.
   that stays put (under the tolerance) has found the root even on an end of the interval: it
   used to count as leaving it, and the whole interval was bisected down to the tolerance, up
   to 30 extra steps on the worst samples. Each
-  Newton starts from the feedback secant's guess, not from the previous sample's output.
+  solve starts from the last three samples' output, extrapolated.
   Below 0 V the plate current is flat and so is its derivative: it used not to be, and
   Newton slowed down at flyback moments.
 - **Protection**: if the power amp's state ever became non-finite, it is reset instead of
@@ -1089,6 +1124,16 @@ saved in presets. With it off the lamp stays dark.
   of the last step). The tubes' currents that load the supply come from the output solve itself:
   they were computed again with the screens one step from the last sample's, which cost two more
   tube evaluations and was off by −66 dB on a Solo 100 with everything at 10.
+- **One Newton for the power amp** (`PowerAmp::solve_loop`): the feedback loop used to be a secant
+  search around the output stage's Newton, itself around the screens'. Now each iteration carries all
+  three, with the phase inverter's and the grids' slopes in the residual's: it still rises strictly
+  with the output, so the bracket and bisection work as before. About a quarter off the whole amp,
+  and closer to the exact solution at noon.
+- **Tangents in the preamp** (`Tangent` in `triode.rs`): a stage's first step reuses the currents and
+  slopes from where its tube was last evaluated, and it stops once it lands close enough to that
+  point. Most samples save one evaluation.
+- **Tried, no gain**: inlined approximations of `exp` and `ln` (the library's are as fast), fewer
+  divisions in the triode's step (1%), AVX2 and FMA code (nothing consistent).
 - **Stress test** (`survives_hard_attacks_flat_out`): loud chords, everything at 10, with the
   speaker, in the three styles: output finite, bounded and never silent. It found two
   divergences, now fixed. `Speaker load` off returns to the resistive load.
@@ -1178,6 +1223,23 @@ window), saved when changed in `Music/Oxidize Amps/custom-tuning.txt`, shared by
 the plugin (not part of presets). Notes are spelled with `#` (the window's font has no ♯/♭).
 `cargo run -p amp-ui-egui --example tuner` shows the window over one synthetic string
 (`AMP_TUNER_SCENE`, `AMP_TUNER_TUNING`); under Xvfb `import -window root` takes the screenshot.
+
+## Metronome
+
+A utility next to the Tuner (top right, app and plugin). `LevelStage::click` (amp-ir) adds a
+short decaying sine to the output after the tuner's mute, so it is heard while the tuner is on and
+never goes through the amp or the cabinet; it is outside the presets. 30 to 300 bpm, 1 to 12
+beats per bar (the first is higher), a volume. Its own clock, not the host's tempo; the beat is
+kept as a phase, so a new tempo carries on from the same place.
+
+The window draws a wind-up metronome, and it works as one: the weight slides along the rod
+to set the tempo (up is slower, on a logarithmic scale) and the pendulum passes the middle on the
+click. The audio thread publishes the beat and the pendulum's place once per block
+(`LevelShared::metronome_at`); the window runs the pendulum on its own clock and draws it towards
+that, so it is smooth at any buffer size. The number can also be dragged or typed, or the tempo
+tapped (on the press). The window floats and can be moved, it is not a modal; closing it (or the
+plugin's editor) stops the click. `cargo run -p amp-ui-egui --example metronome` shows it
+(`AMP_METRO_BPM`, `AMP_METRO_BEATS`, `AMP_METRO_STOPPED`).
 
 ## Interface
 

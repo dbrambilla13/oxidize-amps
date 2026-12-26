@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use amp_core::{
     Archetype, Bright, Channel, Controls, DelayControls, DelayKind, EqControls, FilterControls,
     GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
-    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, SplitControls, SplitMode,
-    ToneEqControls,
+    Oversampling, PathControls, ReverbControls, ReverbKind, SimCab, SimControl, SplitControls,
+    SplitMode, ToneEqControls,
 };
 use amp_ir::{
     CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, SPLITS,
@@ -349,6 +349,8 @@ pub struct Amp {
     pub amp2: AmpModel,
     pub input_db: f32,
     pub speaker_load: bool,
+    /// Index in [`Oversampling::ALL`]. Not in presets: it depends on the computer.
+    pub oversampling: u8,
     /// The first overdrive pedal.
     pub pedal: Pedal,
     /// The other pedals: copies 1, 2 and 3.
@@ -858,6 +860,7 @@ impl Default for Amp {
             amp2: AmpModel::default(),
             input_db: DEFAULT_INPUT_DB,
             speaker_load: true,
+            oversampling: 1,
             pedal: Pedal::default(),
             more_pedals: Default::default(),
             cab: true,
@@ -1069,6 +1072,10 @@ impl Amp {
         let rig = RigControls {
             gate: self.gate(&grid),
             input_db: self.input_db,
+            oversampling: Oversampling::ALL
+                .get(usize::from(self.oversampling))
+                .copied()
+                .unwrap_or_default(),
             pedals: std::array::from_fn(|i| {
                 let p = self.pedal(i);
                 OverdriveControls {

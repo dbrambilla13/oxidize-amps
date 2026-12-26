@@ -186,6 +186,27 @@ impl PhaseInverter {
         (self.lookup(u, 0), self.lookup(u, 1))
     }
 
+    /// [`PhaseInverter::process`] with each swing's slope against `u`, from one table position.
+    #[inline]
+    pub(crate) fn process_slope(&self, u: f64) -> ([f64; 2], [f64; 2]) {
+        let v = u / U0;
+        let pos = v.asinh() / STEP + (POINTS / 2) as f64;
+        let inside = pos.clamp(0.0, (POINTS - 1) as f64);
+        let i = (inside as usize).min(POINTS - 2);
+        let f = inside - i as f64;
+        let slope = if inside == pos {
+            1.0 / (STEP * U0 * (v * v + 1.0).sqrt())
+        } else {
+            0.0
+        };
+        let (a, b) = (self.table[i], self.table[i + 1]);
+        let rise = [0, 1].map(|c| (b[c] - a[c]) as f64);
+        (
+            [a[0] as f64 + f * rise[0], a[1] as f64 + f * rise[1]],
+            rise.map(|r| r * slope),
+        )
+    }
+
     /// The first grid's current above its current at rest, for input `u`: what charges the
     /// coupling capacitor ([`InverterValues::c_in`]).
     #[inline]

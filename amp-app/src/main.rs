@@ -17,9 +17,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use amp_core::{Archetype, Calibration, SimCab};
+use amp_core::{Archetype, Calibration, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
+use amp_ui_egui::OVERSAMPLING_HINT;
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use eframe::egui::{self, RichText};
 
@@ -82,6 +83,7 @@ struct App {
     /// The settings dialog (Audio and Presets), taken out of the app while it draws.
     dialog: amp_ui_egui::Dialog,
     tuner: amp_ui_egui::TunerWindow,
+    metronome: amp_ui_egui::MetronomeWindow,
     /// When to reopen the audio streams after stopping them on a settings change.
     pending_restart: Option<Instant>,
     /// Meter readings in dBFS, falling slowly: the input, then the output's left and right.
@@ -130,6 +132,7 @@ impl App {
             ir_dir,
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
+            metronome: amp_ui_egui::MetronomeWindow::default(),
             pending_restart: None,
             meters: (-90.0, [-90.0; 2]),
             cpu: 0.0,
@@ -438,6 +441,14 @@ impl App {
                     });
                 ui.end_row();
             });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            caption(ui, "OVERSAMPLING");
+            for (i, rate) in (0..).zip(Oversampling::ALL) {
+                ui.selectable_value(&mut self.settings.amp.oversampling, i, rate.name());
+            }
+            caption(ui, OVERSAMPLING_HINT);
+        });
         // A device with fewer channels than the saved choice: fall back to the first.
         if a.input_channel >= in_channels {
             a.input_channel = 0;
@@ -958,6 +969,14 @@ impl eframe::App for App {
                         if ui.button(label).clicked() {
                             self.tuner.open = !self.tuner.open;
                         }
+                        let label = RichText::new("Metronome").color(if self.metronome.open {
+                            ACCENT
+                        } else {
+                            WHITE
+                        });
+                        if ui.button(label).clicked() {
+                            self.metronome.open = !self.metronome.open;
+                        }
                         ui.add_space(12.0);
                         amp_ui_egui::limit_lamp(ui, self.shared.levels.take_held());
                         stereo_meter(ui, "OUT", self.meters.1);
@@ -1031,6 +1050,7 @@ impl eframe::App for App {
             .show(ui, |ui| amp_ui_egui::chain(ui, self));
 
         self.tuner.show(&ctx, &self.shared.levels);
+        self.metronome.show(&ctx, &self.shared.levels);
         let mut dialog = std::mem::take(&mut self.dialog);
         dialog.show(&ctx, |ui| self.audio_settings(ui));
         self.dialog = dialog;
@@ -1066,6 +1086,7 @@ mod tests {
             irs: vec!["cab.wav".to_owned()],
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
+            metronome: amp_ui_egui::MetronomeWindow::default(),
             pending_restart: None,
             meters: (-90.0, [-90.0; 2]),
             cpu: 0.0,

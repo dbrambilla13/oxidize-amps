@@ -14,10 +14,12 @@ use egui::{
 
 mod cab;
 mod chain;
+mod metronome;
 mod presets;
 mod tuner;
 pub use chain::chain;
-pub use presets::{Dialog, PresetBar};
+pub use metronome::MetronomeWindow;
+pub use presets::{Dialog, OVERSAMPLING_HINT, PresetBar};
 pub use tuner::TunerWindow;
 
 /// `amp_ui::theme`'s tokens as egui colours, and egui's own widgets in the same look.

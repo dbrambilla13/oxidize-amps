@@ -169,8 +169,76 @@ pub struct OperatingPoint {
     pub plate_current: f64,
 }
 
+/// A tube's currents and slopes where it was last evaluated.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Tangent {
+    /// Node voltages there: grid, plate, cathode.
+    at: [f64; 3],
+    /// Plate current with its slopes against Vgk and Vpk.
+    plate: (f64, f64, f64),
+    /// Grid current with its slope.
+    grid: (f64, f64),
+}
+
+impl Tangent {
+    pub(crate) fn new(tube: &Tube, at: [f64; 3]) -> Self {
+        let [g, p, k] = at;
+        Self {
+            at,
+            plate: tube.plate(g - k, p - k),
+            grid: tube.grid(g - k),
+        }
+    }
+
+    /// The currents and slopes at other node voltages, along the tangent.
+    #[inline]
+    pub(crate) fn currents(&self, [g, p, k]: [f64; 3]) -> ((f64, f64, f64), (f64, f64)) {
+        let [g0, p0, k0] = self.at;
+        let vgk = (g - k) - (g0 - k0);
+        let vpk = (p - k) - (p0 - k0);
+        let ((ip, dg, dp), (ig, dig)) = (self.plate, self.grid);
+        ((ip + dg * vgk + dp * vpk, dg, dp), (ig + dig * vgk, dig))
+    }
+
+    /// How far node voltages are from where the tube was evaluated, in volts at the grid.
+    #[inline]
+    pub(crate) fn distance(&self, [g, p, k]: [f64; 3]) -> f64 {
+        let [g0, p0, k0] = self.at;
+        (g - g0)
+            .abs()
+            .max((p - p0).abs() * 0.01)
+            .max((k - k0).abs())
+    }
+}
+
+/// Shorten a Newton step `(dg, dp, dk)` that would land where the tube's tangent says little: the
+/// grid far above the cathode, or the plate below it, past the knee. Only those need a limit, and
+/// the whole step is scaled: limits per node bend the step off its direction, and in volts per
+/// iteration they run out of iterations on the swings of a high-gain stage (at 96 kHz the Lead
+/// 6160 then sang a note of its own). `at` holds the node voltages before the step.
+#[inline]
+pub(crate) fn limit_step([g, p, k]: [f64; 3], step: [f64; 3]) -> [f64; 3] {
+    let [dg, dp, dk] = step;
+    let (rise, fall) = (dg - dk, dk - dp);
+    // Nearly every step: worth its own exit.
+    if rise <= 2.0 && fall <= 0.8 * (p - k) {
+        return step;
+    }
+    let mut scale = 1.0f64;
+    let room = 2.0 + (k - g).max(0.0);
+    if rise > room {
+        scale = room / rise;
+    }
+    let room = 0.8 * (p - k);
+    if room > 0.0 && fall > room {
+        scale = scale.min(room / fall);
+    }
+    step.map(|d| d * scale)
+}
+
 pub struct TriodeStage {
     v: StageValues,
+    tangent: Tangent,
     t: f64,
     gc: f64,
     gk: f64,
@@ -216,12 +284,13 @@ pub struct TriodeStage {
 const MAX_ITER: usize = 12;
 /// Newton stops after a step this small, in volts. Its error shrinks with the square of the step,
 /// so what is left is far below it: tighter only repeats a finished solve.
-const TOL: f64 = 1e-4;
+const TOL: f64 = 5e-4;
 
 impl TriodeStage {
     pub fn new(values: StageValues, sample_rate: f64) -> Self {
         let mut s = Self {
             v: values,
+            tangent: Tangent::default(),
             b_nominal: values.b_plus,
             r_source: 0.0,
             t: 1.0 / sample_rate,
@@ -325,7 +394,8 @@ impl TriodeStage {
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
         for _ in 0..200 {
-            if self.solve(0.0) < TOL {
+            self.evaluate();
+            if self.step(0.0) < TOL {
                 break;
             }
         }
@@ -401,16 +471,20 @@ impl TriodeStage {
         self.node_a_slope(vin).0
     }
 
-    /// One Newton step from the current node voltages; returns the size of the step.
+    /// Evaluate the tube at the current node voltages.
     #[inline]
-    fn solve(&mut self, vin: f64) -> f64 {
+    fn evaluate(&mut self) {
+        self.tangent = Tangent::new(&self.v.tube, [self.g, self.p, self.k]);
+    }
+
+    /// One Newton step along the tube's tangent; returns how far it lands from where the tube
+    /// was evaluated: the tangent's error is about the square of that.
+    #[inline]
+    fn step(&mut self, vin: f64) -> f64 {
         let v = &self.v;
         let ys = self.y_stopper();
         let (va, dva) = self.node_a_slope(vin);
-        let vgk = self.g - self.k;
-        let vpk = self.p - self.k;
-        let (ip, dip_g, dip_p) = v.tube.plate(vgk, vpk);
-        let (ig, dig) = v.tube.grid(vgk);
+        let ((ip, dip_g, dip_p), (ig, dig)) = self.tangent.currents([self.g, self.p, self.k]);
 
         // Electrode capacitances: currents grid→plate, grid→cathode, plate→cathode.
         let [g_gp, g_gk, g_pk] = self.ge;
@@ -460,19 +534,29 @@ impl TriodeStage {
             + b1 * (j21 * j32 - j22 * j31))
             / det;
 
-        // Limit the step so a large input cannot throw the solver out of the tube's range.
-        let limit = |x: f64, m: f64| x.clamp(-m, m);
-        let dg = limit(dg, 2.0);
-        let dp = limit(dp, 50.0);
-        let dk = limit(dk, 2.0);
+        let [dg, dp, dk] = limit_step([self.g, self.p, self.k], [dg, dp, dk]);
         self.g += dg;
-        // Measure the step actually taken: at cutoff the plate sits on B+ and a clamped step
-        // that keeps pushing must count as converged, or every such sample runs MAX_ITER.
-        let p = (self.p + dp).clamp(0.0, v.b_plus);
-        let dp = p - self.p;
-        self.p = p;
+        // Clamped before measuring: at cutoff the plate sits on B+ and a step that keeps pushing
+        // must count as converged, or every such sample runs MAX_ITER.
+        self.p = (self.p + dp).clamp(0.0, v.b_plus);
         self.k += dk;
-        dg.abs().max(dp.abs() * 0.01).max(dk.abs())
+        self.tangent.distance([self.g, self.p, self.k])
+    }
+
+    /// Newton for one sample; returns the last step, under [`TOL`] when it got there.
+    #[inline]
+    fn solve(&mut self, vin: f64) -> f64 {
+        // The first step reuses the last sample's tangent: from one sample to the next the tube
+        // moves so little that it saves an evaluation nearly every time.
+        let mut distance = self.step(vin);
+        for _ in 0..MAX_ITER {
+            if distance < TOL {
+                break;
+            }
+            self.evaluate();
+            distance = self.step(vin);
+        }
+        distance
     }
 
     /// Process one sample: input volts in, plate volts relative to the operating point out.
@@ -487,11 +571,7 @@ impl TriodeStage {
         } else {
             vin
         };
-        for _ in 0..MAX_ITER {
-            if self.solve(vin) < TOL {
-                break;
-            }
-        }
+        self.solve(vin);
         // Update the capacitor histories from the converged voltages.
         let va = self.node_a(vin);
         let vc = vin * self.v.divider - va;
@@ -534,12 +614,40 @@ impl TriodeStage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Archetype, Chain};
     use std::f64::consts::TAU;
 
     const SR: f64 = 192_000.0;
 
     fn stage() -> TriodeStage {
         TriodeStage::new(StageValues::ECC83_PREAMP, SR)
+    }
+
+    /// An unfinished solve leaves the wrong charge in the capacitors, and the stage then makes
+    /// tones of its own: whatever the swing, at the lowest rate the amps run at.
+    #[test]
+    fn every_stage_is_solved_whatever_the_swing() {
+        for archetype in Archetype::ALL {
+            let c = Chain::for_archetype(archetype);
+            let stages = [Some(c.v1), Some(c.v2), c.v3, c.v4, c.v5];
+            for (n, values) in stages.into_iter().enumerate() {
+                let Some(values) = values else { continue };
+                for (source, swing) in [(0.0, 5.0), (40e3, 60.0), (200e3, 150.0), (40e3, 300.0)] {
+                    let mut s = TriodeStage::new(values, 88_200.0);
+                    s.set_source_impedance(source);
+                    for i in 0..2_000 {
+                        let vin = swing * (i as f64 * 0.27).sin();
+                        let left = s.solve(vin);
+                        s.process(vin);
+                        assert!(
+                            left < TOL,
+                            "{archetype:?} v{} {swing} V, sample {i}: {left} V to go",
+                            n + 1
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

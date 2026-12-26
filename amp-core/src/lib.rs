@@ -62,7 +62,7 @@ pub use levels::{
 pub use mix::{Fader, PathControls};
 pub use modulation::{Modulation, ModulationControls, ModulationKind};
 pub use overdrive::{Overdrive, OverdriveControls, OverdriveKind, OverdriveValues, ToneShape};
-pub use oversample::{Factor, Oversampler};
+pub use oversample::{Factor, Oversampler, Oversampling};
 pub use pedal::Pedal;
 pub use pentode::{Ayumi, Koren, Pentode};
 pub use power::{Bias, Depth, PowerAmp, PowerValues, Presence, Transformer};
