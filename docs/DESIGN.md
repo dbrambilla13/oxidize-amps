@@ -1253,6 +1253,29 @@ once the sound differs). After a preset or scene is applied the working copy wai
 shows it (at most a second), because hosts echo old parameter values later. The name turns amber with a dot when
 the copy differs from the file (`Preset::same`, values within 0.005).
 
+**Preset sync** (branch only: not on main and not released until Daniele says so). Optional, in the app
+only; the plugin reads the same folder. `amp-app/src/sync`: `plan` decides (pure, tested), `cloud`
+talks to Supabase on a thread of its own, `mod` ties both to the files and the settings dialog.
+- Sign-in: the system browser, Google through Supabase Auth with PKCE, back to
+  `http://127.0.0.1:<port>/callback`. The session file sits next to the app's settings, readable by the
+  player only.
+- The account's picture sits at the right end of the app's top bar and opens Settings; until it comes
+  (or offline) it is the email's initial. It is fetched from Google only and not stored.
+- Table (`supabase/migrations`): one row per preset with an id of its own, which it keeps when it
+  changes slot, so that an online page and sharing can come later. The database checks the revision
+  a save starts from, keeps what it replaced for 30 days, and lets each player reach only their rows.
+- SAVE compares the slot with what this window last read (`PresetBar::stale`): changed since by a sync
+  or by another window, app or plugin, it asks for a slot instead of writing over it.
+- `sync.json`, next to the banks, holds what the cloud had at the last sync. Changed on one side: that side
+  wins. On both: this computer's keeps the slot, the other goes to a free one as "Name (other)". An
+  edit wins over a delete. No free slot: nothing is overwritten, and the dialog says so.
+- A bank that does not read stops the sync, and one whose file is gone comes back from the cloud: neither
+  counts as a delete. The first sync copies the banks to `Before sync`.
+- It looks at the cloud at start, every 3 minutes and a few seconds after a save. Offline or with the project
+  paused, everything stays local and is sent later.
+- On this branch the presets live in `Presets sync test`, a copy made at the first start
+  (`amp_ir::preset_dir`), so trying it cannot touch the player's own. Remove that before merging.
+
 The window: the bottom bar's strip (`PresetBar::quick`): previous and next preset across the
 banks, the name (click opens the browser: banks A to H, 4x2 slots, a right-click menu per slot with
 Save current sound here, Rename, Copy, Paste, Clear; replacing or clearing a filled slot asks

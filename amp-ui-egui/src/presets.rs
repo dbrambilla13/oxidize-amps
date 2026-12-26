@@ -48,6 +48,8 @@ pub struct PresetBar {
     loaded: Option<(usize, usize)>,
     saved: Option<Preset>,
     work: Option<Preset>,
+    /// The slot exactly as this window last read or wrote it: see [`PresetBar::stale`].
+    on_disk: Option<Preset>,
     scene: usize,
     /// The sound when an empty scene was chosen: the scene exists once the sound differs.
     baseline: Option<Snapshot>,
@@ -104,6 +106,7 @@ impl PresetBar {
             loaded: None,
             saved: None,
             work: None,
+            on_disk: None,
             scene: 0,
             baseline: None,
             expect: None,
@@ -183,6 +186,7 @@ impl PresetBar {
         self.rebase = saved.same(&work);
         self.expect(work.scene_snapshot(scene));
         self.loaded = loc;
+        self.on_disk = loc.map(|_| saved.clone());
         self.saved = loc.map(|_| saved);
         self.work = Some(work);
         self.scene = scene;
@@ -275,6 +279,23 @@ impl PresetBar {
         }
     }
 
+    /// Slots changed on disk by something else than this window (a sync). The sound stays; if its
+    /// own slot changed it is a sound without a slot, so that SAVE does not undo the change.
+    pub fn files_changed(&mut self, slots: &[(u8, u8)]) {
+        if slots.is_empty() {
+            return;
+        }
+        self.slots = Bank::load(&self.dir, self.view);
+        if let Some((b, s)) = self
+            .loaded
+            .filter(|(b, s)| slots.contains(&(*b as u8, *s as u8)))
+        {
+            self.loaded = None;
+            self.saved = None;
+            self.say(format!("{} was changed elsewhere", label(b, s)));
+        }
+    }
+
     /// Store the working copy in a slot, which then is the one in use.
     fn save_to(&mut self, bank: usize, slot: usize, host: &mut dyn Host) {
         let mut p = self
@@ -287,12 +308,25 @@ impl PresetBar {
         if self.write(bank, slot, Some(p.clone())) {
             self.loaded = Some((bank, slot));
             self.saved = Some(p.clone());
+            self.on_disk = Some(p.clone());
             self.work = Some(p);
             self.undo = None;
         }
     }
 
+    /// Whether the slot in use holds a preset this window has not seen: another window or a sync
+    /// saved there since. An emptied slot does not count: an edit wins over a delete.
+    fn stale(&self) -> bool {
+        self.loaded.is_some_and(|(b, s)| {
+            let now = Bank::load(&self.dir, b).slots[s].take();
+            now.is_some() && now != self.on_disk
+        })
+    }
+
     fn save_clicked(&mut self, host: &mut dyn Host) {
+        if let Some((b, s)) = self.loaded.filter(|_| self.stale()) {
+            self.files_changed(&[(b as u8, s as u8)]);
+        }
         match self.loaded {
             Some((b, s)) => self.save_to(b, s, host),
             None => {
@@ -324,8 +358,8 @@ impl PresetBar {
             }
         }
         if loc.is_none() || loc == self.loaded {
-            if let Some(s) = self.saved.as_mut() {
-                s.name = name.clone();
+            for p in [&mut self.saved, &mut self.on_disk].into_iter().flatten() {
+                p.name = name.clone();
             }
             if let Some(w) = self.work.as_mut() {
                 w.name = name;
@@ -417,6 +451,7 @@ impl PresetBar {
     /// the user asked to open.
     pub fn quick(&mut self, ui: &mut Ui, host: &mut dyn Host) -> Option<PathBuf> {
         self.sync(host);
+        let was_open = self.open;
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S)) {
             self.save_clicked(host);
         }
@@ -445,7 +480,7 @@ impl PresetBar {
         self.scene_pads(ui, host);
         self.show_note(ui, name_rect);
         self.undo_note(ui, name_rect, host);
-        self.browser(ui.ctx(), name_rect, host);
+        self.browser(ui.ctx(), name_rect, was_open, host);
         if std::mem::take(&mut self.reveal) {
             return Some(self.dir.clone());
         }
@@ -537,7 +572,7 @@ impl PresetBar {
     }
 
     /// The browser above the name box.
-    fn browser(&mut self, ctx: &Context, anchor: egui::Rect, host: &mut dyn Host) {
+    fn browser(&mut self, ctx: &Context, anchor: egui::Rect, was_open: bool, host: &mut dyn Host) {
         if !self.open {
             return;
         }
@@ -615,11 +650,13 @@ impl PresetBar {
         if let Some((slot, what)) = pick {
             self.slot_action(slot, what, host);
         }
-        // A click outside closes the browser (menus and the name box are not "outside").
+        // A click outside closes the browser (menus and the name box are not "outside"), but not
+        // the quick click on SAVE that opened it in this same frame.
         let rect = area.response.rect;
         if let Some(p) = ctx
             .input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()))
             .flatten()
+            && was_open
             && !rect.contains(p)
             && !anchor.contains(p)
             && ctx
@@ -829,5 +866,34 @@ impl Dialog {
         if response.should_close() {
             self.open = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_notices_a_slot_changed_elsewhere() {
+        let dir = std::env::temp_dir().join(format!("oxidize-stale-{}", std::process::id()));
+        let preset = |name: &str| -> Preset {
+            serde_json::from_value(serde_json::json!({
+                "version": 1, "name": name, "grid": "g1;1;io;-", "globals": {"gate_threshold": 0.7}
+            }))
+            .unwrap()
+        };
+        let mut bar = PresetBar::new(dir.clone());
+        assert!(bar.write(0, 1, Some(preset("Mine"))));
+        (bar.loaded, bar.on_disk) = (Some((0, 1)), Some(preset("Mine")));
+        assert!(!bar.stale());
+        bar.rename(Some((0, 1)), "Renamed here");
+        assert!(!bar.stale());
+        Bank::set_slot(&dir, 0, 2, Some(preset("Another slot"))).unwrap();
+        assert!(!bar.stale());
+        Bank::set_slot(&dir, 0, 1, Some(preset("Theirs"))).unwrap();
+        assert!(bar.stale());
+        Bank::set_slot(&dir, 0, 1, None).unwrap();
+        assert!(!bar.stale(), "an edit wins over a delete");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

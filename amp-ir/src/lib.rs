@@ -45,7 +45,19 @@ pub fn preset_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("AMP_SIM_PRESET_DIR") {
         return PathBuf::from(dir);
     }
-    ir_dir_in(&home_dir().join("Music")).with_file_name("Presets")
+    // Branch only, to remove before the merge to main: sync is tried on a copy, so the player's
+    // own presets are never touched.
+    let real = ir_dir_in(&home_dir().join("Music")).with_file_name("Presets");
+    let copy = real.with_file_name("Presets sync test");
+    if !copy.exists() && std::fs::create_dir_all(&copy).is_ok() {
+        for file in std::fs::read_dir(&real).into_iter().flatten().flatten() {
+            let name = file.file_name();
+            if name.to_string_lossy().ends_with(".json") {
+                let _ = std::fs::copy(file.path(), copy.join(name));
+            }
+        }
+    }
+    copy
 }
 
 /// The tuner's custom tuning, six MIDI notes in a text file next to the presets, shared by the
