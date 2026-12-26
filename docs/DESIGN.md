@@ -147,7 +147,7 @@ of the neck), host at 48 kHz:
 | Plexi 59 | −37 dB | −51 dB | −64 dB | −52 dB | power amp |
 | Brit 800 | −49 dB | −67 dB | −83 dB | −67 dB | third triode to power amp |
 | Wreck Express | −44 dB | −64 dB | −73 dB | −64 dB | third triode to power amp |
-| Lead 6160 | −28 dB | −40 dB | −55 dB | −40 dB | third triode to tone stack; over the limits, see the test |
+| Lead 6160 | −35 dB | −48 dB | −61 dB | −46 dB | fourth to sixth triode |
 | Solo 100 | −35 dB | −55 dB | −76 dB | −55 dB | third triode to tone stack |
 | Little Box | −39 dB | −54 dB | −66 dB | −54 dB | third triode to tone stack |
 | Landmark 2C+ | −69 dB | −100 dB | −104 dB | −92 dB | third triode to tone stack |
@@ -162,6 +162,15 @@ at a time at 96 kHz with the rest at 384:
   around it; with the Master at 5 their power amp adds nothing. The others make it in the power amp.
 - **An unfinished solve**, which leaves the wrong charge in the capacitors: the stage then plays a
   tone of its own. The Lead 6160 did at 96 kHz (−10 dB). See "Triode stage", Solution.
+
+Pedals pass under the same limits with the drive at 10, the worst at 1320 Hz being −44 dB at 96 kHz
+and −63 dB at 192 (Blue). Effects are not oversampled and need not be: far from the note they leave
+less than −50 dB at every host rate; the worst are the chorus and the detune at 44.1 kHz (−54 dB on a
+4190 Hz note), from reading between samples.
+
+The rebuilt Lead 6160 has more gain before its last clippers than any other amp and was over the
+limits (−28, −40 and −55 dB). `Chain::double_v5` runs its fifth and sixth triodes at twice the rate
+around them with every choice: 23% more CPU for the amp. Its rhythm channel does without.
 
 **Hybrid** runs each amp at 96 kHz and only the stages that alias, `Chain::fast`, at 192: another 2×
 half-band pair around them, sample by sample (`Doubler`), so the power supply's sag still reaches

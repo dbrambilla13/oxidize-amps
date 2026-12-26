@@ -29,6 +29,9 @@ pub struct Chain {
     pub v5: Option<StageValues>,
     /// A sixth stage after the fifth, driving the tone stack. Needs `v5`.
     pub v6: Option<StageValues>,
+    /// Run `v5` and `v6` at twice the rate of the stages around them, with every
+    /// [`crate::Oversampling`]: for an amp over the limits of `tests/aliasing.rs`. It costs CPU.
+    pub double_v5: bool,
     /// A gain stage after the Master, before the phase inverter.
     pub recovery: Option<StageValues>,
     pub follower: Option<FollowerValues>,
@@ -54,7 +57,7 @@ pub struct Chain {
     pub eq: bool,
     pub power: PowerValues,
     /// First and last stage that make this amp's aliasing, the ones [`crate::Oversampling::Hybrid`]
-    /// runs at the full rate. 1 to 5 are the gain stages, then [`TONE`] and [`POWER`].
+    /// runs at the full rate. 1 to 5 are the gain stages (5 with the sixth), then [`TONE`] and [`POWER`].
     /// `tests/aliasing.rs` checks the choice.
     pub fast: [usize; 2],
     /// Curve of the Gain pot on archetypes with no [`Chain::volume`] network: the knob at `k`
@@ -169,6 +172,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
         v6: None,
         recovery: None,
         follower: None,
@@ -232,6 +236,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
         v6: None,
         recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
@@ -273,6 +278,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
         v6: None,
         recovery: None,
         follower: Some(FollowerValues {
@@ -333,6 +339,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
         v6: None,
         recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
@@ -386,6 +393,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
         v6: None,
         recovery: None,
         follower: None,
@@ -466,6 +474,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         // V5A: 1M from the plate back to the grid, 1M in and 1M to ground.
+        double_v5: true,
         v6: Some(StageValues {
             ra: 83.3e3,
             rk: 2.2e3,
@@ -510,7 +519,7 @@ impl Chain {
         master_bypass: None,
         stack_first: false,
         eq: false,
-        fast: [3, TONE],
+        fast: [4, 5],
         power: PowerValues::MODERN_HIGH_GAIN,
         gain_taper: 100.0,
         drive_db: -39.5,
@@ -561,6 +570,7 @@ impl Chain {
         }),
         lead_drive: None,
         v5: None,
+        double_v5: false,
         v6: None,
         recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
@@ -616,6 +626,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
         v6: None,
         recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
@@ -717,6 +728,7 @@ impl Chain {
             c_grid: 170e-12,
             ..StageValues::ECC83_PREAMP
         }),
+        double_v5: false,
         v6: None,
         recovery: None,
         follower: None,
@@ -782,6 +794,7 @@ impl Chain {
         v4: Some(RECTIFIED_V3A),
         lead_drive: None,
         v5: None,
+        double_v5: false,
         v6: None,
         recovery: None,
         // Straight on V3a's plate: only its output impedance in series.
@@ -989,6 +1002,7 @@ impl Chain {
             taper: 100.0,
         }),
         level_db: 6.68,
+        double_v5: false,
         ..Self::MODERN_HIGH_GAIN
     };
 
@@ -1115,6 +1129,7 @@ impl Chain {
         // V8b, DC-coupled to V7a's 220k plate, 47k cathode.
         lead_drive: None,
         v5: None,
+        double_v5: false,
         v6: None,
         recovery: None,
         follower: Some(FollowerValues {
