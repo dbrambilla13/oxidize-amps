@@ -1,7 +1,9 @@
+use crate::chain::{POWER, TONE};
+use crate::oversample::Doubler;
 use crate::{
     AMP_EQ_BANDS, Archetype, Bright, BrightSwitch, CathodeFollower, Chain, Controls, Factor,
-    FiveBand, FollowerValues, Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack,
-    TriodeStage, Volume, VolumeValues,
+    FiveBand, FollowerValues, Oversampler, Oversampling, PhaseInverter, PowerAmp, Smoothed,
+    ToneStack, TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -30,6 +32,11 @@ pub struct Amp {
     sample_rate: f32,
     controls: Controls,
     oversampler: Oversampler,
+    /// Runs the stages of [`Chain::fast`] at twice the rest's rate, when `hybrid`.
+    doubler: Doubler,
+    hybrid: bool,
+    /// The current archetype's [`Chain::fast`].
+    fast: [usize; 2],
     v1: TriodeStage,
     /// The second channel's triode, with the inputs jumped ([`Chain::jumped`]).
     v1_normal: TriodeStage,
@@ -113,6 +120,9 @@ impl Amp {
             sample_rate,
             controls,
             oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
+            doubler: Doubler::new(),
+            hybrid: false,
+            fast: chain.fast,
             v1: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
             v1_normal: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
             has_normal: false,
@@ -205,7 +215,7 @@ impl Amp {
         self.sample_rate
     }
 
-    /// Rate at which the nonlinear stages run.
+    /// Rate at which the nonlinear stages run; with [`Oversampling::Hybrid`], the slower ones.
     pub fn internal_rate(&self) -> f32 {
         self.sample_rate * self.oversampler.factor().ratio() as f32
     }
@@ -214,9 +224,33 @@ impl Amp {
         self.oversampler.factor()
     }
 
-    /// Real-time safe, but clears the filter state: change it while silent.
+    /// Rate of one stage, numbered as in [`Chain::fast`].
+    fn stage_rate(&self, stage: usize) -> f64 {
+        let [first, last] = self.fast;
+        let fast = self.hybrid && (first..=last).contains(&stage);
+        self.internal_rate() as f64 * if fast { 2.0 } else { 1.0 }
+    }
+
+    /// Every stage at `factor`. Real-time safe, but clears the filter state: change it while
+    /// silent.
     pub fn set_oversampling(&mut self, factor: Factor) {
-        if factor != self.oversampler.factor() {
+        self.set_rates(factor, false);
+    }
+
+    /// The player's choice. As [`Amp::set_oversampling`].
+    pub fn set_quality(&mut self, quality: Oversampling) {
+        let factor = Factor::for_quality(self.sample_rate, quality);
+        let low = Factor::for_quality(self.sample_rate, Oversampling::Low);
+        if quality == Oversampling::Hybrid && low != factor {
+            self.set_rates(low, true);
+        } else {
+            self.set_rates(factor, false);
+        }
+    }
+
+    fn set_rates(&mut self, factor: Factor, hybrid: bool) {
+        if factor != self.oversampler.factor() || hybrid != self.hybrid {
+            self.hybrid = hybrid;
             self.oversampler.set_factor(factor);
             self.configure_internal_rate();
             self.reset();
@@ -225,22 +259,23 @@ impl Amp {
 
     fn configure_internal_rate(&mut self) {
         let rate = self.internal_rate();
-        self.v1.set_sample_rate(rate as f64);
-        self.v1_normal.set_sample_rate(rate as f64);
-        self.v2.set_sample_rate(rate as f64);
-        self.v3.set_sample_rate(rate as f64);
-        self.v4.set_sample_rate(rate as f64);
-        self.v5.set_sample_rate(rate as f64);
-        self.lead.set_sample_rate(rate as f64);
+        self.v1.set_sample_rate(self.stage_rate(1));
+        self.v1_normal.set_sample_rate(self.stage_rate(1));
+        self.v2.set_sample_rate(self.stage_rate(2));
+        self.v3.set_sample_rate(self.stage_rate(3));
+        self.v4.set_sample_rate(self.stage_rate(4));
+        self.v5.set_sample_rate(self.stage_rate(5));
+        self.lead.set_sample_rate(self.stage_rate(3));
         self.lead_knob.set_time(SMOOTHING_MS, rate);
-        self.eq.set_sample_rate(rate as f64);
+        self.eq.set_sample_rate(self.stage_rate(POWER));
         for db in &mut self.eq_db {
             db.set_time(SMOOTHING_MS, rate);
         }
         self.gain.set_time(SMOOTHING_MS, rate);
         self.gain_knob.set_time(SMOOTHING_MS, rate);
-        self.volume.set_sample_rate(rate as f64);
-        self.stack.set_sample_rate(rate as f64);
+        self.volume.set_sample_rate(self.stage_rate(2));
+        self.stack
+            .set_sample_rate(self.stage_rate(if self.stack_first { 2 } else { TONE }));
         for knob in &mut self.knobs {
             knob.set_time(SMOOTHING_MS, rate);
         }
@@ -250,7 +285,7 @@ impl Amp {
         self.feedback.set_time(SMOOTHING_MS, rate);
         self.bright_pf.set_time(SMOOTHING_MS, rate);
         self.low_input.set_time(SMOOTHING_MS, rate);
-        self.power.set_sample_rate(rate as f64);
+        self.power.set_sample_rate(self.stage_rate(POWER));
         self.dc_block.set(DC_BLOCK_HZ, self.sample_rate as f64);
     }
 
@@ -260,18 +295,19 @@ impl Amp {
             Some((tuned, chain)) if tuned == archetype => chain,
             _ => Chain::for_archetype(archetype),
         };
-        let rate = self.internal_rate() as f64;
-        self.v1 = TriodeStage::new(chain.v1, rate);
+        self.fast = chain.fast;
+        let rates: [f64; POWER + 1] = std::array::from_fn(|stage| self.stage_rate(stage));
+        self.v1 = TriodeStage::new(chain.v1, rates[1]);
         let normal = chain.jumped.filter(|_| jumped);
         self.has_normal = normal.is_some();
-        self.v1_normal = TriodeStage::new(normal.map_or(chain.v1, |n| n.v1), rate);
-        self.v2 = TriodeStage::new(chain.v2, rate);
+        self.v1_normal = TriodeStage::new(normal.map_or(chain.v1, |n| n.v1), rates[1]);
+        self.v2 = TriodeStage::new(chain.v2, rates[2]);
         self.has_v3 = chain.v3.is_some();
-        self.v3 = TriodeStage::new(chain.v3.unwrap_or(chain.v2), rate);
+        self.v3 = TriodeStage::new(chain.v3.unwrap_or(chain.v2), rates[3]);
         self.has_v4 = chain.v4.is_some();
-        self.v4 = TriodeStage::new(chain.v4.unwrap_or(chain.v2), rate);
+        self.v4 = TriodeStage::new(chain.v4.unwrap_or(chain.v2), rates[4]);
         self.has_v5 = chain.v5.is_some();
-        self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), rate);
+        self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), rates[5]);
         self.has_eq = chain.eq;
         // Each stage's grid is driven from the plate before it; v2's source follows the knobs.
         self.v1_output_impedance = self.v1.output_impedance();
@@ -280,7 +316,7 @@ impl Amp {
         self.v5.set_source_impedance(self.v4.output_impedance());
         self.has_lead = chain.lead_drive.is_some();
         if let Some(values) = chain.lead_drive {
-            self.lead = Volume::new(values, self.lead_knob.target() as f64, rate);
+            self.lead = Volume::new(values, self.lead_knob.target() as f64, rates[3]);
             self.v3.set_source_impedance(self.lead.grid_resistance());
             self.v3.reset();
         }
@@ -292,7 +328,7 @@ impl Amp {
                 normal: normal.map(|n| n.channel),
                 ..values
             };
-            self.volume = Volume::new(values, self.gain_knob.target() as f64, rate);
+            self.volume = Volume::new(values, self.gain_knob.target() as f64, rates[2]);
             if self.grid_coupled {
                 // The stage settled with no source; settle again against the network.
                 self.v2.set_source_impedance(self.volume.grid_resistance());
@@ -300,11 +336,14 @@ impl Amp {
             }
         }
         if let Some(values) = chain.follower {
-            let plate = TriodeStage::new(chain.last_stage(), rate)
+            let plate = TriodeStage::new(chain.last_stage(), rates[TONE])
                 .operating_point()
                 .plate;
             self.follower = CathodeFollower::new(values, plate);
         }
+        self.stack_first = chain.stack_first;
+        self.stack
+            .set_sample_rate(rates[if chain.stack_first { 2 } else { TONE }]);
         self.stack.set_values(chain.stack);
         let index = Archetype::ALL
             .iter()
@@ -314,12 +353,12 @@ impl Amp {
             // Only a tuning changes the phase inverter: building it allocates.
             self.inverters[index] = PhaseInverter::new(chain.power.inverter);
         }
-        self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
+        self.eq.set_sample_rate(rates[POWER]);
+        self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rates[POWER]);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.power.set_feedback(self.feedback.target() as f64);
         self.power.set_tube_rectifier(self.controls.tube_rectifier);
         self.stack_presence = chain.stack.presence.is_some();
-        self.stack_first = chain.stack_first;
         self.bright_switch = chain.bright;
         self.has_low_input = chain.low_input;
         self.gain_taper = chain.gain_taper as f32;
@@ -400,6 +439,7 @@ impl Amp {
     pub fn reset(&mut self) {
         self.set_switches();
         self.oversampler.reset();
+        self.doubler.reset();
         self.v1.reset();
         self.v1_normal.reset();
         self.v2.reset();
@@ -445,7 +485,7 @@ impl Amp {
 
     /// Process a block in place. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
-        let high_rate_hz = self.internal_rate() as f64;
+        let dt = 1.0 / self.stage_rate(2);
         // Bypassed, the amp passes the guitar at the level it came in.
         let dry_scale = 1.0 / (FULL_SCALE_VOLTS * self.input_gain.target() as f64);
         for sample in block.iter_mut() {
@@ -453,6 +493,9 @@ impl Amp {
         }
         let Self {
             oversampler,
+            doubler,
+            hybrid,
+            fast,
             v1,
             v1_normal,
             has_normal,
@@ -502,9 +545,9 @@ impl Amp {
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
         let (has_v5, has_lead, has_eq) = (*has_v5, *has_lead, *has_eq);
+        let (hybrid, [first, last]) = (*hybrid, *fast);
         let (grid_coupled, stack_presence) = (*grid_coupled, *stack_presence);
         let drive_trim = *drive_trim;
-        let dt = 1.0 / high_rate_hz;
         let bright_taper = bright_switch.map_or(1.0, |b| b.taper as f32);
         let v1_output_impedance = *v1_output_impedance;
         oversampler.process(block, |high_rate| {
@@ -566,65 +609,86 @@ impl Amp {
                 let input = *sample as f64 * FULL_SCALE_VOLTS;
                 let mix = amp_mix.next_value() as f64;
                 let dry = input * dry_scale;
-                let wet = if mix > 0.0 {
-                    let input = input * (1.0 - 0.5 * low);
-                    let normal = if has_normal {
-                        v1_normal.process(input)
-                    } else {
-                        0.0
-                    };
-                    let mut x = v1.process(input);
-                    if stack_first {
-                        x = stack.process(x);
+                let master = master.next_value() as f64;
+                // With the knob on the stack, the power amp's own Presence (the other
+                // channel's knob on the original) stays at noon.
+                let presence = if stack_presence { 0.5 } else { presence };
+                let mut normal = 0.0;
+                // Stages `from..=to`, numbered as in `Chain::fast`.
+                let mut run = |mut x: f64, from: usize, to: usize| {
+                    let on = |stage: usize| from <= stage && stage <= to;
+                    if on(1) {
+                        if has_normal {
+                            normal = v1_normal.process(x);
+                        }
+                        x = v1.process(x);
                     }
-                    x = if grid_coupled {
-                        let grid = volume.open_circuit(x, normal);
-                        let y = v2.process(grid);
-                        volume.commit(x, normal, v2.input_current(grid));
-                        y
-                    } else {
-                        v2.process(if has_volume {
-                            volume.process(x, normal)
+                    if on(2) {
+                        if stack_first {
+                            x = stack.process(x);
+                        }
+                        x = if grid_coupled {
+                            let grid = volume.open_circuit(x, normal);
+                            let y = v2.process(grid);
+                            volume.commit(x, normal, v2.input_current(grid));
+                            y
                         } else {
-                            // The smoothing only nears 0: below this the capacitor is not there.
-                            if bright_pf > 0.01 {
-                                let pot = gain_taper(bright_taper, knob) as f64;
-                                bright.process(x, gain, pot, bright_pf * 1e-12, dt)
+                            v2.process(if has_volume {
+                                volume.process(x, normal)
                             } else {
-                                bright.low = x;
-                                x * gain
-                            }
-                        })
-                    };
-                    if has_lead {
-                        let grid = lead.open_circuit(x, 0.0);
-                        let y = v3.process(grid);
-                        lead.commit(x, 0.0, v3.input_current(grid));
-                        x = y;
-                    } else if has_v3 {
-                        x = v3.process(x);
+                                // The smoothing only nears 0: below this the capacitor is not there.
+                                if bright_pf > 0.01 {
+                                    let pot = gain_taper(bright_taper, knob) as f64;
+                                    bright.process(x, gain, pot, bright_pf * 1e-12, dt)
+                                } else {
+                                    bright.low = x;
+                                    x * gain
+                                }
+                            })
+                        };
                     }
-                    if has_v4 {
+                    if on(3) {
+                        if has_lead {
+                            let grid = lead.open_circuit(x, 0.0);
+                            let y = v3.process(grid);
+                            lead.commit(x, 0.0, v3.input_current(grid));
+                            x = y;
+                        } else if has_v3 {
+                            x = v3.process(x);
+                        }
+                    }
+                    if has_v4 && on(4) {
                         x = v4.process(x);
                     }
-                    if has_v5 {
+                    if has_v5 && on(5) {
                         x = v5.process(x);
                     }
-                    if has_follower {
-                        x = follower.process(x);
+                    if on(TONE) {
+                        if has_follower {
+                            x = follower.process(x);
+                        }
+                        if !stack_first {
+                            x = stack.process(x) * stack_trim;
+                        }
                     }
-                    if !stack_first {
-                        x = stack.process(x) * stack_trim;
+                    if on(POWER) {
+                        x *= master * drive_trim;
+                        if has_eq {
+                            x = eq.process(x);
+                        }
+                        x = power.process(x, presence) * output_scale;
                     }
-                    let mut drive = x * master.next_value() as f64 * drive_trim;
-                    if has_eq {
-                        drive = eq.process(drive);
+                    x
+                };
+                let wet = if mix > 0.0 {
+                    let input = input * (1.0 - 0.5 * low);
+                    if hybrid {
+                        let x = run(input, 1, first - 1);
+                        let x = doubler.process(x, |x| run(x, first, last));
+                        run(x, last + 1, POWER)
+                    } else {
+                        run(input, 1, POWER)
                     }
-                    // With the knob on the stack, the power amp's own Presence (the other
-                    // channel's knob on the original) stays at noon.
-                    let presence = if stack_presence { 0.5 } else { presence };
-                    let out = power.process(drive, presence);
-                    out * output_scale
                 } else {
                     0.0
                 };

@@ -27,6 +27,10 @@ Interface (`amp-ui`, `amp-ui-egui`) → Interface; packaging and CI → Releases
 - User-facing amp names evoke the original's nickname or model number without the brand (Plexi 59,
   Top Boost 30…; table in `docs/DESIGN.md`). Vox, Fender, Marshall and the other makers are
   trademarks: reference circuits only, in comments and docs.
+- A new amp, pedal or effect (or a change to a circuit) must pass `amp-core/tests/aliasing.rs`: aliasing under
+  the limits with every Oversampling, and no tone of its own at any host rate from 44.1 to 192 kHz.
+  Never raise a limit to pass: find the stage (`DESIGN.md`, "Oversampling"). Choose an
+  amp's `Chain::fast` for Hybrid and add its row to the table there.
 - Types share a pedal (one face with a menu) only if they are in the same category and have exactly
   the same controls as their originals; otherwise each is a pedal of its own (`DESIGN.md`,
   "Overdrive pedal").
