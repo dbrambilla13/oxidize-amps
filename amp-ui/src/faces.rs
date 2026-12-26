@@ -3,7 +3,7 @@
 //! has only the controls its original has: the others stay in the model, held at noon
 //! ([`amp_core::Controls::without_absent_knobs`]).
 
-use amp_core::{Archetype, ModulationKind, OverdriveKind, SimControl};
+use amp_core::{Archetype, Channel, ModulationKind, OverdriveKind, SimControl};
 
 use crate::face::{
     AmpControl::*, Binding, Control, ControlKind, Face, Ink, PEDAL_KINDS, Rect, Shape, TextSize, pt,
@@ -451,6 +451,107 @@ static RECTIFIED_ORANGE: [Control; 11] = [
     POWER,
 ];
 
+/// Reference: Ecstasy 101B, blue channel (Gain, Treble, Middle, Bass, Volume, Presence): the red
+/// one has a Gain and a Volume of its own and shares the rest. The boost is on the original's
+/// footswitch; Pre EQ, Structure and Excursion are on its panels.
+static BAVARIAN_BLUE: [Control; 14] = [
+    MODEL,
+    channel(&["Clean", "Lead"]),
+    BLUE_OR_RED,
+    PRE_EQ,
+    STRUCTURE,
+    EXCURSION,
+    BOOST,
+    head_knob("Gain", 0, 6, Gain),
+    head_knob("Treble", 1, 6, Treble),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Bass", 3, 6, Bass),
+    head_knob("Volume", 4, 6, Master),
+    head_knob("Presence", 5, 6, Presence),
+    POWER,
+];
+
+static BAVARIAN_RED: [Control; 14] = [
+    MODEL,
+    channel(&["Clean", "Lead"]),
+    BLUE_OR_RED,
+    PRE_EQ,
+    STRUCTURE,
+    EXCURSION,
+    BOOST,
+    head_knob("Gain", 0, 6, Gain).bound(Binding::ThirdKnob(Gain)),
+    head_knob("Treble", 1, 6, Treble),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Bass", 3, 6, Bass),
+    head_knob("Volume", 4, 6, Master).bound(Binding::ThirdKnob(Master)),
+    head_knob("Presence", 5, 6, Presence),
+    POWER,
+];
+
+/// Its clean channel, with six knobs of its own.
+static BAVARIAN_CLEAN: [Control; 12] = [
+    MODEL,
+    channel(&["Clean", "Lead"]),
+    PRE_EQ,
+    EXCURSION,
+    BOOST,
+    head_knob("Gain", 0, 6, Gain).bound(Binding::Second(Gain)),
+    head_knob("Treble", 1, 6, Treble).bound(Binding::Second(Treble)),
+    head_knob("Middle", 2, 6, Mid).bound(Binding::Second(Mid)),
+    head_knob("Bass", 3, 6, Bass).bound(Binding::Second(Bass)),
+    head_knob("Volume", 4, 6, Master).bound(Binding::Second(Master)),
+    head_knob("Presence", 5, 6, Presence).bound(Binding::Second(Presence)),
+    POWER,
+];
+
+const BLUE_OR_RED: Control = Control::widget(
+    ControlKind::Switch,
+    "Lead",
+    Rect::new(44.0, 98.0, 124.0, 118.0),
+)
+.bound(Binding::Third)
+.named(&["Blue", "Red"]);
+const PRE_EQ: Control = rear_switch(
+    "Pre EQ",
+    (408.0, 44.0),
+    Binding::Bright,
+    &["Pre EQ off", "Pre EQ 1", "Pre EQ 2"],
+);
+const STRUCTURE: Control = rear_switch(
+    "Structure",
+    (408.0, 88.0),
+    Binding::Structure,
+    &["Structure L", "Structure H"],
+);
+const EXCURSION: Control = rear_switch(
+    "Excursion",
+    (494.0, 44.0),
+    Binding::Amp(Resonance),
+    &["Tight", "Medium", "Loose"],
+);
+const BOOST: Control = rear_switch(
+    "Boost",
+    (494.0, 88.0),
+    Binding::Boost,
+    &["Boost off", "Boost on"],
+);
+
+/// A switch in the two columns beside the name plate.
+const fn rear_switch(
+    label: &'static str,
+    (x, y): (f32, f32),
+    binding: Binding,
+    names: &'static [&'static str],
+) -> Control {
+    Control::widget(
+        ControlKind::Switch,
+        label,
+        Rect::new(x, y, x + 82.0, y + 10.0 * names.len() as f32),
+    )
+    .bound(binding)
+    .named(names)
+}
+
 /// The channel switch, on the grille: the quieter channel, the added one, on the left.
 const fn channel(names: &'static [&'static str]) -> Control {
     Control::widget(
@@ -517,8 +618,9 @@ static EQ_HEAD_DRAWING: [Shape; 10] = {
     drawing
 };
 
-/// The face of `archetype`'s amp, with its second channel's controls if that one plays.
-pub fn amp(archetype: Archetype, second: bool) -> Face {
+/// The face of `archetype`'s amp, with the controls of the channel that plays.
+pub fn amp(archetype: Archetype, channel: Channel) -> Face {
+    let second = matches!(channel, Channel::Second | Channel::SecondClean);
     let controls: &'static [Control] = match archetype {
         Archetype::BritishChime if second => &CHIME_NORMAL,
         Archetype::BritishChime => &CHIME,
@@ -537,6 +639,9 @@ pub fn amp(archetype: Archetype, second: bool) -> Face {
         Archetype::CaliforniaLead => &CALIFORNIA_LEAD,
         Archetype::RectifiedLead if second => &RECTIFIED_ORANGE,
         Archetype::RectifiedLead => &RECTIFIED_LEAD,
+        Archetype::BavarianLead if second => &BAVARIAN_CLEAN,
+        Archetype::BavarianLead if channel == Channel::Third => &BAVARIAN_RED,
+        Archetype::BavarianLead => &BAVARIAN_BLUE,
     };
     Face {
         width: HEAD_W,
@@ -564,6 +669,7 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
         Archetype::BoutiqueLead => "Boutique lead · EL34",
         Archetype::CaliforniaLead => "California lead · 6L6",
         Archetype::RectifiedLead => "Rectified lead · 6L6",
+        Archetype::BavarianLead => "Bavarian lead · EL34",
     }
 }
 
@@ -1534,7 +1640,7 @@ pub fn pedal_name(kind: BlockKind, model: usize) -> &'static str {
 pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
     match kind {
         BlockKind::Overdrive => pedal(PEDAL_KINDS.get(model).copied().unwrap_or_default()),
-        BlockKind::Amp => amp(archetype, false),
+        BlockKind::Amp => amp(archetype, Channel::Main),
         BlockKind::Cab => Face {
             width: CAB_W,
             height: CAB_H,
@@ -1608,7 +1714,13 @@ mod tests {
     fn all_faces() -> Vec<Face> {
         let mut faces: Vec<Face> = Archetype::ALL
             .into_iter()
-            .flat_map(|a| [amp(a, false), amp(a, true)])
+            .flat_map(|a| {
+                [
+                    amp(a, Channel::Main),
+                    amp(a, Channel::Second),
+                    amp(a, Channel::Third),
+                ]
+            })
             .collect();
         for kind in BlockKind::ALL {
             faces.push(face(kind, Archetype::default(), 0));
@@ -1694,7 +1806,7 @@ mod tests {
     #[test]
     fn an_amp_is_a_head() {
         for archetype in Archetype::ALL {
-            let face = amp(archetype, false);
+            let face = amp(archetype, Channel::Main);
             assert!(face.width > 2.0 * face.height);
         }
     }
@@ -1702,7 +1814,7 @@ mod tests {
     #[test]
     fn no_amp_has_a_control_twice() {
         for archetype in Archetype::ALL {
-            let face = amp(archetype, false);
+            let face = amp(archetype, Channel::Main);
             for control in AmpControl::ALL {
                 let n = face
                     .controls
@@ -1721,7 +1833,10 @@ mod tests {
             .into_iter()
             .filter(|a| a.channels().len() > 1)
         {
-            let (main, second) = (amp(archetype, false), amp(archetype, true));
+            let (main, second) = (
+                amp(archetype, Channel::Main),
+                amp(archetype, Channel::Second),
+            );
             assert!(second.binds(Binding::Second(Gain)) || archetype == Archetype::CaliforniaLead);
             for a in main.controls.iter() {
                 let Some(Binding::Amp(control)) = a.binding else {
@@ -1754,7 +1869,7 @@ mod tests {
     #[test]
     fn panels_follow_the_originals() {
         let labels = |a| -> Vec<&str> {
-            amp(a, false)
+            amp(a, Channel::Main)
                 .controls
                 .iter()
                 .filter(|c| c.kind == ControlKind::Knob)
@@ -1894,7 +2009,7 @@ mod tests {
                 (Presence, c.presence),
                 (Master, c.master),
             ] {
-                let drawn = amp(archetype, false)
+                let drawn = amp(archetype, Channel::Main)
                     .controls
                     .iter()
                     .any(|k| k.binding == Some(Binding::Amp(control)));
@@ -1911,7 +2026,7 @@ mod tests {
         for archetype in Archetype::ALL {
             let chain = amp_core::Chain::for_archetype(archetype);
             let drawn = |b| {
-                amp(archetype, false)
+                amp(archetype, Channel::Main)
                     .controls
                     .iter()
                     .any(|c| c.binding == Some(b))
@@ -1936,7 +2051,7 @@ mod tests {
             assert_eq!(drawn(Binding::Bright), chain.bright.is_some());
             let second = amp_core::Chain::for_channel(archetype, amp_core::Channel::Second);
             assert_eq!(
-                amp(archetype, true).binds(Binding::Bright),
+                amp(archetype, Channel::Second).binds(Binding::Bright),
                 second.bright.is_some(),
                 "{archetype:?}"
             );
@@ -1951,7 +2066,7 @@ mod tests {
 
     #[test]
     fn cut_is_presence_turned_round() {
-        let cut = amp(Archetype::BritishChime, false)
+        let cut = amp(Archetype::BritishChime, Channel::Main)
             .controls
             .iter()
             .find(|c| c.label == "Cut")

@@ -66,6 +66,7 @@ pub enum Style {
     BoutiqueLead,
     CaliforniaLead,
     RectifiedLead,
+    BavarianLead,
 }
 
 impl Style {
@@ -81,6 +82,7 @@ impl Style {
             Style::BoutiqueLead => Archetype::BoutiqueLead,
             Style::CaliforniaLead => Archetype::CaliforniaLead,
             Style::RectifiedLead => Archetype::RectifiedLead,
+            Style::BavarianLead => Archetype::BavarianLead,
         }
     }
 }
@@ -98,6 +100,7 @@ impl From<Archetype> for Style {
             Archetype::BoutiqueLead => Style::BoutiqueLead,
             Archetype::CaliforniaLead => Style::CaliforniaLead,
             Archetype::RectifiedLead => Style::RectifiedLead,
+            Archetype::BavarianLead => Style::BavarianLead,
         }
     }
 }
@@ -241,6 +244,12 @@ pub struct AmpModel {
     pub boutique_lead_ch2: Second,
     pub california_lead_ch2: Second,
     pub rectified_lead_ch2: Second,
+    pub bavarian_lead: Knobs,
+    pub bavarian_lead_ch2: Second,
+    /// Euphoria 101's red channel (its Gain and Volume), and its Structure and Boost switches.
+    pub bavarian_lead_ch3: Second,
+    pub structure: bool,
+    pub boost: bool,
     /// The Crunch's inputs jumped.
     pub jumped: bool,
     /// The amp block on, or bypassed.
@@ -273,6 +282,11 @@ impl Default for AmpModel {
             boutique_lead_ch2: Second::default(),
             california_lead_ch2: Second::default(),
             rectified_lead_ch2: Second::default(),
+            bavarian_lead: Knobs::default(),
+            bavarian_lead_ch2: Second::default(),
+            bavarian_lead_ch3: Second::default(),
+            structure: false,
+            boost: false,
             jumped: false,
             amp_on: true,
         }
@@ -293,6 +307,7 @@ impl AmpModel {
             Style::BoutiqueLead => &self.boutique_lead,
             Style::CaliforniaLead => &self.california_lead,
             Style::RectifiedLead => &self.rectified_lead,
+            Style::BavarianLead => &self.bavarian_lead,
         }
     }
 
@@ -308,6 +323,7 @@ impl AmpModel {
             Style::BoutiqueLead => &mut self.boutique_lead,
             Style::CaliforniaLead => &mut self.california_lead,
             Style::RectifiedLead => &mut self.rectified_lead,
+            Style::BavarianLead => &mut self.bavarian_lead,
         }
     }
 
@@ -320,6 +336,7 @@ impl AmpModel {
             Style::AmericanLead => &self.american_lead_ch2,
             Style::BoutiqueLead => &self.boutique_lead_ch2,
             Style::CaliforniaLead => &self.california_lead_ch2,
+            Style::BavarianLead => &self.bavarian_lead_ch2,
             _ => &self.rectified_lead_ch2,
         }
     }
@@ -332,6 +349,7 @@ impl AmpModel {
             Style::AmericanLead => &mut self.american_lead_ch2,
             Style::BoutiqueLead => &mut self.boutique_lead_ch2,
             Style::CaliforniaLead => &mut self.california_lead_ch2,
+            Style::BavarianLead => &mut self.bavarian_lead_ch2,
             _ => &mut self.rectified_lead_ch2,
         }
     }
@@ -1019,6 +1037,8 @@ impl Amp {
             jumped: m.jumped,
             vintage: m.vintage,
             tube_rectifier: m.tube_rectifier,
+            structure: m.structure,
+            boost: m.boost,
             resonance: k.resonance / 10.0,
             lead_drive: m.lead_drive / 10.0,
             lead_master: m.lead_master / 10.0,
@@ -1034,10 +1054,22 @@ impl Amp {
         }
         .without_absent_knobs();
         let second = m.second();
-        if !second.on || controls.archetype.channels().len() == 1 {
+        let third = &m.bavarian_lead_ch3;
+        let channel = controls
+            .archetype
+            .channel(second.on, second.clean, third.on);
+        if channel == Channel::Main {
             return controls;
         }
-        let face = amp_ui::faces::amp(controls.archetype, true);
+        if channel == Channel::Third {
+            return Controls {
+                channel,
+                gain: third.knobs.gain / 10.0,
+                master: third.knobs.master / 10.0,
+                ..controls
+            };
+        }
+        let face = amp_ui::faces::amp(controls.archetype, channel);
         let own = |control, shared| {
             if face.binds(Binding::Second(control)) {
                 second.knobs.knob(control) / 10.0
@@ -1046,7 +1078,7 @@ impl Amp {
             }
         };
         Controls {
-            channel: Channel::from_switches(true, second.clean),
+            channel,
             gain: own(AmpControl::Gain, controls.gain),
             bass: own(AmpControl::Bass, controls.bass),
             mid: own(AmpControl::Mid, controls.mid),

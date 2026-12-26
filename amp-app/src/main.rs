@@ -530,6 +530,10 @@ impl Host for App {
             Binding::Channel => f32::from(u8::from(model.second().on)),
             Binding::SecondClean => f32::from(u8::from(model.second().clean)),
             Binding::Second(control) => model.second().knobs.knob(control) / 10.0,
+            Binding::Third => f32::from(u8::from(model.bavarian_lead_ch3.on)),
+            Binding::ThirdKnob(control) => model.bavarian_lead_ch3.knobs.knob(control) / 10.0,
+            Binding::Structure => f32::from(u8::from(model.structure)),
+            Binding::Boost => f32::from(u8::from(model.boost)),
             Binding::AmpEq(i) => binding.scale().travel(model.eq_db[amp_eq_band(i)]),
             Binding::Output => binding.scale().travel(k.output_db),
             Binding::SpeakerLoad => f32::from(u8::from(amp.speaker_load)),
@@ -642,6 +646,15 @@ impl Host for App {
             }
             Binding::Channel => amp.model_mut(sel.amp).second_mut().on = on,
             Binding::SecondClean => amp.model_mut(sel.amp).second_mut().clean = on,
+            Binding::Third => amp.model_mut(sel.amp).bavarian_lead_ch3.on = on,
+            Binding::ThirdKnob(control) => {
+                let third = &mut amp.model_mut(sel.amp).bavarian_lead_ch3;
+                if let Some(k) = third.knobs.knob_mut(control) {
+                    *k = knob;
+                }
+            }
+            Binding::Structure => amp.model_mut(sel.amp).structure = on,
+            Binding::Boost => amp.model_mut(sel.amp).boost = on,
             Binding::Second(control) => {
                 if let Some(k) = amp.model_mut(sel.amp).second_mut().knobs.knob_mut(control) {
                     *k = knob;

@@ -87,6 +87,9 @@ fn amp_stray_db(
         channel,
         gain: knobs,
         master: knobs,
+        // The Bavarian Lead's worst case: the others have neither.
+        structure: true,
+        boost: true,
         ..Controls::default()
     });
     amp.set_quality(q);
@@ -103,7 +106,12 @@ fn each_amp(check: impl Fn(Voice) + Sync) {
             let check = &check;
             s.spawn(move || {
                 let mut seen: Vec<Chain> = Vec::new();
-                for channel in [Channel::Main, Channel::Second, Channel::SecondClean] {
+                for channel in [
+                    Channel::Main,
+                    Channel::Second,
+                    Channel::SecondClean,
+                    Channel::Third,
+                ] {
                     let chain = Chain::for_channel(a, channel);
                     if !seen.contains(&chain) {
                         seen.push(chain);

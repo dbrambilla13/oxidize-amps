@@ -226,7 +226,7 @@ impl Amp {
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
             amp_mix: Smoothed::new(1.0, SMOOTHING_MS, sample_rate * 4.0),
         };
-        amp.configure_archetype(controls.archetype, controls.channel, controls.jumped);
+        amp.configure_archetype(&controls);
         amp.set_sample_rate(sample_rate);
         amp
     }
@@ -329,10 +329,13 @@ impl Amp {
 
     /// Real-time safe (no allocation). Resets the preamp: a style change is not glitch-free. The
     /// power amp carries on when its values stay the same, as between an amp's channels.
-    fn configure_archetype(&mut self, archetype: Archetype, channel: Channel, jumped: bool) {
+    fn configure_archetype(&mut self, controls: &Controls) {
+        let Controls {
+            archetype, jumped, ..
+        } = *controls;
         let chain = match self.tuning {
             Some((tuned, chain)) if tuned == archetype => chain,
-            _ => Chain::for_channel(archetype, channel),
+            _ => Chain::for_controls(controls),
         };
         let power_rate = self.stage_rate(POWER);
         self.fast = chain.fast;
@@ -429,13 +432,8 @@ impl Amp {
     /// the like are not knobs. Not real-time safe when the phase inverter's values change.
     pub fn set_tuning(&mut self, archetype: Archetype, chain: Option<Chain>) {
         self.tuning = chain.map(|c| (archetype, c));
-        let Controls {
-            archetype,
-            channel,
-            jumped,
-            ..
-        } = self.controls;
-        self.configure_archetype(archetype, channel, jumped);
+        let controls = self.controls;
+        self.configure_archetype(&controls);
         self.reset();
     }
 
@@ -449,7 +447,8 @@ impl Amp {
         let controls = controls.clamped();
         let same_amp = controls.archetype == self.controls.archetype
             && controls.jumped == self.controls.jumped;
-        let switching = self.next_channel.is_some() || controls.channel != self.controls.channel;
+        let switching =
+            self.next_channel.is_some() || circuit(&controls) != circuit(&self.controls);
         if same_amp && switching && self.amp_mix.current() > 1e-3 {
             self.next_channel = Some(controls);
         } else {
@@ -463,10 +462,10 @@ impl Amp {
 
     fn apply_controls(&mut self, controls: Controls) {
         if controls.archetype != self.controls.archetype
-            || controls.channel != self.controls.channel
+            || circuit(&controls) != circuit(&self.controls)
             || controls.jumped != self.controls.jumped
         {
-            self.configure_archetype(controls.archetype, controls.channel, controls.jumped);
+            self.configure_archetype(&controls);
         }
         self.controls = controls;
         self.power.set_speaker_load(controls.speaker_load);
@@ -881,6 +880,11 @@ impl BrightCap {
     }
 }
 
+/// What changes the circuit of one amp through a fade ([`Chain::for_controls`]).
+fn circuit(controls: &Controls) -> (Channel, bool, bool) {
+    (controls.channel, controls.structure, controls.boost)
+}
+
 const GAIN_POT: f64 = 1e6;
 
 /// Output impedance of a 1M Gain pot set to `fraction`, driven from `source` ohms: the top
@@ -1140,6 +1144,8 @@ mod tests {
             (Archetype::AmericanLead, Channel::Second, Channel::Main),
             (Archetype::BoutiqueLead, Channel::Main, Channel::Second),
             (Archetype::CaliforniaLead, Channel::Main, Channel::Second),
+            (Archetype::BavarianLead, Channel::Main, Channel::Third),
+            (Archetype::BavarianLead, Channel::Third, Channel::Second),
         ] {
             let (from, to) = ((archetype, from), (archetype, to));
             let y = run(from, to);
@@ -1199,6 +1205,9 @@ mod tests {
             (Archetype::CaliforniaLead, Channel::Second),
             (Archetype::RectifiedLead, Channel::Second),
             (Archetype::RectifiedLead, Channel::SecondClean),
+            (Archetype::BavarianLead, Channel::Main),
+            (Archetype::BavarianLead, Channel::Second),
+            (Archetype::BavarianLead, Channel::Third),
         ] {
             let mut amp = Amp::new(sr);
             amp.set_controls(Controls {
@@ -1699,14 +1708,20 @@ mod tests {
                         resonance: 0.7,
                         ..base
                     },
-                    matches!(archetype, ModernHighGain | AmericanLead | BoutiqueLead),
+                    matches!(
+                        archetype,
+                        ModernHighGain | AmericanLead | BoutiqueLead | BavarianLead
+                    ),
                 ),
                 (
                     Controls {
                         bright: Bright::Full,
                         ..base
                     },
-                    matches!(archetype, AmericanClean | BoutiqueCrunch | CaliforniaLead),
+                    matches!(
+                        archetype,
+                        AmericanClean | BoutiqueCrunch | CaliforniaLead | BavarianLead
+                    ),
                 ),
                 (
                     Controls {
@@ -1756,7 +1771,22 @@ mod tests {
                             | BoutiqueLead
                             | CaliforniaLead
                             | RectifiedLead
+                            | BavarianLead
                     ),
+                ),
+                (
+                    Controls {
+                        structure: true,
+                        ..base
+                    },
+                    archetype == BavarianLead,
+                ),
+                (
+                    Controls {
+                        boost: true,
+                        ..base
+                    },
+                    archetype == BavarianLead,
                 ),
             ] {
                 assert_eq!(run(changed) != plain, has, "{archetype:?} {changed:?}");

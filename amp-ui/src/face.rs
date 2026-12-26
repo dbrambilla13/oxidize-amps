@@ -139,6 +139,13 @@ pub enum Binding {
     Second(AmpControl),
     /// The second channel's mode switch on Clean.
     SecondClean,
+    /// The third channel instead of the main one ([`amp_core::Channel::Third`]).
+    Third,
+    /// One of the third channel's own knobs, Gain and Master.
+    ThirdKnob(AmpControl),
+    /// The Bavarian Lead's Structure switch on High, and its gain boost.
+    Structure,
+    Boost,
     /// The chosen amp's Output, in dB: its place in the level the amps share.
     Output,
     /// Both channels of a 1959-style amp fed together.
@@ -363,6 +370,9 @@ impl Binding {
             Binding::Jumped
             | Binding::Channel
             | Binding::SecondClean
+            | Binding::Third
+            | Binding::Structure
+            | Binding::Boost
             | Binding::Bright
             | Binding::Vintage
             | Binding::TubeRectifier
@@ -410,6 +420,7 @@ impl Binding {
             | Binding::EqLevel => s.travel(0.0),
             Binding::Amp(_)
             | Binding::Second(_)
+            | Binding::ThirdKnob(_)
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
@@ -428,6 +439,7 @@ impl Binding {
         match self {
             Binding::Amp(_)
             | Binding::Second(_)
+            | Binding::ThirdKnob(_)
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
@@ -449,6 +461,9 @@ impl Binding {
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
             Binding::Channel => Scale::Steps(&["Main", "Second"]),
             Binding::SecondClean => Scale::Steps(&["Drive", "Clean"]),
+            Binding::Third => Scale::Steps(&["Main", "Third"]),
+            Binding::Structure => Scale::Steps(&["Structure L", "Structure H"]),
+            Binding::Boost => Scale::Steps(&["Boost off", "Boost on"]),
             Binding::LowInput => Scale::Steps(&["Hi", "Lo"]),
             Binding::Vintage => Scale::Steps(&["Modern", "Vintage"]),
             Binding::TubeRectifier => Scale::Steps(&["Diodes", "Tubes"]),

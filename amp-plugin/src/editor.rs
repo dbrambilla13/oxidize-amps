@@ -105,6 +105,7 @@ fn style_of(archetype: Archetype) -> Style {
         Archetype::BoutiqueLead => Style::BoutiqueLead,
         Archetype::CaliforniaLead => Style::CaliforniaLead,
         Archetype::RectifiedLead => Style::RectifiedLead,
+        Archetype::BavarianLead => Style::BavarianLead,
     }
 }
 
@@ -182,6 +183,13 @@ impl PluginHost<'_> {
                 amp.second(style, control)
                     .unwrap_or_else(|| amp.rectified_ch2.knob(control)),
             ),
+            Binding::Third => Target::Switch(&amp.bavarian_red),
+            Binding::ThirdKnob(control) => Target::Float(match control {
+                AmpControl::Master => &amp.bavarian_ch3.master,
+                _ => &amp.bavarian_ch3.gain,
+            }),
+            Binding::Structure => Target::Switch(&amp.structure),
+            Binding::Boost => Target::Switch(&amp.boost),
             Binding::AmpEq(i) => Target::Float(amp.eq_band(i)),
             Binding::Output => Target::Float(&k.output_db),
             Binding::SpeakerLoad => Target::Switch(&p.speaker_load),

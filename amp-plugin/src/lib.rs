@@ -72,6 +72,9 @@ enum Style {
     #[id = "rectified_lead"]
     #[name = "Double Recto"]
     RectifiedLead,
+    #[id = "bavarian_lead"]
+    #[name = "Euphoria 101"]
+    BavarianLead,
 }
 
 /// The delay block's kind. Ids are stored in hosts' projects: never rename them.
@@ -392,6 +395,7 @@ impl From<Style> for Archetype {
             Style::BoutiqueLead => Archetype::BoutiqueLead,
             Style::CaliforniaLead => Archetype::CaliforniaLead,
             Style::RectifiedLead => Archetype::RectifiedLead,
+            Style::BavarianLead => Archetype::BavarianLead,
         }
     }
 }
@@ -485,15 +489,15 @@ struct ChannelKnobs {
 }
 
 impl ChannelKnobs {
-    fn new(prefix: &str) -> Self {
-        let orange = |n: &str| knob(&format!("{prefix}Orange {n}"));
+    fn new(name: &str) -> Self {
+        let own = |n: &str| knob(&format!("{name} {n}"));
         Self {
-            gain: orange("Gain"),
-            bass: orange("Bass"),
-            mid: orange("Mid"),
-            treble: orange("Treble"),
-            presence: orange("Presence"),
-            master: orange("Master"),
+            gain: own("Gain"),
+            bass: own("Bass"),
+            mid: own("Mid"),
+            treble: own("Treble"),
+            presence: own("Presence"),
+            master: own("Master"),
         }
     }
 
@@ -628,6 +632,22 @@ struct AmpBlock {
     rectified_ch2: ChannelKnobs,
     #[id = "rectified_lead_ch2_clean"]
     rectified_clean: BoolParam,
+    #[nested(id_prefix = "bavarian_lead", group = "Euphoria 101")]
+    bavarian_lead: AmpKnobs,
+    /// Euphoria 101's channel switches (clean instead of lead, red instead of blue), the clean
+    /// and red channels' knobs, and its Structure and Boost switches.
+    #[id = "bavarian_lead_channel"]
+    bavarian_channel: BoolParam,
+    #[id = "bavarian_lead_channel3"]
+    bavarian_red: BoolParam,
+    #[nested(id_prefix = "bavarian_lead_ch2", group = "Euphoria 101 Clean")]
+    bavarian_ch2: ChannelKnobs,
+    #[nested(id_prefix = "bavarian_lead_ch3", group = "Euphoria 101 Red")]
+    bavarian_ch3: GainAndMaster,
+    #[id = "bavarian_lead_structure"]
+    structure: BoolParam,
+    #[id = "bavarian_lead_boost"]
+    boost: BoolParam,
     #[id = "jumped"]
     jumped: BoolParam,
     /// The amp block on, or bypassed (the guitar passes clean).
@@ -674,8 +694,15 @@ impl AmpBlock {
             vintage: BoolParam::new(name("Vintage"), false),
             tube_rectifier: BoolParam::new(name("Tube rectifier"), false),
             rectified_channel: BoolParam::new(name("Orange channel"), false),
-            rectified_ch2: ChannelKnobs::new(prefix),
+            rectified_ch2: ChannelKnobs::new(&name("Orange")),
             rectified_clean: BoolParam::new(name("Orange clean"), false),
+            bavarian_lead: AmpKnobs::new(prefix, Style::BavarianLead),
+            bavarian_channel: BoolParam::new(name("Euphoria 101 Clean channel"), false),
+            bavarian_red: BoolParam::new(name("Euphoria 101 Red channel"), false),
+            bavarian_ch2: ChannelKnobs::new(&name("Euphoria 101 Clean")),
+            bavarian_ch3: GainAndMaster::new(&name("Euphoria 101 Red")),
+            structure: BoolParam::new(name("Structure high"), false),
+            boost: BoolParam::new(name("Boost"), false),
             jumped: BoolParam::new(name("Jumped inputs"), false),
             amp_on: BoolParam::new(name("Amp"), true),
         }
@@ -694,6 +721,7 @@ impl AmpBlock {
             Style::BoutiqueLead => &self.boutique_lead,
             Style::CaliforniaLead => &self.california_lead,
             Style::RectifiedLead => &self.rectified_lead,
+            Style::BavarianLead => &self.bavarian_lead,
         }
     }
 
@@ -707,6 +735,7 @@ impl AmpBlock {
             Style::AmericanLead => [&self.american_channel, &self.american_clean],
             Style::BoutiqueLead => [&self.boutique_channel, &self.rectified_clean],
             Style::CaliforniaLead => [&self.california_channel, &self.rectified_clean],
+            Style::BavarianLead => [&self.bavarian_channel, &self.rectified_clean],
             _ => [&self.rectified_channel, &self.rectified_clean],
         }
     }
@@ -720,6 +749,7 @@ impl AmpBlock {
             Style::AmericanLead => self.american_ch2.knob(control),
             Style::BoutiqueLead => self.boutique_ch2.knob(control),
             Style::RectifiedLead => Some(self.rectified_ch2.knob(control)),
+            Style::BavarianLead => Some(self.bavarian_ch2.knob(control)),
             _ => None,
         }
     }
@@ -1756,6 +1786,8 @@ impl AmpParams {
             jumped: amp.jumped.value(),
             vintage: amp.vintage.value(),
             tube_rectifier: amp.tube_rectifier.value(),
+            structure: amp.structure.value(),
+            boost: amp.boost.value(),
             resonance: knob(&k.resonance),
             lead_drive: knob(&amp.lead_drive),
             lead_master: knob(&amp.lead_master),
@@ -1769,12 +1801,23 @@ impl AmpParams {
         }
         .without_absent_knobs();
         let [second, clean] = amp.channel(style).map(BoolParam::value);
-        if !second || controls.archetype.channels().len() == 1 {
+        let channel = controls
+            .archetype
+            .channel(second, clean, amp.bavarian_red.value());
+        if channel == Channel::Main {
             return controls;
+        }
+        if channel == Channel::Third {
+            return Controls {
+                channel,
+                gain: knob(&amp.bavarian_ch3.gain),
+                master: knob(&amp.bavarian_ch3.master),
+                ..controls
+            };
         }
         let own = |control, shared| amp.second(style, control).map_or(shared, knob);
         Controls {
-            channel: Channel::from_switches(true, clean),
+            channel,
             gain: own(AmpControl::Gain, controls.gain),
             bass: own(AmpControl::Bass, controls.bass),
             mid: own(AmpControl::Mid, controls.mid),
@@ -2335,6 +2378,7 @@ mod tests {
             &p.amp.boutique_lead,
             &p.amp.california_lead,
             &p.amp.rectified_lead,
+            &p.amp.bavarian_lead,
         ] {
             assert_eq!(k.output_db.value(), 0.0);
         }
@@ -2371,6 +2415,14 @@ mod tests {
             "rectified_lead_gain",
             "vintage",
             "amp2_tube_rectifier",
+            "bavarian_lead_gain",
+            "bavarian_lead_resonance",
+            "bavarian_lead_channel",
+            "bavarian_lead_channel3",
+            "bavarian_lead_ch2_presence",
+            "amp2_bavarian_lead_ch3_master",
+            "bavarian_lead_structure",
+            "bavarian_lead_boost",
             "rectified_lead_channel",
             "rectified_lead_ch2_gain",
             "rectified_lead_ch2_clean",

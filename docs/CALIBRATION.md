@@ -192,7 +192,7 @@ Chime's normal channels have no captures: the drawings' values, unchecked.
 December 2026, Modern High Gain from the factory drawing (`modern-block.set`): one calibrated capture
 of a 1993 5150 with its knobs published (9.5 dBu → Input +10.29 dB; its Post 2 is our Master 4.2).
 Nothing fitted. `compare` distance on the test signal, before → after: 17.9 → 17.0 at its Resonance
-6, 17.2 → 11.7 at 3 (`docs/DESIGN.md`, "Resonance, Depth, Thump"). Harmonics gain the most (11 → 5 dB);
+6, 17.2 → 11.7 at 3 (`docs/DESIGN.md`, "Resonance, Depth, Thump, Excursion"). Harmonics gain the most (11 → 5 dB);
 our small-signal highs above 2.5 kHz stay 6–13 dB too strong. `modern.set` is a 5150 II, another
 circuit, with inputs tuned on the old model: its score goes from 18.8 to 22.3.
 

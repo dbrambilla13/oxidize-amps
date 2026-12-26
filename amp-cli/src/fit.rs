@@ -290,6 +290,7 @@ impl Values {
             Channel::Main => {}
             Channel::Second => s.push_str(" --channel second"),
             Channel::SecondClean => s.push_str(" --channel second-clean"),
+            Channel::Third => s.push_str(" --channel third"),
         }
         if !setup.speaker_load {
             s.push_str(" --no-speaker-load");

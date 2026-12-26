@@ -214,6 +214,19 @@ impl ToneStackValues {
         ..Self::RECTIFIED_LEAD
     };
 
+    /// Reference: Bogner Ecstasy 101B, blue and red channels: the JCM800's with a 250k treble.
+    pub const BAVARIAN_LEAD: Self = Self {
+        treble: (250e3, Taper::Linear),
+        ..Self::BRITISH_LEAD
+    };
+
+    /// Reference: the same amp's clean channel: a Fender's, on the first triode's plate.
+    pub const BAVARIAN_CLEAN: Self = Self {
+        c_treble: 220e-12,
+        mid: (25e3, Taper::Log),
+        ..Self::AMERICAN_CLEAN
+    };
+
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,
@@ -227,6 +240,7 @@ impl ToneStackValues {
             Archetype::BoutiqueLead => Self::BRITISH_LEAD,
             Archetype::CaliforniaLead => Self::CALIFORNIA_LEAD,
             Archetype::RectifiedLead => Self::RECTIFIED_LEAD,
+            Archetype::BavarianLead => Self::BAVARIAN_LEAD,
         }
     }
 

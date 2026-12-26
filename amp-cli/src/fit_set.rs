@@ -98,6 +98,7 @@ pub fn parse(
                 channel = match words.next() {
                     Some("second") => Channel::Second,
                     Some("second-clean") => Channel::SecondClean,
+                    Some("third") => Channel::Third,
                     _ => bail!("{}: channel second or second-clean", at()),
                 }
             }

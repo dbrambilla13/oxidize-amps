@@ -194,7 +194,10 @@ fn face_of(item: Item, host: &dyn Host) -> Face {
 /// The face of the selected copy of `kind`, for the model it is now.
 fn block_face(kind: BlockKind, host: &dyn Host) -> Face {
     if kind == BlockKind::Amp {
-        return faces::amp(host.archetype(), host.value(Binding::Channel) > 0.5);
+        let on = |b| host.value(b) > 0.5;
+        let archetype = host.archetype();
+        let channel = archetype.channel(on(Binding::Channel), false, on(Binding::Third));
+        return faces::amp(archetype, channel);
     }
     let model = current_model(host, kind).unwrap_or_default();
     faces::face(kind, host.archetype(), model)

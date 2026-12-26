@@ -345,6 +345,15 @@ impl Depth {
         feedback_db: 7.0,
     };
 
+    /// Reference: the Ecstasy's Excursion switch: 470 pF with nothing across it but a short (Tight),
+    /// 220k and 1M (Medium) or the 1M alone (Loose). The curve puts 180k in the middle.
+    pub const EXCURSION: Self = Self {
+        r_fb: 100e3,
+        pot: (1e6, Taper::Curve(20.7)),
+        c: 470e-12,
+        feedback_db: 10.0,
+    };
+
     /// [`PowerValues::resonance`] with the knob at `knob`, in an amp with `feedback_db`. The
     /// network takes `R / (R + Rfb)` of the feedback away below `1 / (2π C (R ∥ Rfb))`. In the
     /// original's loop that lifts the lows by `(1 + T) / (1 + T Rfb / (R + Rfb))`; the depth
@@ -569,6 +578,38 @@ impl PowerValues {
         // Two 5U4s, about twice as stiff as one: 50 V at 250 mA in the tube, as much again for
         // the charging peaks.
         tube_rectifier: Some(250.0),
+        ..Self::BRITISH_CRUNCH
+    };
+
+    /// Reference: Bogner Ecstasy 101B: four EL34s, 1k on each screen, 100k of feedback into 4.75k.
+    /// Owners measure 525 to 540 V on the plates and about 33 mA a tube. Not known: the output
+    /// transformer's impedance (a typical 100 W one here) and its feedback tap (8 ohms here: the
+    /// 2203's feedback from a tap 3 dB higher).
+    pub const BAVARIAN_LEAD: Self = Self {
+        b_plus: 530.0,
+        screen: 525.0,
+        // Two of 1k, each on its own tube.
+        screen_r: 500.0,
+        mismatch: 0.0,
+        raa: 2_000.0,
+        bias: Bias::Fixed { idle: 0.033 },
+        inverter: InverterValues::BAVARIAN_LEAD,
+        coupling_c: 100e-9,
+        feedback_db: 10.0,
+        depth: Some(Depth::EXCURSION),
+        supply: Supply {
+            source_r: 45.0,
+            // Two 270 uF in series, before the choke and after it.
+            reservoir_c: 135e-6,
+            choke: Some(Choke {
+                henries: 3.0,
+                ohms: 70.0,
+                screen_c: 135e-6,
+            }),
+            // 15k into 56 uF, then the preamp's own.
+            preamp_tau: 0.8,
+        },
+        transformer: Self::AMERICAN_CLEAN.transformer,
         ..Self::BRITISH_CRUNCH
     };
 

@@ -1,8 +1,8 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
 use crate::{
-    Archetype, Channel, FollowerValues, InverterValues, NormalChannel, PowerValues, StageValues,
-    Taper, ToneStackValues, Tube, VolumeValues,
+    Archetype, Channel, Controls, FollowerValues, InverterValues, NormalChannel, PowerValues,
+    StageValues, Taper, ToneStackValues, Tube, VolumeValues,
 };
 
 /// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
@@ -151,6 +151,17 @@ const NORMAL_VOLUME: VolumeValues = VolumeValues {
     c_mix: 0.0,
     r_other: 10e6,
     ..VolumeValues::LEAD
+};
+
+/// The Bavarian Lead's last gain stage, V4: 499k into 499k before the grid, 1k unbypassed.
+const BAVARIAN_LAST: StageValues = StageValues {
+    rk: 1e3,
+    ck: 0.0,
+    r_leak: 998e3,
+    r_stopper: 249.5e3,
+    divider: 0.5,
+    b_plus: 265.0,
+    ..StageValues::ECC83_PREAMP
 };
 
 impl Chain {
@@ -1067,6 +1078,166 @@ impl Chain {
         ..Self::BRITISH_CHIME
     };
 
+    /// Reference: Bogner Ecstasy 101B, blue channel, from hand-traced drawings that photos of a
+    /// 2002 one agree with (docs/DESIGN.md, "Preamp chain"). V1 (820 ohm, 0.68 uF) through 4.7 nF into
+    /// the Gain pot, 499k ∥ 470 pF into 499k (with the Boost off also 100k ∥ 1 nF) at the second
+    /// grid, 4.75k unbypassed and 1 nF across the plate resistor; then 2.2 nF and 499k into 499k,
+    /// the last stage (1k unbypassed) and the cathode follower. The effects loop is bypassed.
+    pub const BAVARIAN_BLUE: Self = Self {
+        v1: StageValues {
+            rk: 820.0,
+            ck: 0.68e-6,
+            cin: INPUT_CIN,
+            b_plus: 240.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        v2: StageValues {
+            rk: 4.75e3,
+            ck: 0.0,
+            cin: 0.0,
+            r_stopper: 0.0,
+            c_plate: 1e-9,
+            b_plus: 256.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        direct: false,
+        v3: Some(StageValues {
+            cin: 2.2e-9,
+            ..BAVARIAN_LAST
+        }),
+        v4: None,
+        lead_drive: None,
+        v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
+        follower: Some(FollowerValues {
+            b_plus: BAVARIAN_LAST.b_plus,
+            r_series: 38e3,
+            ..FollowerValues::ECC83_FOLLOWER
+        }),
+        volume: Some(VolumeValues {
+            c_couple: 4.7e-9,
+            c_bright: 0.0,
+            r_mix: 499e3,
+            r_other: 83.3e3,
+            c_other: 1e-9,
+            ..VolumeValues::SUPER_LEAD
+        }),
+        stack: ToneStackValues::BAVARIAN_LEAD,
+        // Pre EQ.
+        bright: Some(BrightSwitch {
+            pf: [470.0, 4_700.0],
+            taper: 100.0,
+        }),
+        low_input: false,
+        feedback: None,
+        master_bypass: None,
+        stack_first: false,
+        eq: false,
+        fast: [3, TONE],
+        power: PowerValues::BAVARIAN_LEAD,
+        gain_taper: 100.0,
+        // The Brit 800's: the same stack, volume pot and phase inverter follow each other.
+        drive_db: -4.0,
+        level_db: 5.83,
+    };
+
+    /// The same amp's red channel: one more stage before the last, biased cold (10k), behind 499k
+    /// and 499k ∥ 470 pF into 499k.
+    pub const BAVARIAN_RED: Self = Self {
+        lead_drive: Some(VolumeValues {
+            source: 80e3,
+            c_couple: 2.2e-9,
+            // No pot here: a leak too large to matter.
+            pot: (1e9, Taper::Linear),
+            c_bright: 0.0,
+            r_mix: 499e3,
+            r_other: f64::INFINITY,
+            r_top_wiper: 1.0,
+            r_top_ground: 499e3,
+            pre_mix: Some((499e3, 0.0)),
+            ..VolumeValues::LEAD
+        }),
+        v3: Some(StageValues {
+            rk: 10e3,
+            ck: 0.0,
+            cin: 0.0,
+            r_stopper: 0.0,
+            c_plate: 470e-12,
+            b_plus: 256.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: Some(BAVARIAN_LAST),
+        level_db: -0.46,
+        ..Self::BAVARIAN_BLUE
+    };
+
+    /// The same amp's clean channel: a Fender's two triodes round its stack, then 3.3M ∥ 12 pF into
+    /// 220k and a third one driving the 50k volume pot (in parallel with its plate resistor here,
+    /// as on the California Lead).
+    pub const BAVARIAN_CLEAN: Self = Self {
+        v1: StageValues {
+            cin: INPUT_CIN,
+            b_plus: 240.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        v2: StageValues {
+            b_plus: 340.0,
+            r_stopper: 0.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        v3: Some(StageValues {
+            ra: 33.3e3,
+            b_plus: 266.0,
+            r_leak: 3.52e6,
+            r_stopper: 206e3,
+            divider: 220.0 / 3520.0,
+            c_divider: 12e-12,
+            ..StageValues::ECC83_PREAMP
+        }),
+        follower: None,
+        volume: None,
+        stack: ToneStackValues::BAVARIAN_CLEAN,
+        bright: Some(BrightSwitch {
+            pf: [100.0, 220.0],
+            taper: 100.0,
+        }),
+        stack_first: true,
+        fast: [POWER, POWER],
+        // The Lead's pot is 10 dB lower at noon than the original's; 220k into 390k after it.
+        drive_db: 6.0,
+        level_db: 10.73,
+        ..Self::BAVARIAN_BLUE
+    };
+
+    /// The chain `controls` plays, with the switches that change a circuit's values.
+    pub fn for_controls(controls: &Controls) -> Self {
+        let mut chain = Self::for_channel(controls.archetype, controls.channel);
+        if controls.archetype != Archetype::BavarianLead {
+            return chain;
+        }
+        if controls.structure && controls.channel != Channel::Second {
+            // Another 4.75k beside the first, both under 2.2 uF.
+            chain.v2.rk = 2.375e3;
+            chain.v2.ck = 2.2e-6;
+        }
+        if controls.boost {
+            if let Some(volume) = &mut chain.volume {
+                volume.r_other = 499e3;
+                volume.c_other = 20e-12;
+            } else if let Some(v3) = &mut chain.v3 {
+                // 1M across the 3.3M. shortcut: without the 1 nF in series with it, which keeps
+                // the boost off the lows below 160 Hz; a second divider capacitor would add it.
+                v3.r_leak = 987e3;
+                v3.r_stopper = 171e3;
+                v3.divider = 220.0 / 987.0;
+            }
+        }
+        chain
+    }
+
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
         self.v6
@@ -1194,6 +1365,7 @@ impl Chain {
             Archetype::BoutiqueLead => Self::BOUTIQUE_LEAD,
             Archetype::CaliforniaLead => Self::CALIFORNIA_LEAD,
             Archetype::RectifiedLead => Self::RECTIFIED_LEAD,
+            Archetype::BavarianLead => Self::BAVARIAN_BLUE,
         }
     }
 
@@ -1217,6 +1389,8 @@ impl Chain {
             }
             (Archetype::RectifiedLead, Channel::Second) => Self::RECTIFIED_ORANGE,
             (Archetype::RectifiedLead, Channel::SecondClean) => Self::RECTIFIED_ORANGE_CLEAN,
+            (Archetype::BavarianLead, Channel::Second) => Self::BAVARIAN_CLEAN,
+            (Archetype::BavarianLead, Channel::Third) => Self::BAVARIAN_RED,
             _ => Self::for_archetype(archetype),
         }
     }
@@ -1251,7 +1425,8 @@ mod tests {
                 let range = if values.rk >= 5e3 {
                     0.85..0.98
                 } else {
-                    0.3..0.85
+                    // The Bavarian Lead's clean stage is at 0.86, its volume pot's load in `ra`.
+                    0.3..0.87
                 };
                 assert!(
                     range.contains(&(op.plate / values.b_plus)),

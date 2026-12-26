@@ -25,6 +25,8 @@ pub enum Channel {
     Second,
     /// The second one with its mode switch on Clean, where it has one.
     SecondClean,
+    /// The Bavarian Lead's red channel.
+    Third,
 }
 
 impl Channel {
@@ -83,6 +85,10 @@ pub struct Controls {
     /// Rectify with tubes instead of diodes, on archetypes with the switch
     /// ([`crate::PowerValues::tube_rectifier`]).
     pub tube_rectifier: bool,
+    /// The Bavarian Lead's Structure switch on High: more gain and lows in the second lead stage.
+    pub structure: bool,
+    /// The Bavarian Lead's gain boost ([`crate::Chain::for_controls`]).
+    pub boost: bool,
     /// Plug into the low-sensitivity input ([`crate::Chain::low_input`]).
     pub low_input: bool,
     /// The overdrive pedal in front of the amp.
@@ -115,6 +121,8 @@ impl Default for Controls {
             bright: Bright::Off,
             vintage: false,
             tube_rectifier: false,
+            structure: false,
+            boost: false,
             low_input: false,
             overdrive: OverdriveControls::default(),
             amp_on: true,
@@ -141,6 +149,12 @@ impl Controls {
             },
             Archetype::BritishCrunch | Archetype::BoutiqueCrunch => Self {
                 master: 0.5,
+                ..self
+            },
+            // Their other amp's knobs: the red channel uses the network they turn.
+            Archetype::BavarianLead => Self {
+                lead_drive: 0.5,
+                lead_master: 0.5,
                 ..self
             },
             _ => self,

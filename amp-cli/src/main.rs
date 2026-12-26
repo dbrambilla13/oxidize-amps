@@ -221,10 +221,12 @@ impl From<BrightArg> for amp_core::Bright {
 #[derive(Clone, Copy, ValueEnum)]
 enum ChannelArg {
     Main,
-    /// Top Boost 30, Plexi 59: Normal. Lead 6160: Rhythm, Crunch. Little Box: Channel 1. Landmark 2C+: Rhythm. Solo 100: Normal, Crunch. Double Recto: Orange, Vintage.
+    /// Top Boost 30, Plexi 59: Normal. Lead 6160: Rhythm, Crunch. Little Box: Channel 1. Landmark 2C+: Rhythm. Solo 100: Normal, Crunch. Double Recto: Orange, Vintage. Euphoria 101: Clean.
     Second,
     /// Lead 6160: Rhythm, Clean. Solo 100: Normal, Clean. Double Recto: Orange, Clean.
     SecondClean,
+    /// Euphoria 101: Red.
+    Third,
 }
 
 impl From<ChannelArg> for Channel {
@@ -233,6 +235,7 @@ impl From<ChannelArg> for Channel {
             ChannelArg::Main => Self::Main,
             ChannelArg::Second => Self::Second,
             ChannelArg::SecondClean => Self::SecondClean,
+            ChannelArg::Third => Self::Third,
         }
     }
 }
@@ -302,6 +305,12 @@ struct Args {
     /// The Bright switch (Blackface Twin: off or full; Wreck Express: all three).
     #[arg(long, value_enum, default_value = "off")]
     bright: BrightArg,
+    /// Euphoria 101's Structure switch on High.
+    #[arg(long)]
+    structure: bool,
+    /// Euphoria 101's gain boost.
+    #[arg(long)]
+    boost: bool,
     /// Plug into the low-sensitivity input, on amps with one.
     #[arg(long)]
     low_input: bool,
@@ -545,6 +554,8 @@ enum Style {
     CaliforniaLead,
     /// Double Recto (reference: Dual Rectifier Rev F, red channel).
     RectifiedLead,
+    /// Euphoria 101 (reference: Bogner Ecstasy 101B, blue channel).
+    BavarianLead,
 }
 
 impl Style {
@@ -560,7 +571,8 @@ impl Style {
             | Style::AmericanLead
             | Style::BoutiqueLead
             | Style::CaliforniaLead
-            | Style::RectifiedLead => "lead",
+            | Style::RectifiedLead
+            | Style::BavarianLead => "lead",
         };
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../irs")
@@ -581,6 +593,7 @@ impl From<Style> for Archetype {
             Style::BoutiqueLead => Archetype::BoutiqueLead,
             Style::CaliforniaLead => Archetype::CaliforniaLead,
             Style::RectifiedLead => Archetype::RectifiedLead,
+            Style::BavarianLead => Archetype::BavarianLead,
         }
     }
 }
@@ -989,6 +1002,8 @@ fn render(args: Args) -> Result<()> {
         jumped: args.jumped,
         vintage: args.vintage,
         tube_rectifier: args.tube_rectifier,
+        structure: args.structure,
+        boost: args.boost,
         resonance: args.resonance / 10.0,
         bright: args.bright.into(),
         low_input: args.low_input,

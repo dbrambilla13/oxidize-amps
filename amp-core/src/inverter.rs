@@ -93,6 +93,14 @@ impl InverterValues {
         ..Self::SUPER_LEAD
     };
 
+    /// Bogner Ecstasy 101B: the 1959's pair with 4.75k more in the tail (the feedback's resistor)
+    /// and 1M to the first grid.
+    pub const BAVARIAN_LEAD: Self = Self {
+        r_tail: 14.75e3,
+        r_leak: 1e6,
+        ..Self::SUPER_LEAD
+    };
+
     /// Fender AB763: a higher supply and a longer tail. Typical values.
     pub const AB763: Self = Self {
         b_plus: 420.0,

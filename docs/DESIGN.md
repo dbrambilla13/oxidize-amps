@@ -43,6 +43,7 @@ trademarks and appear only as technical references. The shown name changes only 
 | Boutique Lead | Little Box | Friedman Small Box (channel 2; channel 1 as its second) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback (22 dB, fitted to the NAM captures) and presence | all in the preamp |
 | California Lead | Landmark 2C+ | Mesa/Boogie Mark IIC+ (lead channel; rhythm as its second) | 12AX7: a Fender-like clean pair, then three more triodes in cascade behind a second gain pot; no cathode follower | FMV with Fender values right after the first triode: it shapes what gets distorted | 4× 6L6 with feedback and presence, after the amp's own five-band equalizer | all in the preamp |
 | Rectified Lead | Double Recto | Mesa/Boogie Dual Rectifier Rev F (red channel; orange as its second) | the American Lead's cascade with other values: four 12AX7 triodes, the third a 39k cold clipper; cathode follower | 680 pF, 20 nF, 20 nF, 47k slope, with the channel's Presence shunting its output | 4× 6L6; feedback out (Modern) or in (Vintage); diodes or two 5U4s | all in the preamp |
+| Bavarian Lead | Euphoria 101 | Bogner Ecstasy 101B (blue channel; clean and red as its others) | three cascaded 12AX7 triodes on blue, four on red (the extra one biased cold), with lossy dividers between them; cathode follower. Clean: a Fender's pair round its stack, then a third triode | like the Lead with a 250k Treble; Fender values on clean | 4× EL34 at 530 V with feedback, presence and Excursion | in the preamp |
 
 An archetype is a **configuration** of shared modules (which ones, in what order, with
 what values), not a separate engine. The British Lead was added that way: a new
@@ -152,6 +153,7 @@ of the neck), host at 48 kHz:
 | Little Box | −39 dB | −54 dB | −66 dB | −54 dB | third triode to tone stack |
 | Landmark 2C+ | −69 dB | −100 dB | −104 dB | −92 dB | third triode to tone stack |
 | Double Recto | −38 dB | −56 dB | −72 dB | −53 dB | third triode to tone stack |
+| Euphoria 101 (red, Boost and Structure on) | −45 dB | −64 dB | −76 dB | −52 dB | third triode to tone stack (clean: power amp) |
 
 The test holds every amp to limits on three notes, and at 1320 Hz at every host rate from 44.1 to
 192 kHz with every choice, also with Gain and Master at 10. The limits are the same for all amps: a
@@ -420,6 +422,24 @@ The first stage takes the guitar without a coupling capacitor.
   bypass on V1a, V2a and V3a, only 2.2M ∥ 82 pF before the Gain pot, 82k round the top of the
   Master (`Chain::master_bypass`) and twice the feedback (`Chain::feedback`). Left out: the switch
   on the back that turns Vintage into Modern.
+- **Bavarian Lead** (DBR-277, `Chain::BAVARIAN_BLUE`, `_RED`, `_CLEAN`): no factory drawing is public. The
+  values come from a hand-traced set ([guitar-gear.ru](https://guitar-gear.ru/forum/topic/2890-bogner-ecstasy/)); a
+  second trace with the supply voltages (el34world), owners' lists of stock values and interior photos
+  of a 2002 101B agree with it. *Blue*: V1 (820 Ω ∥ 0.68 µF), 4.7 nF, the 1M Gain pot, 499k ∥ 470 pF into the
+  second grid with 499k to ground, then 2.2 nF, 499k into 499k and the last triode (1k). *Red* puts a cold stage
+  (10k) before the last one, behind 499k and 499k ∥ 470 pF into 499k: that divider is the
+  `Chain::lead_drive` network without a pot. *Clean*: a 220 pF Fender stack on the first plate, a
+  1M Gain, 3.3M ∥ 12 pF into 220k, a third triode and the 50k volume.
+  The switches (`Chain::for_controls`): **Pre EQ** 470 pF or 4.7 nF round the top of Gain (100 or 220 pF on
+  clean); **Structure** High halves the second cathode's 4.75k and bypasses it with 2.2 µF; the **Boost** takes away the
+  100k ∥ 1 nF that loads the second grid (11 dB in the lows, 10 in the highs), on clean it puts 1M across the 3.3M.
+  With the Boost off the lead channels are mild at noon, as the drawing's losses say.
+  The traces disagree in two places: the order of the resistors before the cold stage, and a 470 pF across the last
+  stage's 499k that only one has; the set that shows the switching is followed. Assumed: the output
+  transformer's impedance (2k) and the feedback tap (8 Ω), the supply of the clean stages and the phase inverter (340 V).
+  Red is as before about 2004, when the factory gave it more gain (2.7k + 0.22 µF across the 10k).
+  Left out: the effects loop (bypassed), Plexi mode, Air, Old / New (triode), Class A and half
+  power. No direct captures yet, so nothing is fitted.
 - **American Lead, normal channel** (DBR-294, `Chain::AMERICAN_NORMAL` and `_CLEAN`): from the
   drawing of March 1996. V1a is shared; then 470k into a 500k volume of its own, V1b with an unbypassed
   2.2k, a 2.2M ∥ 120 pF / 330k divider (`StageValues::c_divider`) and the last triode, where the
@@ -459,7 +479,7 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
 
 - **Bright** (`Chain::bright`): a capacitor across the top of the 1M Gain pot. At low volume
   the highs skip the attenuation; at 10 it does nothing. Twin (AB763): 120 pF, on or off. Express:
-  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). California Lead: 180 pF, on or off. The 2203, 5150 and SLO have
+  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). California Lead: 180 pF, on or off. Bavarian Lead: its Pre EQ. The 2203, 5150 and SLO have
   theirs always in, in the volume network. On
   channels with a `Chain::volume` network the capacitor joins the network
   (`Volume::set_bright`): the Small Box's channel 1 (off, 100 or 500 pF), the SLO's normal channel and the 5150's rhythm one (470 pF).
@@ -482,7 +502,9 @@ with its own `level_db`: the loudness rule holds for each, and `amp-cli level` a
 `Controls` carries only the knobs of the channel that plays; the hosts keep both sets. Which knobs a
 channel has of its own follows the original: all six on the Rectified Lead, Gain and Master on the
 Modern High Gain, American Lead and Boutique Lead, Gain on the British Chime and British Crunch, none on
-the California Lead.
+the California Lead. The Bavarian Lead has a third channel (`Channel::Third`), with its own Gain and
+Master; its clean one has all six. Its Structure and Boost switches change values in the chain, through
+the same fade.
 A preset saved on a channel added after its amp was released marks the style (`boutique_lead/2`), so
 an older version shows the block as missing instead of playing the wrong channel.
 Output, the rectifier and everything outside the amp are shared.
@@ -604,9 +626,9 @@ CPU: 23 s of audio on the Crunch in 6.4 s, about 3.6 times faster than real time
 core of this machine. The power amp costs about as much as the preamp. With sag and
 speaker: 21 s in 6.7 s.
 
-### Resonance, Depth, Thump
+### Resonance, Depth, Thump, Excursion
 
-One circuit under three names (`power::Depth`): a 1M audio pot with 4.7 nF across it, in series
+One circuit under four names (`power::Depth`): a 1M audio pot with 4.7 nF across it, in series
 with the feedback resistor. The capacitor keeps the highs' feedback; below its corner the pot
 takes the lows' away, so they come up. At 0 the control is not there (the default: nothing
 changes for older projects).
@@ -615,6 +637,9 @@ changes for older projects).
   one ([ampbooks](https://www.ampbooks.com/mobile/amp-technology/slo-feedback/)). The 5150's drawing
   has the same 39k and 1M with 6.8 nF, and its loop comes out 8.6 dB. The Small Box has no public schematic:
   forum posts give 4.7 nF and a 1M pot for Thump, the resistor is assumed.
+- **Excursion** (Bavarian Lead) is a three-position switch on the same knob: 100k from the transformer, then a
+  short (Tight), 220k ∥ 1M (Medium) or 1M (Loose) with 470 pF across. Its corner is high, 3.7 kHz, so it lifts
+  lows and mids together and leaves only the top held.
 - **Range.** Our feedback is fitted to captures (22 dB on two of the three amps), far above the
   schematic's: taking it away as the network says would lift the lows by up to 19 dB. The depth is
   scaled so they come up as much as in the original's loop, 6.6 dB at most.
@@ -1306,6 +1331,7 @@ so the calibration tools still move them.
 | Boutique Lead | Channel 1 / 2; Presence, Bass, Middle, Treble, Volume, Gain, Thump; channel 1 has its own Volume and Gain, and Bright (off, 100 pF, 500 pF) | |
 | California Lead | Rhythm / Lead; Bright, Volume 1, Treble, Bass, Middle, Presence, Master, five-band equalizer; on Lead also Lead Drive and Lead Master ("Drive", "Lead Vol": the slots are narrow) | |
 | Rectified Lead | Modern / Vintage, Gain, Treble, Mid, Bass, Presence, Master; Diodes / Tubes (on the back of the original); the channel switch on the grille; Orange has the same six knobs of its own, with Vintage / Clean | |
+| Bavarian Lead | Clean / Lead and Blue / Red; Pre EQ (off, 1, 2), Structure (not on clean), Excursion (Tight, Medium, Loose), Boost; Gain, Treble, Middle, Bass, Volume, Presence; red has its own Gain and Volume, clean its own six knobs | |
 
 Not there yet: the 1959's two volumes set apart with its inputs jumped (the Jumper keeps the normal
 channel at Volume I's setting, as saved sounds have it), the Twin's vibrato (out of scope); the reverb is a block of its own.

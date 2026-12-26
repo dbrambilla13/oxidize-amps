@@ -21,6 +21,11 @@ it for players, in English.
 - **New amp: Double Recto**, the high-gain channel of a big Californian head of the early 1990s:
   thick, dark, saturated rhythms. Two switches: **Modern** or **Vintage** (how tightly the power amp
   holds the speaker) and **Diodes** or **Tubes** (how much it gives way under hard chords).
+- **New amp: Euphoria 101**, a three-channel boutique head of the 1990s with four EL34s. **Blue** goes from
+  edge of breakup to classic British lead, **Red** adds a tube for singing leads and tight rhythms, and **Clean** is wide
+  and glassy, with six knobs of its own. Four switches shape it: **Pre EQ** (bite before the
+  distortion), **Structure** (gain and body), **Excursion** (how loosely the power amp holds the speaker)
+  and **Boost**. Start with Boost on if you want gain at noon.
 - **Double Recto: two channels.** The switch next to the name picks **Red**, the high-gain one, or
   **Orange**, with knobs of its own and two modes: **Vintage**, a thick crunch that goes up to lead, and
   **Clean**. Changing channel or mode while you play does not cut the delay and reverb tails, and

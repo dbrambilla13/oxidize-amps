@@ -81,6 +81,11 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("ch2_treble", Binding::Second(Treble)),
             ("ch2_presence", Binding::Second(Presence)),
             ("ch2_master", Binding::Second(Master)),
+            ("channel3", Binding::Third),
+            ("ch3_gain", Binding::ThirdKnob(Gain)),
+            ("ch3_master", Binding::ThirdKnob(Master)),
+            ("structure", Binding::Structure),
+            ("boost", Binding::Boost),
             ("output", Binding::Output),
         ],
         BlockKind::Cab => &[
@@ -273,6 +278,7 @@ fn archetype_name(a: Archetype) -> &'static str {
         Archetype::BoutiqueLead => "boutique_lead",
         Archetype::CaliforniaLead => "california_lead",
         Archetype::RectifiedLead => "rectified_lead",
+        Archetype::BavarianLead => "bavarian_lead",
     }
 }
 

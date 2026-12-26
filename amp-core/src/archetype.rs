@@ -39,10 +39,14 @@ pub enum Archetype {
     /// cold clipper, a Presence that shunts the tone stack's output, and four 6L6s with their
     /// feedback switched out (Modern) or in (Vintage).
     RectifiedLead,
+    /// Reference: Bogner Ecstasy 101B, blue channel, with the red and clean ones. A Marshall-like
+    /// cascade of three 12AX7 stages (four on red) with much of the gain thrown away between
+    /// them, a cathode follower into the Marshall stack, four EL34s on a high supply.
+    BavarianLead,
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 10] = [
+    pub const ALL: [Archetype; 11] = [
         Archetype::BritishChime,
         Archetype::AmericanClean,
         Archetype::BritishCrunch,
@@ -53,6 +57,7 @@ impl Archetype {
         Archetype::BoutiqueLead,
         Archetype::CaliforniaLead,
         Archetype::RectifiedLead,
+        Archetype::BavarianLead,
     ];
 
     /// The channels it has ([`crate::Controls::channel`]), its main one first.
@@ -61,6 +66,7 @@ impl Archetype {
             Archetype::ModernHighGain | Archetype::AmericanLead | Archetype::RectifiedLead => {
                 &[Channel::Main, Channel::Second, Channel::SecondClean]
             }
+            Archetype::BavarianLead => &[Channel::Main, Channel::Second, Channel::Third],
             Archetype::BritishChime
             | Archetype::BritishCrunch
             | Archetype::BoutiqueLead
@@ -68,6 +74,19 @@ impl Archetype {
             Archetype::AmericanClean | Archetype::BritishLead | Archetype::BoutiqueCrunch => {
                 &[Channel::Main]
             }
+        }
+    }
+
+    /// The channel a panel's switches pick: its second one's, else its third one's where it has
+    /// one ([`Archetype::channels`]).
+    pub fn channel(self, second: bool, clean: bool, third: bool) -> Channel {
+        let has = |c| self.channels().contains(&c);
+        if second && has(Channel::Second) {
+            Channel::from_switches(true, clean)
+        } else if third && has(Channel::Third) {
+            Channel::Third
+        } else {
+            Channel::Main
         }
     }
 
@@ -84,6 +103,7 @@ impl Archetype {
             Archetype::BoutiqueLead => "Little Box",
             Archetype::CaliforniaLead => "Landmark 2C+",
             Archetype::RectifiedLead => "Double Recto",
+            Archetype::BavarianLead => "Euphoria 101",
         }
     }
 }
