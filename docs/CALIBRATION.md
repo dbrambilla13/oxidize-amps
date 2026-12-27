@@ -168,6 +168,15 @@ published. With the drawing's values only `drive_db` was fitted: Vintage wants a
 less low end than the drawing gives at its Bass 6, while the three others agree with the
 drawing: it is scored at Bass 1.3. A NAM capture cannot show supply sag, so Diodes / Tubes is unchecked.
 
+December 2026, Bavarian Lead (`bavarianlead-blue.set`, `bavarianlead-red.set`; the keywords `bright`,
+`structure` and `boost` set its switches): one capture per channel of a 1990s 101B head, every dial
+at noon, switches and input level unpublished. With no circuit value fitted, a scan of the switches
+puts both on Pre EQ 2 with Boost or Structure H (the two are too alike to tell apart); scored with Boost
+and Input +12 dB: 13.5 (blue) and 17.5 (red). `drive_db` and feedback gain 0.3 on blue and 1.6 on red,
+in opposite directions, so the drawing's values and the assumed ones stay. Open: on small signals blue
+has 4 to 6 dB too much from 80 to 125 Hz; on a guitar red is 5 dB too bright at 12.8 kHz. The
+clean channel has no capture.
+
 The same amp's orange channel (`rectifiedlead-orange-vintage.set`, `rectifiedlead-orange-clean.set`: the
 `channel second` and `channel second-clean` keywords): one calibrated capture of each mode, knobs
 unknown and fitted, the circuit and `drive_db` left as the red channel's. Scores 9.5 (Vintage) and

@@ -897,6 +897,9 @@ fn run_fit(args: FitArgs) -> Result<()> {
         channel: args.channel.into(),
         jumped: args.jumped,
         vintage: args.vintage,
+        bright: BrightArg::Off.into(),
+        structure: false,
+        boost: false,
         speaker_load: !args.no_speaker_load,
         oversampling: Factor::from_ratio(args.oversampling).expect("validated by clap"),
     };

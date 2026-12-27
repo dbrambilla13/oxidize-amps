@@ -13,7 +13,7 @@
 
 use std::fmt::Write as _;
 
-use amp_core::{Amp, Archetype, Bias, Chain, Channel, Controls, Factor, OverdriveControls};
+use amp_core::{Amp, Archetype, Bias, Bright, Chain, Channel, Controls, Factor, OverdriveControls};
 
 use crate::probe::{self, Profile};
 
@@ -217,6 +217,9 @@ pub struct Setup {
     pub channel: Channel,
     pub jumped: bool,
     pub vintage: bool,
+    pub bright: Bright,
+    pub structure: bool,
+    pub boost: bool,
     pub speaker_load: bool,
     pub oversampling: Factor,
 }
@@ -286,6 +289,17 @@ impl Values {
         if setup.vintage {
             s.push_str(" --vintage");
         }
+        match setup.bright {
+            Bright::Off => {}
+            Bright::Mild => s.push_str(" --bright mild"),
+            Bright::Full => s.push_str(" --bright full"),
+        }
+        if setup.structure {
+            s.push_str(" --structure");
+        }
+        if setup.boost {
+            s.push_str(" --boost");
+        }
         match setup.channel {
             Channel::Main => {}
             Channel::Second => s.push_str(" --channel second"),
@@ -310,15 +324,8 @@ impl Values {
 pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f32> {
     let mut amp = Amp::new(rate as f32);
     amp.set_oversampling(setup.oversampling);
-    let mut chain = Chain::for_channel(setup.archetype, setup.channel);
-    for &(p, v) in &values.0 {
-        if p.of_chain(&chain).is_some() {
-            p.apply(&mut chain, v);
-        }
-    }
-    amp.set_tuning(setup.archetype, Some(chain));
     let knob = |p| (values.get(p) / 10.0) as f32;
-    amp.set_controls(Controls {
+    let controls = Controls {
         archetype: setup.archetype,
         channel: setup.channel,
         gain: knob(Param::Gain),
@@ -336,8 +343,19 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
         jumped: setup.jumped,
         vintage: setup.vintage,
         overdrive: OverdriveControls::default(),
+        bright: setup.bright,
+        structure: setup.structure,
+        boost: setup.boost,
         ..Controls::default()
-    });
+    };
+    let mut chain = Chain::for_controls(&controls);
+    for &(p, v) in &values.0 {
+        if p.of_chain(&chain).is_some() {
+            p.apply(&mut chain, v);
+        }
+    }
+    amp.set_tuning(setup.archetype, Some(chain));
+    amp.set_controls(controls);
     amp.reset();
     let mut out = input.to_vec();
     for block in out.chunks_mut(BLOCK) {

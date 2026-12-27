@@ -28,7 +28,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use amp_core::{Archetype, Chain, Channel, Factor};
+use amp_core::{Archetype, Bright, Chain, Channel, Factor};
 use anyhow::{Context, Result, bail};
 
 use crate::fit::{Param, Phrase, Setup, Values, render};
@@ -72,6 +72,7 @@ pub fn parse(
     let mut found: Option<Archetype> = None;
     let (mut speaker_load, mut jumped) = (true, false);
     let mut vintage = false;
+    let (mut bright, mut structure, mut boost) = (Bright::Off, false, false);
     let mut channel = Channel::Main;
     let mut shared = Vec::new();
     let mut lines = Vec::new();
@@ -94,12 +95,21 @@ pub fn parse(
             "speaker-load" => speaker_load = words.next() != Some("off"),
             "jumped" => jumped = true,
             "vintage" => vintage = true,
+            "structure" => structure = true,
+            "boost" => boost = true,
+            "bright" => {
+                bright = match words.next() {
+                    Some("mild") => Bright::Mild,
+                    Some("full") => Bright::Full,
+                    _ => bail!("{}: bright mild or full", at()),
+                }
+            }
             "channel" => {
                 channel = match words.next() {
                     Some("second") => Channel::Second,
                     Some("second-clean") => Channel::SecondClean,
                     Some("third") => Channel::Third,
-                    _ => bail!("{}: channel second or second-clean", at()),
+                    _ => bail!("{}: channel second, second-clean or third", at()),
                 }
             }
             "free" => {
@@ -133,6 +143,9 @@ pub fn parse(
         channel,
         jumped,
         vintage,
+        bright,
+        structure,
+        boost,
         speaker_load,
         oversampling: Factor::X2,
     };
@@ -479,6 +492,9 @@ mod tests {
 # two captures
 archetype lead
 speaker-load off
+bright mild
+structure
+boost
 free drive mismatch
 capture a a.wav gain=1 master=6 input=-1.5 free=input
 capture b b.wav gain=10 free=input,treble
@@ -496,6 +512,8 @@ capture b b.wav gain=10 free=input,treble
         .unwrap();
         assert_eq!(set.setup.archetype, Archetype::BritishLead);
         assert!(!set.setup.speaker_load);
+        assert_eq!(set.setup.bright, Bright::Mild);
+        assert!(set.setup.structure && set.setup.boost);
         assert_eq!(set.shared, vec![Param::Drive, Param::Mismatch]);
         let [a, b] = set.captures.as_slice() else {
             panic!("two captures")
