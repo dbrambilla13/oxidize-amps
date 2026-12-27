@@ -1144,7 +1144,7 @@ mod tests {
         let mut amp = Amp::default();
         amp.pedal.on = true;
         assert!(amp.live().rig.pedals[0].on);
-        assert!(amp.live().rig.cabs_on[amp_ir::rig::CABS]);
+        assert!(amp.live().rig.cabs_on[CABS]);
         assert!(amp.live().rig.amps[0].amp_on);
 
         let mut grid = amp.grid();
@@ -1154,11 +1154,11 @@ mod tests {
         amp.set_grid(grid);
 
         assert!(!amp.live().rig.pedals[0].on);
-        assert!(!amp.live().rig.cabs_on[amp_ir::rig::CABS]);
+        assert!(!amp.live().rig.cabs_on[CABS]);
         assert!(!amp.live().rig.amps[0].amp_on);
         // Copies out of the grid are off too.
         assert!(!amp.live().rig.amps[1].amp_on);
-        assert!(!amp.live().rig.cabs_on[amp_ir::rig::CABS + 1]);
+        assert!(!amp.live().rig.cabs_on[CABS + 1]);
     }
 
     #[test]
