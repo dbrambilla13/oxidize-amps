@@ -1501,4 +1501,64 @@ mod tests {
         let h2 = 20.0 * (level(2.0) / level(1.0)).log10();
         assert!(h2 < -14.0, "second harmonic {h2:.1} dB");
     }
+
+    /// Two palm-muted low E's, made up: the input of `spice/crunch_chain.cir`, at `sr`.
+    fn palm_mutes(sr: f64, samples: usize) -> Vec<f32> {
+        let hit = |t: f64| {
+            if t <= 0.0 {
+                return 0.0;
+            }
+            let string: f64 = (1..=6)
+                .map(|k| (k as f64 * 517.8 * t).sin() / k as f64)
+                .sum();
+            0.55 * (1.0 - (-t / 0.5e-3).exp()) * (-t / 30e-3).exp() * string
+        };
+        (0..samples)
+            .map(|i| i as f64 / sr)
+            .map(|t| (hit(t - 5e-3) + hit(t - 55e-3)) as f32)
+            .collect()
+    }
+
+    /// The whole Crunch, guitar to loudspeaker, on hard hits, against the same circuit in ngspice
+    /// (`spice/crunch_chain.cir`): the stages' own tests cannot see an error in how they meet.
+    #[test]
+    fn matches_ngspice_on_hard_hits() {
+        // No oversampling at this rate, so no filters between the two.
+        let sr = 192_000.0;
+        let mut amp = Amp::new(sr);
+        amp.set_controls(Controls {
+            archetype: Archetype::BritishCrunch,
+            ..Controls::default()
+        });
+        amp.reset();
+        assert_eq!(amp.oversampling(), Factor::X1);
+        let mut x = palm_mutes(sr as f64, 19_200);
+        for block in x.chunks_mut(256) {
+            amp.process(block);
+        }
+        // Back to volts on half the primary: undo the output scale and the DC block.
+        let volts = 1.0 / (0.5 / amp.power.values().b_plus * amp.level_trim);
+        let (mut y1, mut half) = (0.0, 0.0);
+        let ours: Vec<f64> = x
+            .iter()
+            .map(|&y| {
+                half += y as f64 - amp.dc_block.r * y1;
+                y1 = y as f64;
+                half * volts
+            })
+            .collect();
+        let want: Vec<f64> = include_str!("../../spice/crunch_chain.txt")
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+        assert_eq!(want.len(), 800);
+        let rms = |x: &mut dyn Iterator<Item = f64>| (x.map(|v| v * v).sum::<f64>() / 800.0).sqrt();
+        let error = rms(&mut ours.iter().step_by(24).zip(&want).map(|(a, b)| a - b));
+        let signal = rms(&mut want.iter().copied());
+        // 0.13% when written.
+        assert!(
+            error < 0.005 * signal,
+            "{error:.2} V off, on {signal:.0} V RMS"
+        );
+    }
 }

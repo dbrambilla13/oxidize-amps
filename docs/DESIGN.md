@@ -116,6 +116,18 @@ Validation: every stage has an ngspice reference simulation of the same circuit.
 compare the tone stacks' frequency responses and the non-linear stages' transfer curves and
 dynamics within a tolerance.
 
+The Crunch is also checked whole, guitar to loudspeaker, on two hard palm mutes
+(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 0.13% of its RMS from
+ngspice's, and under 0.5% on 0.25 s of a DI at Gain 5 and 10, within 0.1 dB in every octave. The
+netlist has the model's own simplifications, so this checks the arithmetic, not the likeness to a
+real amp. With the simplifications taken out, on the same DI:
+
+| Solved as one circuit | Difference at the output | Where |
+| --- | --- | --- |
+| first plate and the volume network | 14% | under 0.5 dB, all below 1 kHz |
+| second plate, follower and tone stack | 23% | 2 dB in the mids after the stack, 0.4 dB after the power amp; 1.2 dB at 80 Hz |
+| phase inverter with its capacitors, plates loaded by the power tubes' grids (typical values) | 29% | 1.7 dB at 80 Hz, 0.9 at 160 Hz |
+
 ## Oversampling
 
 `amp-core/src/oversample.rs`: cascaded 2× stages, each with two chains of first-order
