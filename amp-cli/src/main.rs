@@ -1,5 +1,5 @@
 //! `render`: a WAV file through the amplifier. The input is mixed to mono; the output is a mono
-//! 32-bit float WAV at the input's rate. With `--ir` or `--cab` the result also goes through a
+//! 32-bit float WAV at the input's rate. With `--ir` the result also goes through a
 //! cabinet IR, for listening only, and with `--delay` through the delay block after it. With
 //! `--reverb` the reverb follows, the file is stereo and runs on until the tail has died.
 //!
@@ -338,13 +338,10 @@ struct Args {
     /// Oversampling of the nonlinear stages: 1, 2, 4 or 8.
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
     oversampling: usize,
-    /// Convolve the result with this cabinet IR (WAV), for listening.
-    #[arg(long, conflicts_with = "cab")]
-    ir: Option<PathBuf>,
-    /// Convolve with the archetype's own cabinet: irs/<chime|clean|crunch|lead>.wav (see
-    /// irs/README.md).
+    /// Convolve the result with this cabinet IR (WAV), for listening. `sim-ir` writes one from
+    /// the simulated Cab.
     #[arg(long)]
-    cab: bool,
+    ir: Option<PathBuf>,
     /// Render a reference circuit (not a style) in place of the archetype's, with the
     /// archetype's knobs: see `Chain::JVM_OD1`.
     #[arg(long, value_enum)]
@@ -521,27 +518,6 @@ enum Style {
     CaliforniaLead,
     /// Double Recto (reference: Dual Rectifier Rev F, red channel).
     RectifiedLead,
-}
-
-impl Style {
-    /// The cabinet IR for this archetype, as `irs/fetch.sh` names it.
-    fn cab_ir(self) -> PathBuf {
-        let name = match self {
-            Style::Chime => "chime",
-            Style::Clean => "clean",
-            Style::Crunch => "crunch",
-            Style::Lead => "lead",
-            Style::Boutique => "crunch",
-            Style::Modern
-            | Style::AmericanLead
-            | Style::BoutiqueLead
-            | Style::CaliforniaLead
-            | Style::RectifiedLead => "lead",
-        };
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../irs")
-            .join(format!("{name}.wav"))
-    }
 }
 
 impl From<Style> for Archetype {
@@ -988,17 +964,7 @@ fn render(args: Args) -> Result<()> {
         amp.process(block);
     }
 
-    let ir_path = args
-        .ir
-        .clone()
-        .or_else(|| args.cab.then(|| args.archetype.cab_ir()));
-    if let Some(path) = &ir_path {
-        if !path.exists() {
-            bail!(
-                "IR not found: {} (run irs/fetch.sh to download the archetypes' cabinets)",
-                path.display()
-            );
-        }
+    if let Some(path) = &args.ir {
         let (ir, ir_rate) = read_mono(path)?;
         let ir = amp_core::prepare_ir(ir, ir_rate, sample_rate)?;
         out = cab::convolve(&out, &ir);

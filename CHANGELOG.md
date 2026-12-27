@@ -6,6 +6,10 @@ it for players, in English.
 
 ## 0.5.0-beta.2
 
+- **No IRs are supplied any more.** The Mac installer no longer downloads four cabinet IRs, and a new
+  chain starts with the **Cab** block (the simulated cabinet) instead of the IR block. The IR block
+  stays for your own `.wav` files in `Music/Oxidize Amps/IR`. Saved projects and presets keep their
+  blocks, and IRs already in your folder keep working.
 - **Metronome** in the app and the plugin (button at the top right, next to the Tuner): a wind-up
   metronome whose pendulum swings with the click. Slide its weight to set the tempo, from 30 to
   300 bpm, or type it or tap it; 1 to 12 beats per bar with a higher first beat, and its own volume.

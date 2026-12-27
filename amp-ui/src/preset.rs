@@ -926,6 +926,7 @@ mod tests {
         m.irs.insert(0, "cab.wav".into());
         m.selected.insert(BlockKind::Amp, 0);
         m.selected.insert(BlockKind::Cab, 0);
+        assert!(m.grid.place(BlockId::new(BlockKind::Cab, 0), 0, 3));
         m.values
             .insert((BlockKind::Amp, 0, Binding::Amp(AmpControl::Gain)), 0.8);
         m.values.insert((BlockKind::Amp, 0, Binding::Output), 0.25);

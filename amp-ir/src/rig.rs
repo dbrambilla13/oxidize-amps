@@ -631,7 +631,8 @@ mod tests {
     #[test]
     fn the_cab_block_is_not_the_ir_block() {
         let mut grid = Grid::default();
-        assert!(grid.place(BlockId::new(BlockKind::SimCab, 1), 0, 3));
+        assert!(grid.place(BlockId::new(BlockKind::Cab, 0), 0, 3));
+        assert!(grid.place(BlockId::new(BlockKind::SimCab, 1), 0, 4));
         let run = |cabs_on| {
             let mut rig = Rig::new(48_000.0);
             rig.cabs[0].set(Some(Box::new(Cabinet::new(&[2.0]))));

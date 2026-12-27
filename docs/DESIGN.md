@@ -804,7 +804,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
 - **Host parameters**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
   `dly_fb`, `dly_tone`, `dly_mix`. There is one Time for the three types: each limits it to
   its range.
-- **Listening**: `amp-cli render in.wav out.wav --cab --delay analog --delay-time 380`.
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`.
 
 ## Modulation
 
@@ -852,7 +852,7 @@ fixed, read by each type its own way. Off by default.
   input, sample for sample.
 - **Host parameters**: `mod_on`, `mod_type`, `mod_rate` (Hz), `mod_depth`, `mod_tone`,
   `mod_mix`, `mod_switch`, `mod_volume` (Vibe only); copies 2 to 4 are `mod2_mod_on` and so on. Grid code `m`.
-- **Listening**: `amp-cli render in.wav out.wav --cab --modulation chorus --mod-rate 1.2`;
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --modulation chorus --mod-rate 1.2`;
   `--mod-switch` turns on the pedal's switch.
 
 ## Reverb
@@ -896,7 +896,7 @@ problem as the cabinet.
   and the block computes nothing more (no trails, unlike the delay).
 - **Host parameters**: `rev_on`, `rev_type` (spring, room, plate, hall), `rev_decay`,
   `rev_tone`, `rev_mix`.
-- **Listening**: `amp-cli render in.wav out.wav --cab --reverb spring --rev-mix 5` (stereo
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --reverb spring --rev-mix 5` (stereo
   WAV, with the tail).
 
 ## Settings per style
@@ -1471,30 +1471,23 @@ as a room's reflections do.
 **Listening**: `amp-cli sim-ir cab.wav box=6 back=2 speaker=0 mic=2` writes the impulse response,
 `amp-cli render in.wav out.wav --ir cab.wav` plays it.
 
-## IRs for listening tests
+## IRs
 
-The "naked" output of a saturated amplifier sounds harsh. To listen to renders,
-`amp-cli --cab` passes the result through the archetype's IR (offline FFT convolution). The
-IR is resampled if needed and scaled to unity gain, so the cabinets compare at similar
-loudness. `irs/fetch.sh` downloads four IRs (Vox AC30, Fender Twin Reverb, Marshall
-1960AHW, 4x12 with Vintage 30) and checks their hashes. They stay out of git because their
-licence does not allow redistribution: details in `irs/README.md`.
-
-IRs are also chosen for how fast they die away. An IR with reflections smears the notes'
-attack as much as a compressor: on the test DI's palm mutes (Crunch, Gain 6, Master 6), with
-the Allure IR used before the peak of the first 3 ms exceeded the following 7 ms by 0.3 dB,
-with the 1960AHW by 1.0 dB (the DI: 3 dB). In the mids the new IRs deliver 90% of the energy
-within 2–4 ms; the Crunch's Allure 7.6 ms, the Chime's 17 ms (a room echo).
+No IR is in the repository or in the installers (decided 2026-12-27): the Cab block simulates
+the cabinet, and the IR block loads the user's own `.wav` files from `Music/Oxidize Amps/IR`.
+The default chain has a Cab block. A project saved with an IR block keeps it and its file name;
+if the file is missing the block says so. To listen to a render through an IR,
+`amp-cli render … --ir file.wav` convolves it offline (resampled if needed, scaled to unity
+gain); `amp-cli sim-ir` writes the simulated Cab as such a file.
 
 ## Plugin for Mac
 
 `packaging/macos/install.sh` builds plugin and app on the Mac itself from the code of
-`main` (or of a branch with `--branch`, to try a PR before merging) and downloads the IRs.
+`main` (or of a branch with `--branch`, to try a PR before merging).
 The first time it installs Rust with rustup; the code stays in
 `~/Library/Caches/amp-sim/src`, so later runs only rebuild what changed. To download from
 GitHub, git goes through the authenticated GitHub CLI (`gh`) (it was born for a private
-repository), without touching git's global configuration; the IRs come from the public copy
-and their hashes are checked. With `--ci` it instead downloads the latest green build of the
+repository), without touching git's global configuration. With `--ci` it instead downloads the latest green build of the
 macOS workflow; with `--release` it downloads and installs the latest published version,
 with `--bundles DIR` it installs the already built plugin and app it finds in `DIR` (what
 the release package does, see "Releases and website"). CI checks it with `shellcheck`.

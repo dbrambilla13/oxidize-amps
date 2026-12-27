@@ -31,7 +31,7 @@ Interface (`amp-ui`, `amp-ui-egui`) → Interface; packaging and CI → Releases
   the same controls as their originals; otherwise each is a pedal of its own (`DESIGN.md`,
   "Overdrive pedal").
 - Plugin parameter ids (`#[id = …]`) are saved in hosts' projects: never rename them.
-- Cabinet IRs never enter git (`irs/` is ignored); note source and licence in `irs/README.md`.
+- No cabinet IR enters the repository (the Cab block simulates one; the IR block is for the user's own files).
 - Everything in the repository is in English: code, comments, identifiers, tests, docs, the
   website, release packages' readmes, `CHANGELOG.md`, script messages, commit messages and pull
   requests. No translations: the project is international.
@@ -55,4 +55,4 @@ Tools (run with `cargo run --release -p amp-cli --`; all need a DI wav, see `di/
 - `bench <di>`: worst-block CPU time against the buffer budget (`docs/DESIGN.md`, "Real time").
 - Plugin bundle: `cargo xtask bundle amp-plugin --release --features vst3`.
 
-Never commit audio captures, NAM files or DIs (`nam/`, `di/`, `irs/`, `renders/`): licences differ.
+Never commit audio captures, NAM files or DIs (`nam/`, `di/`, `renders/`): licences differ.

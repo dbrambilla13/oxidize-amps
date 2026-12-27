@@ -254,7 +254,7 @@ the RMS difference in dB over 23 third-octave bands from 63 Hz to 10 kHz, level 
 and the room are not in it.
 
 The sets, all outside the repository, are four free TONE3000 packs that say where the microphone
-was (45023, 45022, 5645, 5827: 160 IRs of four cabinets) and the four IRs of `irs/fetch.sh`, which
+was (45023, 45022, 5645, 5827: 160 IRs of four cabinets) and four IRs from another source, which
 do not. The speakers, microphones and the cone's geometry were fitted together on the packs, with
 few numbers for many IRs; the four others were left out of the fit and are the check.
 

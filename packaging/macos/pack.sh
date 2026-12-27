@@ -36,7 +36,7 @@ chmod +x "$dir/Install Oxidize Amps.command"
 cat >"$dir/README.txt" <<EOF
 Oxidize Amps, commit $(cat "$dir/source/COMMIT")
 
-Double-click "Install Oxidize Amps.command": it builds and installs the VST3 plugin, the app and the IRs.
+Double-click "Install Oxidize Amps.command": it builds and installs the VST3 plugin and the app.
 The first time it installs Rust and takes a few minutes; later packages
 rebuild only what changed.
 
