@@ -1424,9 +1424,11 @@ block takes its kind's first free copy, switched on. Drag a tile onto a + to mov
 another tile to swap the two; × removes it and the hole closes, with its branch when it was the last block
 there; a right click swaps it for another from the same menu. In and Out can be removed and come back with
 "+ IN" / "+ OUT". The amber dots at a branch's corners, dragged sideways, move where it splits off and
-where it merges back. Each branch's level (−30…+6 dB) and pan sit over its end, the main row's under Out
-while there is a branch to balance it with (or once they are set), named VOL and PAN:
-drag sideways (double click: default value). If the chain does
+where it merges back. Each branch's level (−30…+6 dB) and pan are a small knob drawn on its wire,
+after its last block, and the main row's before Out while there is a branch to balance it with (or once
+they are set). The mark points where the level is and turns amber once one of the two is set; under the
+pointer it opens into two knobs, VOL over the wire and PAN under it: drag up or down (double click:
+default value). Under the pointer, and once set, a knob shows its value in place of its name. If the chain does
 not fit in the window it scrolls along the x axis (wheel or drag). A click on a block grows
 it into the **module** view: its face, large and opaque, with live controls; around it the
 chain remains, blurred and translucent (egui has no blur: the chain is drawn once with

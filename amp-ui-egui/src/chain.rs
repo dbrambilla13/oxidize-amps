@@ -24,7 +24,7 @@ use egui::{
 };
 
 use crate::theme::{ACCENT, BLACK, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
-use crate::{Draw, NO_FILE, Xf, draw_face, file_missing, gesture, label_button};
+use crate::{DRAG_RANGE, Draw, NO_FILE, SWEEP, Xf, draw_face, file_missing, gesture, label_button};
 
 /// The bar above the stage (screen pixels).
 const NAV_H: f32 = 40.0;
@@ -48,8 +48,15 @@ const SIDE: f32 = 8.0;
 const DOT: f32 = 3.8;
 /// Room left of In and right of Out when they are taken out: the + that brings them back.
 const STUB: f32 = 30.0;
-/// Under the rows: the last row's +, and the main row's level and pan under Out.
-const FOOT: f32 = 52.0;
+/// Under the rows: the last row's +.
+const FOOT: f32 = 32.0;
+/// Room on the wire for a row's level and pan: after a branch's last block, and before Out.
+const MIX: f32 = 36.0;
+/// The mark there, and each of the knobs it opens into.
+const MARK: f32 = 6.0;
+/// Room for a knob's name (screen pixels).
+const CAPTION: f32 = 13.0;
+const DIAL: f32 = 34.0;
 /// Left free around the chain, both sides together (screen pixels).
 const MARGIN: f32 = 40.0;
 /// The chain is drawn between these scales; past the window it pans.
@@ -116,10 +123,13 @@ impl Gap {
         let spans = || (1..grid.rows()).filter_map(|r| grid.span(r));
         let merge = spans()
             .any(|s| s.last as usize + 1 == col)
-            .then_some(from + NODE);
+            .then_some(from + MIX + NODE);
         let mid = merge.unwrap_or(from) + WIRE;
         let split = spans().any(|s| s.first as usize == col).then_some(mid);
-        let to = split.map_or(mid, |x| x + NODE);
+        let mut to = split.map_or(mid, |x| x + NODE);
+        if col == grid.cols() && grid.rows() > 1 {
+            to += MIX;
+        }
         Self {
             from,
             to,
@@ -131,11 +141,15 @@ impl Gap {
     /// Where a + goes on the main row, on the given side of the branches.
     fn plus(&self, node: Node) -> f32 {
         let (a, b) = match node {
-            Node::BeforeMerge => (self.from, self.merge.unwrap_or(self.to)),
-            Node::Between => (
-                self.merge.unwrap_or(self.from),
-                self.split.unwrap_or(self.to),
-            ),
+            Node::BeforeMerge => match self.merge {
+                Some(merge) => (merge - NODE, merge),
+                None => (self.from, self.to),
+            },
+            // As long as it was without the main row's own mark, before Out.
+            Node::Between => {
+                let from = self.merge.unwrap_or(self.from);
+                (from, self.split.unwrap_or(self.to).min(from + WIRE))
+            }
             Node::AfterSplit => (self.split.unwrap_or(self.from), self.to),
         };
         (a + b) / 2.0
@@ -1166,7 +1180,16 @@ fn draw_chain(
     }
 
     if live {
-        mixer(ui, host, p, scene, own, &wires, id);
+        mixer(
+            ui,
+            host,
+            p,
+            scene,
+            own,
+            &wires,
+            answers && dragging.is_none(),
+            id,
+        );
     }
 
     // The tile being dragged follows the pointer; letting go over a cell moves it there.
@@ -1516,9 +1539,10 @@ fn edit_branches(ui: &mut Ui, p: &Painter, scene: &Scene, id: Id) -> Option<Grid
     changed
 }
 
-/// Each path's level and pan: the main row's under Out once there is a branch, a branch's over its end, near where it
-/// merges (its pan counts when it runs on to Out or joins in stereo). A path of a Split shows the
-/// place it ends up, which starts from its own side.
+/// Each row's level and pan, where it comes back: a small knob drawn on the wire, amber once one of
+/// them is set. Under the pointer it opens into the two of them, level over the wire and pan under it. The main row has its own before
+/// Out, while there is a branch to balance it with or once they are set. A path of a Split shows
+/// the place it ends up, which starts from its own side.
 #[allow(clippy::too_many_arguments)]
 fn mixer(
     ui: &mut Ui,
@@ -1527,50 +1551,57 @@ fn mixer(
     scene: &Scene,
     own: &Grid,
     wires: &Wires,
+    answers: bool,
     id: Id,
 ) {
     let (camera, layout, grid) = (&scene.camera, &scene.layout, &scene.grid);
     let s = camera.scale;
-    // Small, only the values fit between the branch's wires.
-    let named = s >= 0.8;
-    // Alone, the main row has nothing to be balanced with; but a value already set stays in sight.
-    let mains = [Binding::PathLevel(0), Binding::PathPan(0)];
-    let balanced = own.rows() > 1 || mains.iter().any(|&b| host.value(b) != b.default_travel());
-    let main = ui.ctx().animate_bool(id.with("main mix"), balanced);
+    let ctx = ui.ctx().clone();
     for (r, path) in grid.rows_from(own).into_iter().enumerate() {
         // A row just opened has none yet.
         let (Some(span), Some(path)) = (grid.span(r), path) else {
             continue;
         };
-        let mut p = p.clone();
-        if r == 0 {
-            if main == 0.0 {
-                continue;
-            }
-            p.multiply_opacity(main);
+        let level = Binding::PathLevel(path as u8);
+        let pan = Binding::PathPan(path as u8);
+        let set = [level, pan]
+            .iter()
+            .any(|&b| host.value(b) != b.default_travel());
+        if r == 0 && own.rows() == 1 && !set {
+            continue;
         }
-        let h = (16.0 * s).max(13.0);
-        let (level, pan) = if named {
-            (64.0 * s, 52.0 * s)
+        let x = if r == 0 {
+            layout.output.left() - MIX / 2.0
         } else {
-            ((52.0 * s).max(44.0), (36.0 * s).max(30.0))
+            layout.gaps[span.last as usize + 1].from + MIX / 2.0
         };
-        let (level_box, pan_box) = if r == 0 {
-            // One over the other: beside each other they would lie across a branch's wire.
-            let at = camera.p(layout.output.center_bottom());
-            let row = |k: f32| {
-                let y = at.y + 8.0 * s + h / 2.0 + k * (h + 3.0);
-                Rect::from_center_size(pos2(at.x, y), vec2(level, h))
-            };
-            (row(0.0), row(1.0))
-        } else {
-            let (x, w) = layout.cols[span.last as usize];
-            let end = camera.p(pos2(x + w, layout.row_top(r) - 5.0));
-            let y = end.y - h / 2.0;
-            let pan_box = Rect::from_center_size(pos2(end.x - pan / 2.0, y), vec2(pan, h));
-            let x = pan_box.left() - 4.0 - level / 2.0;
-            (Rect::from_center_size(pos2(x, y), vec2(level, h)), pan_box)
-        };
+        let at = camera.p(pos2(x, layout.row_top(r) + UNIT / 2.0));
+        let id = id.with(("mix", path));
+
+        // Open while the pointer is on the mark or on the knobs, or turns one.
+        let hit = Rect::from_center_size(at, Vec2::splat((20.0 * s).max(18.0)));
+        let d = (DIAL * s).max(28.0);
+        // From the wire to a knob's centre, past the two lines of a stereo one.
+        let off = (SIDE + 3.0) * s + d / 2.0;
+        let panel = Rect::from_center_size(at, vec2(d + 8.0, 2.0 * off + d + 2.0 * CAPTION));
+        let was: bool = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        let turning = [level, pan]
+            .iter()
+            .any(|&b| ctx.is_being_dragged(id.with(b)));
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let on = pointer.is_some_and(|q| panel.union(hit).contains(q));
+        let open = answers && (turning || ui.rect_contains_pointer(hit) || was && on);
+        ui.data_mut(|d| d.insert_temp(id, open));
+        let k = ctx.animate_bool_with_time(id.with("open"), open, 0.14);
+
+        let ring = if set || open { ACCENT } else { GREY };
+        let (radius, value) = (MARK * s, host.value(level));
+        p.circle(at, radius, BLACK, Stroke::new(1.3_f32, ring));
+        let tip = at + turn(value) * (radius - 1.5);
+        p.line_segment([at, tip], Stroke::new(1.5_f32, WHITE));
+        if k == 0.0 {
+            continue;
+        }
         let mut from = 0.0;
         if let Some(lane) = wires.lane(r) {
             host.select(BlockId::new(BlockKind::Split, lane.split));
@@ -1578,24 +1609,35 @@ fn mixer(
                 from = amp_core::SplitMode::Sides.home(lane.right);
             }
         }
-        for (k, (rect, binding, name)) in [
-            (level_box, Binding::PathLevel(path as u8), "VOL"),
-            (pan_box, Binding::PathPan(path as u8), "PAN"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let name = if named { name } else { "" };
-            let id = id.with(("mix", path, k));
-            drag_value(ui, host, &p, rect, id, binding, from, name);
-        }
+        // They come out of the mark, over what is beside it.
+        egui::Area::new(id.with("knobs"))
+            .order(Order::Foreground)
+            .fixed_pos(panel.min)
+            .constrain(false)
+            .show(&ctx, |ui| {
+                ui.allocate_rect(panel, Sense::hover());
+                let mut p = ui.painter().clone();
+                p.multiply_opacity(k);
+                for (side, binding, name) in [(-1.0, level, "VOL"), (1.0, pan, "PAN")] {
+                    let c = at + vec2(0.0, side * off * (0.5 + 0.5 * k));
+                    let rect = Rect::from_center_size(c, Vec2::splat(d));
+                    let id = id.with(binding);
+                    dial(ui, host, &p, rect, id, binding, from, name, side);
+                }
+            });
     }
 }
 
-/// A value dragged sideways; a double click brings it back to its default. A pan is shown as
-/// where it takes a path that starts at `from`.
+/// Which way a knob at `v` (0 to 1) points.
+fn turn(v: f32) -> Vec2 {
+    Vec2::angled((-90.0 - SWEEP / 2.0 + v * SWEEP).to_radians())
+}
+
+/// A knob in outline, dragged up or down, with an arc for how far it is: a level's from its
+/// lowest, a pan's from the centre. Its name is over it or under it (`side`, −1 or 1), or its value
+/// under the pointer and once it is set. A pan is shown as where it takes a path that starts at `from`.
 #[allow(clippy::too_many_arguments)]
-fn drag_value(
+fn dial(
     ui: &mut Ui,
     host: &mut dyn Host,
     p: &Painter,
@@ -1604,65 +1646,54 @@ fn drag_value(
     binding: Binding,
     from: f32,
     name: &str,
+    side: f32,
 ) {
-    let response = ui
-        .interact(rect, id, Sense::click_and_drag())
-        .on_hover_text(if matches!(binding, Binding::PathPan(_)) {
-            "Pan of this row. Drag sideways, double click for the default"
-        } else {
-            "Volume of this row. Drag sideways, double click for the default"
-        });
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let default = binding.default_travel();
     let mut value = host.value(binding);
     if response.drag_started() {
         host.begin(binding);
     }
     if response.dragged() {
-        value = (value + response.drag_delta().x / 200.0).clamp(0.0, 1.0);
+        value = (value - response.drag_delta().y / DRAG_RANGE).clamp(0.0, 1.0);
         host.set(binding, value);
     }
     if response.drag_stopped() {
         host.end(binding);
     }
     if response.double_clicked() {
-        value = binding.default_travel();
+        value = default;
         gesture(host, binding, value);
     }
-    let edge = if response.hovered() || response.dragged() {
-        ACCENT
-    } else {
-        BORDER
-    };
-    p.rect_stroke(
-        rect,
-        CornerRadius::same(2),
-        Stroke::new(1.0_f32, edge),
-        StrokeKind::Inside,
-    );
+    let busy = response.hovered() || response.dragged();
     let scale = binding.scale();
-    let shown = if matches!(binding, Binding::PathPan(_)) {
-        scale.travel(amp_core::mix::pan_from(from, scale.plain(value)))
+    let (shown, rest) = if matches!(binding, Binding::PathPan(_)) {
+        let place = amp_core::mix::pan_from(from, scale.plain(value));
+        (scale.travel(place), 0.5)
     } else {
-        value
+        (value, 0.0)
     };
-    let font = (rect.height() * 0.62).min(10.0);
-    let (at, align) = if name.is_empty() {
-        (rect.center(), Align2::CENTER_CENTER)
+
+    let (c, r) = (rect.center(), rect.width() / 2.0 - 2.0);
+    p.circle_filled(c, r + 2.0, BLACK);
+    let arc = |a: f32, b: f32, stroke: Stroke| {
+        let points = (0..=32).map(|i| c + turn(egui::lerp(a..=b, i as f32 / 32.0)) * r);
+        p.add(Shape::line(points.collect(), stroke));
+    };
+    arc(0.0, 1.0, Stroke::new(2.0_f32, RULE));
+    arc(rest, shown, Stroke::new(2.0_f32, ACCENT));
+    let ring = if busy { ACCENT } else { WHITE };
+    p.circle_stroke(c, r - 4.5, Stroke::new(1.4_f32, ring));
+    let hand = [c + turn(shown) * (r * 0.25), c + turn(shown) * (r - 7.5)];
+    p.line_segment(hand, Stroke::new(1.8_f32, WHITE));
+
+    let text_at = c + vec2(0.0, side * (rect.height() + CAPTION) / 2.0);
+    let (text, font, ink) = if busy || value != default {
+        (scale.format(shown), FontId::monospace(10.0), WHITE)
     } else {
-        let at = rect.left_center() + vec2(font * 0.5, 0.0);
-        let small = FontId::proportional(font * 0.85);
-        p.text(at, Align2::LEFT_CENTER, name, small, GREY);
-        (
-            rect.right_center() - vec2(font * 0.5, 0.0),
-            Align2::RIGHT_CENTER,
-        )
+        (name.to_owned(), FontId::proportional(9.5), GREY)
     };
-    p.text(
-        at,
-        align,
-        scale.format(shown),
-        FontId::monospace(font),
-        WHITE,
-    );
+    p.text(text_at, Align2::CENTER_CENTER, text, font, ink);
 }
 
 /// Lines between two points of the chain, in its units.
