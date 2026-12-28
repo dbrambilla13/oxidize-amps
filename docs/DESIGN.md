@@ -119,7 +119,7 @@ compare the tone stacks' frequency responses and the non-linear stages' transfer
 dynamics within a tolerance.
 
 The Crunch is also checked whole, guitar to loudspeaker, on two hard palm mutes
-(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 6.1% of its RMS from
+(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 4.8% of its RMS from
 ngspice's, all of it from the phase inverter, which the netlist solves with its capacitors and its load
 and the engine with a table; with the older, static inverter on both sides it was 0.13%. The rest of the
 netlist has the model's own simplifications, so this checks the arithmetic, not the likeness to a
@@ -445,8 +445,7 @@ The first stage takes the guitar without a coupling capacitor.
   **Diodes / Tubes** switch changes the supply's source resistance (`PowerValues::tube_rectifier`,
   45 to 250 Ω, an estimate for two 5U4s): from the same transformer, B+ idles lower and sags more.
   Not on the drawing: the output transformer's impedance (2.2k, the SLO's) and the choke (5 H).
-  Left out: the effects loop, Bold / Spongy, EL34s, the phase inverter's 120 and
-  75 pF. Vintage is about 9 dB quieter than Modern at noon: the
+  Left out: the effects loop, Bold / Spongy, EL34s. Vintage is about 9 dB quieter than Modern at noon: the
   loudness rule holds for Modern, the default. Calibrated on NAM captures (CALIBRATION.md).
 - **Rectified Lead, orange channel** (DBR-294, `Chain::RECTIFIED_ORANGE` and `_CLEAN`): the same
   drawing's switching table says what each mode changes, always from the red channel's values.
@@ -552,48 +551,68 @@ amp, instead, clears the whole rig).
 feedback and presence. It runs at the oversampled rate, after the Master (an audio pot
 steeper than the Gain: about −30 dB at noon).
 
-- **Phase inverter** (`amp-core/src/inverter.rs`): a 12AX7 long-tailed pair solved as a
+- **Phase inverter** (`amp-core/src/inverter.rs`): a long-tailed pair (12AX7, on the Clean 12AT7) solved as a
   circuit (Koren for the plates, Dempwolf for the grids): two plates with different loads,
-  bias resistor and tail, the first grid driven through 47k (where its grid current flows).
+  bias resistor and tail, the first grid driven through what precedes it (where its grid current flows).
   The two outputs have different gains (the second is driven only by the tail) and different
   limits: one plate rises to B+ when its triode cuts off, the other falls only as far as the
   conducting triode and the tail allow.
-  - **Memory**: the second grid is grounded by 0.1 µF, whose 1M returns to the top of the tail. Loud
-    notes lift the tail and draw grid current, the capacitor wanders by up to 20 V and the pair stays
-    biased elsewhere until it lets go (about a second). The first grid's 22 nF does the same.
+  - **Memory**: the second grid hangs from the bottom of the tail by 0.1 µF, whose leak returns to the top. Loud
+    notes lift the tail and draw grid current, the capacitor wanders and the pair stays
+    biased elsewhere until it lets go (up to a second). The first grid's capacitor does the same.
+  - **Feedback** comes in under the tail, across a resistor that carries the pair's own current too
+    (`r_return`), so the second grid follows the cathodes a little and the pair gains less.
   - **Load**: the plates drive the power grids through their own impedance (Ra in parallel with the
-    triode's, about 40k) and a 5.6k stopper; a load on one plate also moves the other. Each step of
-    the output's Newton solves both grids together, a 2×2.
+    triode's, about 40k) and a stopper; a load on one plate also moves the other. Each step of
+    the output's Newton solves both grids together, a 2×2, with what hangs on them: the small
+    capacitors to ground, the one from plate to plate, and the Chime's Cut.
+  - **Highs**: what drives the first grid meets the triode's Miller capacitance, one pole in the loop.
   - **Table**: 513 points on an `asinh` grid of the signal by 15 rows, 2 V apart, of the second grid's
-    voltage: plates, the 2×2 of output resistances, cathode and grid. Within 0.7% of a much finer one on
-    every amp. Every amp in the process shares it (`PhaseInverter::shared`), so a style change
+    voltage: plates, the 2×2 of output resistances, cathode and grids. Within 0.6% of direct solves.
+    Every amp in the process shares it (`PhaseInverter::shared`), so a style change
     copies nothing. The load acts as linear around the table's point, and the capacitors move one
     sample late.
 
-  Against the whole circuit in ngspice (power amp of the 1959 alone, 0.3 s of a DI at Gain 5 and 10,
-  Master 5) the output is 8–12% off, where the static, unloaded table was about 40% off. What
-  each part was worth, left out alone: second grid's capacitor 33–40%, load 11–14%, the first
-  grid's leak to the tail 4–5%, electrode capacitances 3–4%. `r_leak` is 150k and not the drawing's 1M: with
-  1M the captures of a 1959, a Twin and an AC30 move 19 to 34% further away. Both leaks go
-  to the tail: taken to ground, the Twin's and the AC30's go 33 and 181% further.
+  Values, from the drawings on [el34world.com](https://el34world.com):
 
-  Cost: about 1% more CPU for the whole amp at noon, 8% with Gain and Master at 10, on average.
+  | | B+ | Plates | Bias / tail / return | In: source, capacitor | Coupling, stopper | Edges |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | British Crunch, Lead (1959 and 2203, 1988) | 340 V* | 82k / 100k | 470 / 10k / 4.5k | 82k, 22 nF | 22 nF, 5.6k | 47 pF across |
+  | American Clean (AB763), 12AT7 | 450 V | 82k / 100k | 470 / 22k / 90 | 120k, 1 nF | 100 nF, 1.5k | |
+  | British Chime (AC30/TB) | 275 V | 100k / 100k | 1.2k / 47k / 0 | 120k, 47 nF | 100 nF, 1.5k | Cut: 4.7 nF + 250k |
+  | Modern High Gain (5150, 1992) | 456 V | 82k / 100k | 470 / 10k / 4.2k | 140k, 22 nF | 47 nF, 2.2k | 100 pF a side |
+  | American Lead (SLO-100, 1996) | 340 V* | 82k / 100k | 470 / 10k / 4.2k | 82k, 20 nF | 47 nF, 2.2k | 47 pF across |
+  | California Lead (Mark IIC+) | 397 V | 82k / 91k | 470 / 22k / 4.5k | 1k, 47 nF | 100 nF, 2.2k | |
+  | Rectified Lead (RF-1F) | 422 V | 82k / 90k | 470 / 10k / 4.7k | 82k, 20 nF | 47 nF, 1.5k | 120 pF a side, 75 pF across |
+  | Bavarian Lead (hand-traced) | 340 V* | as the 1959 | | | 100 nF, 4.7k | 47 pF across |
 
-  It used to be a symmetric tanh (gain 27, ±70 V). A measurement replaced it: at Gain 5.9
-  and Master 8 the inverter's input exceeds half its swing in 60–70% of the samples, so it
-  is the main saturation at high volume.
+  \* Estimates: not on the drawing. The Boutique Crunch and the Boutique Lead have no reliable public
+  drawing and keep the 1959's values. On the California Lead the 47 nF across part of the return is left out.
+  Both grids' leaks are 1M as drawn (100k and 150k on the California Lead), **except on the four amps without a
+  Master**: 100k there (the Clean's first one stays 1M, or its 1 nF would lose the lows). With 1M their captures go 30
+  to 120% further away, while on the American Lead and the Boutique Lead it is a smaller leak that costs 28 to 118%. The
+  difference is `drive_db`: fitted, on those four it asks the inverter for hundreds of volts at Master 10 (up to
+  1000 on the Crunch), where no preamp gives a hundred, and that charges the capacitors far too much. For the same
+  reason the grid current is worked out for at most ±100 V of source. To take out when Master and `drive_db` are redone.
 
-  | | American Clean | British Crunch | British Chime |
-  | --- | --- | --- | --- |
-  | B+ | 420 V | 340 V | 300 V |
-  | Plates (inverting / non-inverting) | 82k / 100k | 82k / 100k | 100k / 100k |
-  | Bias / tail | 1k / 22k | 470 / 10k | 1k / 47k |
-  | Gain at rest, per side | −27 / +30 | −31 / +33 | −29 / +28 |
-  | Swing non-inverting / inverting | −108…+102 / −191…+95 V | −110…+121 / −159…+114 V | −64…+66 / −101…+66 V |
+  Against the whole power amp in ngspice, each with the values above and the tubes' strays (0.05 s of a DI, Gain and
+  Master 5, and Gain 10 on the amps without a Master): **0.2 to 1.5% off on every amp**. The inverter as it was, with one set of
+  typical values for most, was 8.7 to 45% off the drawings. At Gain and Master 8 the amps with a Master stay under 2%; the others would be
+  up to 8% off (the Clean 43%, driven with 800 V), but their Master does not move from noon.
+  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (4.4 and 2.4% on hard hits into clipping).
+  `spice/phase_inverter.cir` checks the pair alone at rest within 0.01 V, `spice/phase_inverter_sweep.cir` its curve within 0.1 V from
+  −40 to +40 V of input.
 
-  The Crunch is the 1959; Clean and Chime have typical values. Validated with ngspice
-  (`spice/phase_inverter.cir` for rest, `spice/phase_inverter_sweep.cir` for the curve):
-  rest within 0.01 V, curve within 0.1 V from −40 to +40 V of input.
+  Against the 102 captures (`score`, lower is nearer, nothing refitted to them but what this section says): Clean 29.4 → 26.8, Chime 32.8 → 31.0, Bavarian
+  22.1 → 21.8, Boutique Crunch 16.1 → 15.7, Crunch 37.7 → 37.4, the others within 0.5% except the Modern High Gain, about 2%
+  further on average. The Clean's two sources disagree: the 1971 Twin goes 3.6% further, the 1992 one 18% nearer.
+  More feedback brings the Modern's captures 3% nearer, but its amount comes from the resistors: left to the feedback's own step.
+
+  The pair now gains about 1.5 dB less at rest. `drive_db` makes it up where the captures agree or do not care (British,
+  American, Boutique, Rectified and Bavarian Lead), `level_db` elsewhere.
+
+  Cost: about 1% more CPU on average, at noon and with Gain and Master at 10 (Modern High Gain 7%).
+
 - **Coupling and grid current**: each side has its coupling capacitor and bias resistor.
   When the output grids pass the cathode they draw current, the capacitor charges and the
   bias shifts (blocking), then recovers. 50 pF a side stand for the grids' own capacitance and the
@@ -665,17 +684,16 @@ steeper than the Gain: about −30 dB at noon).
   computed from the open-loop gain at rest, so the gain reduction is the design's. The last
   step's tolerance is 0.1 mV plus 10⁻³ of the output, and the error left is about its square.
 - **Presence**: with feedback it reduces the feedback above 2 kHz (by up to 90%). On the
-  Chime, which has no feedback, it opens a treble-cut filter on the difference between the
-  inverter's two outputs (the Cut sits between the two plates): it is the Cut in reverse.
+  Chime, which has no feedback, it is the Cut in reverse: 4.7 nF and a 250k audio pot in series between
+  the two power grids, solved with them. Wired so that the Cut's travel starts slowly: the captures of
+  both channels are 5 to 11% nearer than the other way round.
   The 5150's is the drawing's network (`Presence::Shunt`): 0.133 µF and a 10k audio pot from the
   feedback's return point to ground, so the frequency moves with the knob (84 to 285 Hz) and most of
   the effect is above 5.
 - **Modern High Gain**: 4× 6L6GC, 496 V (measured on one, not on the drawing), 400 Ω and 50 µF to the
   screens, 100 Ω on each, 47 nF coupling, 165 µF reservoir. Feedback 8.6 dB, worked out from 39k
   into 4.7k off the 8 Ω tap and our open-loop gain. Not on the drawing: Raa (2k), idle (18.5 mA, cold
-  as these amps are known to run), the transformer's core (the Twin's). The inverter's Miller
-  capacitance behind its 100k and the 100 pF at the power grids are one 160 pF at V3A's plate:
-  without them the edges at Gain and Master 10 made the output solve three times slower.
+  as these amps are known to run), the transformer's core (the Twin's).
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
@@ -832,7 +850,7 @@ beyond. The distance in dynamics falls from 3.8 to 1.2 dB, the tone distance ris
 0.67 to 1.0 dB for about 1.5 dB more treble, which does not come from the feedback (the fit
 leaves it at 8 dB). The bloat measurements below predate this fit.
 
-**Lead, why −4 dB**: the saturated preamp already gives its full swing. With +4 dB, like
+**Lead, why −4 dB** (−2.5 since the inverter with its own values gains 1.5 dB less): the saturated preamp already gives its full swing. With +4 dB, like
 the Crunch, the power amp saturated already at Master 5 and the bass bloated more than on
 the Crunch. Bloat measurement (test `british_lead_keeps_the_bass_tighter_than_the_crunch`):
 palm-muted low E, attack (first 15 ms) divided by 40–80 ms, above 600 Hz minus below

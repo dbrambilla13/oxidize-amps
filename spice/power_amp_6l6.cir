@@ -1,0 +1,98 @@
+* The whole power amp of PowerValues::AMERICAN_CLEAN in one circuit: phase inverter with its capacitors and
+* its feedback, coupling, power tubes, transformer, supply and loudspeaker, Presence at noon. The numbers
+* with many digits (bias, feedback factor, idle currents) are the engine's own. The input is two
+* palm-muted low E's, made up, loud enough to clip: the same as in the test.
+* Run: ngspice -b spice/power_amp_6l6.cir
+* power_amp_6l6.txt holds v(h), the half-primary voltage, every 0.125 ms: read by
+* `whole_power_amp_matches_ngspice` in amp-core/src/power.rs.
+.param gg=6.06e-4 cg=13.9 xi=1.354
+.param mu=60
+.param ex=1.35
+.param kg1=460
+.param kp=300
+.param kvb=300
+.func sp(x) {max(x,0)+ln(1+exp(-abs(x)))}
+.func e1(vgk,vpk) {vpk/kp*sp(kp*(1/mu+vgk/sqrt(kvb+vpk*vpk)))}
+.func ikx(vg,vp,vs) {pwr(vs/34.14*sp(34.14*(1/10.479+(vg+vp/73.701)/vs)),1.4278)/614.98*(1-0.42561*exp(-20.328*vp/vs))}
+.func ofx(vg,vp,vs) {ikx(vg,vp,vs)*0.952423*(1-exp(-vp/4.0264))+1e-15}
+.func lmx(vp) {0.0041218*vp+1e-15}
+.func hit(t) {t > 0 ? 12*(1-exp(-t/0.5m))*exp(-t/30m)*(sin(w*t)+sin(2*w*t)/2+sin(3*w*t)/3+sin(4*w*t)/4+sin(5*w*t)/5+sin(6*w*t)/6) : 0}
+.param w=517.8
+bin in 0 v = hit(time-5m)+hit(time-55m)
+bfb fb 0 v = 0.05248781917258459*(v(fl)+0.55*(v(h)-v(fl)))
+rfl h2 fl 1k
+cfl fl 0 7.957747154594767e-08
+eh2 h2 0 h 0 1
+rret f fb 90.0
+cff f 0 100p
+cpi in uu 1e-09
+rlk uu tt 1000000.0
+rsp uu gi 120000.0
+rbias kp tt 470.0
+rt tt f 22000.0
+rg2 gn tt 100000.0
+cg2 gn f 1e-07
+b_bi bi 0 v = 450.0+0
+rinv bi pinv 82000.0
+rnon bi pnon 100000.0
+bpi pinv kp i = 2/kg1*pwr(max(e1(v(gi,kp),max(v(pinv,kp),0)),0),ex)
+bgi gi kp i = gg*pwr(sp(cg*v(gi,kp))/cg,xi)
+cgpi gi pinv 1.5p
+cgki gi kp 2.2p
+cpki pinv kp 0.5p
+bpn pnon kp i = 2/kg1*pwr(max(e1(v(gn,kp),max(v(pnon,kp),0)),0),ex)
+bgn gn kp i = gg*pwr(sp(cg*v(gn,kp))/cg,xi)
+cgpn gn pnon 1.5p
+cgkn gn kp 2.2p
+cpkn pnon kp 0.5p
+cs1 kp 0 5p
+cca pnon ya 1e-07
+rsa_ ya ga 1500.0
+rba ya vb 220000.0
+ccb pinv yb 1e-07
+rsb_ yb gb 1500.0
+rbb yb vb 220000.0
+vb vb 0 -57.33499389004375
+vkk kk 0 0
+biga ga 0 i = sp(10*v(ga,kk))/15000
+cgga ga 0 50p
+bigb gb 0 i = sp(10*v(gb,kk))/15000
+cggb gb 0 50p
+bvaa vaa 0 v = max(v(bp)-v(h)-v(kk),0)
+bofa ofa 0 v = 100*ofx(v(ga,kk),v(vaa),v(sa))
+bipa ipa 0 v = 1.0*v(ofa)*pwr(1+pwr(v(ofa)/100/lmx(v(vaa)),8),-0.125)
+bisa isa 0 v = max(1.0*100*ikx(v(ga,kk),v(vaa),v(sa))-v(ipa),0)
+bssa sa 0 v = v(scx)-v(kk)
+bvab vab 0 v = max(v(bp)+v(h)-v(kk),0)
+bofb ofb 0 v = 100*ofx(v(gb,kk),v(vab),v(sb))
+bipb ipb 0 v = 0.75*v(ofb)*pwr(1+pwr(v(ofb)/100/lmx(v(vab)),8),-0.125)
+bisb isb 0 v = max(0.75*100*ikx(v(gb,kk),v(vab),v(sb))-v(ipb),0)
+bssb sb 0 v = v(scx)-v(kk)
+cs7 h 0 20p
+gh 0 h ipa ipb 0.02
+rre h n1 406.25
+lle n1 n2 0.0375
+rr2 n1 n2 1875.0
+rrm n2 0 2187.5
+llm n2 0 1.1605047933784034
+ccm n2 0 2.182696362403136e-06
+gfl 0 flx h 0 1
+cflx flx 0 1 ic=0.057812422248207936
+rflx flx 0 1e9
+bmag h 0 i = v(flx)/6.25*(1+pwr(abs(v(flx))/1.6976527263135504,4))
+bch 0 bp i = max((462.7193799393757-v(bp))/40.0,0)
+cres bp 0 7e-05 ic=460.0
+bpl bp 0 i = 0.02*(v(ipa)+v(ipb))
+bsx scx 0 v = v(bp)-10.0
+bsl bp 0 i = 0.02*(v(isa)+v(isb))
+.nodeset v(bp)=460.0 v(scx)=450.0 v(sa)=430.0 v(sb)=430.0 v(kp)=40 v(gi)=38 v(gn)=38 v(uu)=38 v(tt)=39 v(pinv)=292.5 v(pnon)=292.5 v(ga)=-57.33499389004375 v(gb)=-57.33499389004375 v(ya)=-57.33499389004375 v(yb)=-57.33499389004375 v(flx)=0.057812422248207936 v(h)=0 v(kk)=0.0
+.options reltol=0.001 abstol=1e-10 vntol=1e-4 itl4=500 gmin=1e-13 method=trap
+.control
+set wr_singlescale
+set numdgt=9
+save h
+tran 5.2e-06 0.1 0 5.2e-06
+wrdata power_amp_6l6_run.txt v(h)
+quit
+.endc
+.end
