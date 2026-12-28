@@ -338,6 +338,18 @@ The first stage takes the guitar without a coupling capacitor.
   cycle and the second harmonic rose to −3 dB from the fundamental, against the profile's
   −22…−33 dB (measured with `amp-cli probe`, see [CALIBRATION.md](CALIBRATION.md)). Now at
   880 Hz and −18 dBFS it is at −17 dB.
+- **The Gain pot after the stack** (Twin, Express, Mark IIC+, Ecstasy clean): the pot is the stack's load,
+  with the Bright capacitor round its top and the second grid straight on its wiper, so the three are one
+  7-node circuit (`ToneStackValues::gain_pot`). Grid current goes back into it as on the Crunch
+  (`ToneStack::open_circuit`, `commit`). It costs no more than the ideal divider it replaced (until December 2026),
+  which had no memory, left the stack's impedance out of the Bright and put a 22 nF and 68k of its own before
+  the grid, which these amps do not have. The **Chime** has the Vox drawing's 500 pF, 500k and 100 pF
+  in a `Volume` network. All five match ngspice within 0.01 dB and 0.3 V on a loud hit (`spice/gain_pots.cir`).
+  Against the captures (`score`): Chime 20.8 → 17.9, 2C+ lead 24.2 → 19.3, its rhythm 20.1 → 19.7, Twin
+  32.2 → 23.4. The Twin's part comes from the pot's curve: one circuit has one curve, the audio one that a
+  reissue's level at Volume 4 to 10 gives, where the divider was linear (fitted to the drive) with an audio one for the
+  Bright alone. Volume 10 drives the power amp as before, lower settings less. The Express has no captures at
+  hand and its drawing was not found again: the grid straight on the wiper is assumed (some builders add a stopper).
 - **Crunch, jumped inputs** ("Jumped inputs" option, off by default): the guitar also goes
   to the normal channel, as with the jumper between the 1959's inputs. Its triode has an
   820 Ω cathode fully bypassed (250 µF), couples through 22 nF to its 1M volume and the
@@ -496,10 +508,9 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
   theirs always in, in the volume network. On
   channels with a `Chain::volume` network the capacitor joins the network
   (`Volume::set_bright`): the Small Box's channel 1 (off, 100 or 500 pF), the SLO's normal channel and the 5150's rhythm one (470 pF).
-  Checked on NAM captures of a Twin reissue, Bright on and off: at Volume 10 no change, at 8
-  about +5 dB at 8 kHz. Our Twin's Volume is linear (`gain_taper`, fitted to the drive of a 1971
-  one), which gave only +1 dB, so the capacitor follows the pot's own audio curve
-  (`BrightSwitch::taper`), fitted to the level of the same captures at Volume 4, 6, 8 and 10.
+  On amps whose stack comes before the pot it is part of the stack's circuit
+  (`ToneStack::set_bright`). Checked on NAM captures of a Twin reissue, Bright on and off: at Volume 10
+  no change, at 8 about +5 dB at 8 kHz, as ours.
 - **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and,
   with 22k, the 5150, whose manual gives the high input twice the gain). It also loads the pickup (136k
   against 1M), which a DI recorded into a high impedance cannot show: left out. The 2203's skips
@@ -1208,7 +1219,7 @@ saved in presets. With it off the lamp stays dark.
 bass), each with its own values. The circuit is solved by nodes: trapezoidal capacitors,
 that is the bilinear transform of the analog circuit. The matrix depends only on the knobs:
 its inverse is recomputed when a knob moves (at most every 16 internal samples) and each
-sample costs a 6×6 matrix-vector product. The capacitors' state stays, so turning a knob
+sample costs a 7×7 matrix-vector product (the seventh node is the wiper of the Gain pot that loads some stacks). The capacitors' state stays, so turning a knob
 does not click. It runs at the oversampled rate: no bilinear warping in the audio band.
 
 | | American Clean | British Crunch | British Chime |

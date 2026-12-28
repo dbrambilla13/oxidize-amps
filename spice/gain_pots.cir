@@ -1,0 +1,88 @@
+* The Gain pot of five amps down to the second grid, Bass 7, Mid 3, Treble 6, Bright in:
+* read by `gain_pots_match_ngspice` in amp-core/src/chain.rs. Four hang it on the tone stack that the first plate drives (Chain::AMERICAN_CLEAN,
+* BOUTIQUE_CRUNCH, CALIFORNIA_LEAD, BAVARIAN_CLEAN); the British Chime couples it to the plate through 500 pF.
+* The grid sits straight on the wiper, so its current goes back into the pot and the stack.
+* ac, Gain at 5: from the plate's source to the unloaded wiper, in dB. tran, Gain at 8: the second plate,
+* in volts, with a 0.5 V pilot at 1 kHz and an 80 V, 110 Hz hit at 50 ms.
+* Run: ngspice -b spice/gain_pots.cir
+.param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300 gg=6.06e-4 cg=13.9 xi=1.354
+.func sp(x) {max(x,0)+ln(1+exp(-abs(x)))}
+.func e1(vgk,vpk) {vpk/kp*sp(kp*(1/mu+vgk/sqrt(kvb+vpk*vpk)))}
+
+* Source, stack with every pot's two parts, Gain pot with the Bright capacitor. e = 10 ohm at each end.
+.subckt stack in w rs=38k rsl=100k ct=250p cb=100n cm=47n tt=1 tb=1 bas=1 mid=1 gt=1 gb=1 cbr=1p
+rs in n {rs}
+ct n t {ct}
+rtt t o {tt+10}
+rtb o a {tb+10}
+rsl n x {rsl}
+cb x a {cb}
+cm x m {cm}
+rb a m {bas+10}
+rm m 0 {mid+10}
+rgt o w {gt+10}
+rgb w 0 {gb+10}
+cbr o w {cbr}
+.ends
+.subckt chime in w gt=1 gb=1
+rs in n 49k
+cc n o 500p
+rgt o w {gt+10}
+rgb w 0 {gb+10}
+cbr o w 100p
+.ends
+.subckt tube g p b=250 ra=100k rk=1.5k ck=25u
+vb b 0 {b}
+ra b p {ra}
+rk k 0 {rk}
+ck k 0 {ck}
+bp p k i = 2/kg1*pwr(max(e1(v(g,k),max(v(p,k),0)),0),ex)
+bg g k i = gg*pwr(sp(cg*v(g,k))/cg,xi)
+cgp g p 1.7p
+cgk g k 1.6p
+cpk p k 0.46p
+.ends
+
+vin in 0 ac 1
+bhit hit 0 v = 0.5*sin(6283.185*time) + (time>0.05 ? 80*exp(-(time-0.05)/0.04)*sin(691.15*(time-0.05)) : 0)
+xltw in ltw stack rs=38k rsl=100k ct=250p cb=100n cm=47n tt=209479.34 tb=40520.657 bas=64606.319 mid=342.1491 gt=817256 gb=182744 cbr=120p
+xstw hit gtw stack rs=38k rsl=100k ct=250p cb=100n cm=47n tt=209479.34 tb=40520.657 bas=64606.319 mid=342.1491 gt=474441.82 gb=525558.18 cbr=120p
+xttw gtw ptw tube b=250 ra=100k rk=1.5k ck=25u
+xlex in lex stack rs=38k rsl=33k ct=470p cb=22n cm=22n tt=100000 tb=150000 bas=64606.319 mid=1710.7455 gt=900000 gb=100000 cbr=500p
+xsex hit gex stack rs=38k rsl=33k ct=470p cb=22n cm=22n tt=100000 tb=150000 bas=64606.319 mid=1710.7455 gt=592065.81 gb=407934.19 cbr=500p
+xtex gex pex tube b=250 ra=100k rk=1.5k ck=0.68u
+xlmk in lmk stack rs=36.5k rsl=100k ct=250p cb=100n cm=47n tt=209479.34 tb=40520.657 bas=64606.319 mid=342.1491 gt=900000 gb=100000 cbr=180p
+xsmk hit gmk stack rs=36.5k rsl=100k ct=250p cb=100n cm=47n tt=209479.34 tb=40520.657 bas=64606.319 mid=342.1491 gt=592065.81 gb=407934.19 cbr=180p
+xtmk gmk pmk tube b=338.2 ra=50k rk=1.5k ck=22u
+xleu in leu stack rs=38k rsl=100k ct=220p cb=100n cm=47n tt=209479.34 tb=40520.657 bas=64606.319 mid=855.37276 gt=900000 gb=100000 cbr=220p
+xseu hit geu stack rs=38k rsl=100k ct=220p cb=100n cm=47n tt=209479.34 tb=40520.657 bas=64606.319 mid=855.37276 gt=592065.81 gb=407934.19 cbr=220p
+xteu geu peu tube b=340 ra=100k rk=1.5k ck=22u
+xlch in lch chime gt=325834.26 gb=174165.74
+xsch hit gch chime gt=155140.62 gb=344859.38
+xtch gch pch tube b=250 ra=220k rk=1.5k ck=25u
+.options reltol=1e-5
+.control
+ac lin 1 100 100
+print vdb(ltw) vdb(lex) vdb(lmk) vdb(leu) vdb(lch)
+ac lin 1 1000 1000
+print vdb(ltw) vdb(lex) vdb(lmk) vdb(leu) vdb(lch)
+ac lin 1 5000 5000
+print vdb(ltw) vdb(lex) vdb(lmk) vdb(leu) vdb(lch)
+tran 5.208333u 0.1 0 5.208333u
+meas tran min_tw min v(ptw) from=50m to=60m
+meas tran max_tw max v(ptw) from=50m to=60m
+meas tran avg_tw avg v(ptw) from=90m to=100m
+meas tran min_ex min v(pex) from=50m to=60m
+meas tran max_ex max v(pex) from=50m to=60m
+meas tran avg_ex avg v(pex) from=90m to=100m
+meas tran min_mk min v(pmk) from=50m to=60m
+meas tran max_mk max v(pmk) from=50m to=60m
+meas tran avg_mk avg v(pmk) from=90m to=100m
+meas tran min_eu min v(peu) from=50m to=60m
+meas tran max_eu max v(peu) from=50m to=60m
+meas tran avg_eu avg v(peu) from=90m to=100m
+meas tran min_ch min v(pch) from=50m to=60m
+meas tran max_ch max v(pch) from=50m to=60m
+meas tran avg_ch avg v(pch) from=90m to=100m
+.endc
+.end

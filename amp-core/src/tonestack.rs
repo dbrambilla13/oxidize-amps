@@ -11,19 +11,25 @@
 //!                  └──────C3 (X–M)──────┘
 //! ```
 //!
+//! On amps whose first plate drives the stack, Rload is the Gain pot itself
+//! ([`ToneStackValues::gain_pot`]): one circuit, down to the grid that hangs on its wiper.
+//!
 //! Capacitors are trapezoidal companion models, so the digital stack is the bilinear transform
 //! of the analog one. The nodal matrix depends only on the knobs: its inverse is recomputed when
-//! a knob moves, and each sample costs one 6×6 matrix-vector product.
+//! a knob moves, and each sample costs one 7×7 matrix-vector product.
 
 use crate::Archetype;
 
-const NODES: usize = 6;
+const NODES: usize = 7;
 const IN: usize = 0;
 const TOP: usize = 1;
 const OUT: usize = 2;
 const A: usize = 3;
 const X: usize = 4;
 const M: usize = 5;
+/// The Gain pot's wiper; tied to ground without one.
+const W: usize = 6;
+const CAPS: usize = 4;
 /// End resistance of a pot, so no branch ever has zero ohms.
 const POT_END_OHMS: f64 = 10.0;
 
@@ -63,6 +69,10 @@ pub struct ToneStackValues {
     pub mid: (f64, Taper),
     /// What the stack drives: the next volume pot or grid.
     pub load: f64,
+    /// The Gain pot, from the output to ground, instead of `load`. The next grid hangs straight
+    /// on its wiper, and the Bright switch's capacitor ([`ToneStack::set_bright`]) goes round its
+    /// top part.
+    pub gain_pot: Option<(f64, Taper)>,
     /// A Presence knob here instead of in the power amp's feedback.
     pub presence: Option<PresenceShunt>,
     /// The Mid pot as three terminals, with this resistor from its top to ground: `c_mid` on the
@@ -99,6 +109,8 @@ impl ToneStackValues {
         bass: (250e3, Taper::Log),
         mid: (10e3, Taper::Log),
         load: 1e6,
+        // The curve is fitted to the level of NAM captures of a reissue at Volume 4, 6, 8 and 10.
+        gain_pot: Some((1e6, Taper::Curve(20.0))),
         presence: None,
         mid_top: None,
         input_shunt: None,
@@ -115,6 +127,7 @@ impl ToneStackValues {
         bass: (1e6, Taper::Log),
         mid: (25e3, Taper::Log),
         load: 1e6,
+        gain_pot: None,
         presence: None,
         mid_top: None,
         input_shunt: None,
@@ -132,6 +145,7 @@ impl ToneStackValues {
         bass: (1e6, Taper::Log),
         mid: (20e3, Taper::Linear),
         load: 1e6,
+        gain_pot: None,
         presence: None,
         mid_top: None,
         input_shunt: None,
@@ -154,6 +168,7 @@ impl ToneStackValues {
         treble: (250e3, Taper::Linear),
         bass: (250e3, Taper::Log),
         mid: (50e3, Taper::Log),
+        gain_pot: Some((1e6, Taper::Log)),
         ..Self::BRITISH_CRUNCH
     };
 
@@ -183,6 +198,7 @@ impl ToneStackValues {
     /// driven by the first triode's 150k plate, into the 1M Volume 1.
     pub const CALIFORNIA_LEAD: Self = Self {
         source: 36.5e3,
+        gain_pot: Some((1e6, Taper::Log)),
         ..Self::AMERICAN_CLEAN
     };
 
@@ -224,6 +240,7 @@ impl ToneStackValues {
     pub const BAVARIAN_CLEAN: Self = Self {
         c_treble: 220e-12,
         mid: (25e3, Taper::Log),
+        gain_pot: Some((1e6, Taper::Log)),
         ..Self::AMERICAN_CLEAN
     };
 
@@ -245,7 +262,11 @@ impl ToneStackValues {
     }
 
     /// Resistors (node, other node or ground, ohms) for knobs in `0..=1`.
-    fn resistors(&self, bass: f64, mid: f64, treble: f64) -> [(usize, Option<usize>, f64); 9] {
+    fn resistors(
+        &self,
+        [bass, mid, treble]: [f64; 3],
+        gain: f64,
+    ) -> [(usize, Option<usize>, f64); 11] {
         let pot = |(ohms, taper): (f64, Taper), knob: f64| ohms * taper.fraction(knob);
         let t = pot(self.treble, treble);
         let bass = pot(self.bass, bass) + POT_END_OHMS;
@@ -260,25 +281,36 @@ impl ToneStackValues {
             }
             None => (bass, f64::INFINITY, f64::INFINITY),
         };
+        let (load, top, bottom) = match self.gain_pot {
+            Some((ohms, taper)) => {
+                let bottom = ohms * taper.fraction(gain);
+                let top = ohms - bottom + POT_END_OHMS;
+                (f64::INFINITY, top, bottom + POT_END_OHMS)
+            }
+            None => (self.load, f64::INFINITY, 1.0),
+        };
         [
             (IN, None, self.source),
             (TOP, Some(OUT), self.treble.0 - t + POT_END_OHMS),
             (OUT, Some(A), t + POT_END_OHMS),
-            (OUT, None, self.load),
+            (OUT, None, load),
             (IN, Some(X), self.slope),
             (A, Some(M), a_m),
             (M, None, mid),
             (A, None, a_gnd),
             (M, None, m_gnd),
+            (OUT, Some(W), top),
+            (W, None, bottom),
         ]
     }
 
     /// Capacitors (node, node, farads).
-    fn capacitors(&self) -> [(usize, usize, f64); 3] {
+    fn capacitors(&self, bright: f64) -> [(usize, usize, f64); CAPS] {
         [
             (IN, TOP, self.c_treble),
             (X, A, self.c_bass),
             (X, M, self.c_mid),
+            (OUT, W, self.gain_pot.map_or(0.0, |_| bright)),
         ]
     }
 
@@ -287,24 +319,26 @@ impl ToneStackValues {
     pub fn analog_response(&self, bass: f64, mid: f64, treble: f64, hz: f64) -> (f64, f64) {
         let mut i = [0.0; 2 * NODES];
         i[IN] = 1.0 / self.source;
-        let v = self.solve_ac([bass, mid, treble], hz, i);
+        let v = self.solve_ac([bass, mid, treble], (1.0, 0.0), hz, i);
         let (re, im) = (v[OUT], v[OUT + NODES]);
         (re.hypot(im), im.atan2(re))
     }
 
-    /// Magnitude of the output impedance at `hz`, with the source at AC ground: what drives the
-    /// next grid when the stack comes before a gain stage.
-    pub fn output_impedance(&self, bass: f64, mid: f64, treble: f64, hz: f64) -> f64 {
+    /// Analog gain from the source voltage to the grid on the Gain pot's wiper, for the Gain knob
+    /// and the Bright capacitor in farads. For tests.
+    #[cfg(test)]
+    pub(crate) fn grid_gain(&self, tone: [f64; 3], gain: f64, bright: f64, hz: f64) -> f64 {
         let mut i = [0.0; 2 * NODES];
-        i[OUT] = 1.0;
-        let v = self.solve_ac([bass, mid, treble], hz, i);
-        v[OUT].hypot(v[OUT + NODES])
+        i[IN] = 1.0 / self.source;
+        let v = self.solve_ac(tone, (gain, bright), hz, i);
+        v[W].hypot(v[W + NODES])
     }
 
     /// Node voltages (real parts, then imaginary parts) for real current injections `i` at `hz`.
     fn solve_ac(
         &self,
-        [bass, mid, treble]: [f64; 3],
+        tone: [f64; 3],
+        (gain, bright): (f64, f64),
         hz: f64,
         i: [f64; 2 * NODES],
     ) -> [f64; 2 * NODES] {
@@ -313,10 +347,10 @@ impl ToneStackValues {
         let mut m = [[0.0; 2 * NODES]; 2 * NODES];
         let mut g = [[0.0; NODES]; NODES];
         let mut b = [[0.0; NODES]; NODES];
-        for (p, q, ohms) in self.resistors(bass, mid, treble) {
+        for (p, q, ohms) in self.resistors(tone, gain) {
             stamp(&mut g, p, q, 1.0 / ohms);
         }
-        for (p, q, farads) in self.capacitors() {
+        for (p, q, farads) in self.capacitors(bright) {
             stamp(&mut b, p, Some(q), w * farads);
         }
         if let Some(shunt) = self.presence {
@@ -383,12 +417,17 @@ pub struct ToneStack {
     values: ToneStackValues,
     sample_rate: f64,
     knobs: [f64; 3],
-    /// [`ToneStackValues::output_impedance`] at the current knobs, at 1 kHz.
-    output_impedance: f64,
+    gain: f64,
+    /// The Bright switch's capacitor, in farads.
+    bright: f64,
     inverse: [[f64; NODES]; NODES],
     /// Companion conductance and history current of each capacitor.
-    gc: [f64; 3],
-    history: [f64; 3],
+    gc: [f64; CAPS],
+    history: [f64; CAPS],
+    /// Node voltages of the sample in progress with no grid current.
+    v: [f64; NODES],
+    shunt_rest: f64,
+    in_rest: f64,
     presence: f64,
     /// The Presence branch's conductance (0 without one), half a sample over its capacitance,
     /// and its state: the capacitor's voltage and current.
@@ -409,10 +448,14 @@ impl ToneStack {
             values,
             sample_rate,
             knobs: [0.5; 3],
-            output_impedance: 0.0,
+            gain: 0.5,
+            bright: 0.0,
             inverse: [[0.0; NODES]; NODES],
-            gc: [0.0; 3],
-            history: [0.0; 3],
+            gc: [0.0; CAPS],
+            history: [0.0; CAPS],
+            v: [0.0; NODES],
+            shunt_rest: 0.0,
+            in_rest: 0.0,
             presence: 0.5,
             shunt_g: 0.0,
             shunt_z: 0.0,
@@ -429,11 +472,37 @@ impl ToneStack {
 
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
-        for (gc, (_, _, farads)) in self.gc.iter_mut().zip(self.values.capacitors()) {
-            *gc = 2.0 * farads * sample_rate;
+        self.set_capacitors();
+        self.reset();
+    }
+
+    fn set_capacitors(&mut self) {
+        let capacitors = self.values.capacitors(self.bright);
+        for (gc, (_, _, farads)) in self.gc.iter_mut().zip(capacitors) {
+            *gc = 2.0 * farads * self.sample_rate;
         }
         self.rebuild();
-        self.reset();
+    }
+
+    /// The capacitor round the top of the Gain pot, zero for none. Ramp it: a jump clicks.
+    pub fn set_bright(&mut self, farads: f64) {
+        if farads != self.bright {
+            self.bright = farads;
+            let before = self.gc[CAPS - 1];
+            self.set_capacitors();
+            // The voltage on it stays.
+            if before > 0.0 {
+                self.history[CAPS - 1] *= self.gc[CAPS - 1] / before;
+            }
+        }
+    }
+
+    /// The Gain knob, in `0..=1`. Nothing without [`ToneStackValues::gain_pot`].
+    pub fn set_gain(&mut self, knob: f64) {
+        if self.values.gain_pot.is_some() && knob != self.gain {
+            self.gain = knob;
+            self.rebuild();
+        }
     }
 
     /// Switch to other component values. Clears the state.
@@ -464,24 +533,23 @@ impl ToneStack {
     }
 
     pub fn reset(&mut self) {
-        self.history = [0.0; 3];
+        self.history = [0.0; CAPS];
         (self.shunt_v, self.shunt_i) = (0.0, 0.0);
         (self.in_v, self.in_i) = (0.0, 0.0);
     }
 
-    /// The stack's output impedance at the current knobs ([`ToneStack::set_knobs`]).
-    pub fn output_impedance(&self) -> f64 {
-        self.output_impedance
+    /// The circuit's resistance seen from the grid on the Gain pot's wiper within one sample: what
+    /// its current works against ([`ToneStack::open_circuit`]).
+    pub fn grid_resistance(&self) -> f64 {
+        self.inverse[W][W]
     }
 
     fn rebuild(&mut self) {
-        let [bass, mid, treble] = self.knobs;
-        self.output_impedance = self.values.output_impedance(bass, mid, treble, 1e3);
         let mut g = [[0.0; NODES]; NODES];
-        for (p, q, ohms) in self.values.resistors(bass, mid, treble) {
+        for (p, q, ohms) in self.values.resistors(self.knobs, self.gain) {
             stamp(&mut g, p, q, 1.0 / ohms);
         }
-        for (&gc, (p, q, _)) in self.gc.iter().zip(self.values.capacitors()) {
+        for (&gc, (p, q, _)) in self.gc.iter().zip(self.values.capacitors(self.bright)) {
             stamp(&mut g, p, Some(q), gc);
         }
         (self.shunt_g, self.shunt_z) = self.values.presence.map_or((0.0, 0.0), |shunt| {
@@ -507,31 +575,49 @@ impl ToneStack {
     /// One sample: source voltage in, output voltage out.
     #[inline]
     pub fn process(&mut self, vin: f64) -> f64 {
-        let caps = self.values.capacitors();
+        self.open_circuit(vin);
+        self.commit(0.0);
+        self.v[OUT]
+    }
+
+    /// Start a sample: the voltage on the Gain pot's wiper with no grid current. With grid current
+    /// `ig` it sits at `v − grid_resistance · ig`; end the sample with [`ToneStack::commit`].
+    #[inline]
+    pub fn open_circuit(&mut self, vin: f64) -> f64 {
         let mut i = [0.0; NODES];
         i[IN] = vin / self.values.source;
-        for (&j, &(p, q, _)) in self.history.iter().zip(&caps) {
+        for (&j, &(p, q, _)) in self.history.iter().zip(&self.values.capacitors(0.0)) {
             i[p] += j;
             i[q] -= j;
         }
         // The Presence branch: a resistor and a trapezoidal capacitor in series.
-        let shunt_rest = self.shunt_v + self.shunt_z * self.shunt_i;
-        i[OUT] += self.shunt_g * shunt_rest;
-        let in_rest = self.in_v + self.in_z * self.in_i;
-        i[IN] += self.in_g * in_rest;
-        let mut v = [0.0; NODES];
-        for (vr, row) in v.iter_mut().zip(&self.inverse) {
-            *vr = row.iter().zip(&i).map(|(a, b)| a * b).sum();
+        self.shunt_rest = self.shunt_v + self.shunt_z * self.shunt_i;
+        i[OUT] += self.shunt_g * self.shunt_rest;
+        self.in_rest = self.in_v + self.in_z * self.in_i;
+        i[IN] += self.in_g * self.in_rest;
+        for (v, row) in self.v.iter_mut().zip(&self.inverse) {
+            *v = row.iter().zip(&i).map(|(a, b)| a * b).sum();
         }
+        self.v[W]
+    }
+
+    /// End the sample with `ig` amps flowing out of the wiper into the tube: the current goes back
+    /// through the pot and charges the stack's capacitors.
+    #[inline]
+    pub fn commit(&mut self, ig: f64) {
+        for (v, row) in self.v.iter_mut().zip(&self.inverse) {
+            *v -= row[W] * ig;
+        }
+        let v = &self.v;
+        let caps = self.values.capacitors(0.0);
         for ((j, &gc), &(p, q, _)) in self.history.iter_mut().zip(&self.gc).zip(&caps) {
             // Trapezoidal rule: next history = 2·G·v − history.
             *j = 2.0 * gc * (v[p] - v[q]) - *j;
         }
-        self.shunt_i = self.shunt_g * (v[OUT] - shunt_rest);
-        self.shunt_v = shunt_rest + self.shunt_z * self.shunt_i;
-        self.in_i = self.in_g * (v[IN] - in_rest);
-        self.in_v = in_rest + self.in_z * self.in_i;
-        v[OUT]
+        self.shunt_i = self.shunt_g * (v[OUT] - self.shunt_rest);
+        self.shunt_v = self.shunt_rest + self.shunt_z * self.shunt_i;
+        self.in_i = self.in_g * (v[IN] - self.in_rest);
+        self.in_v = self.in_rest + self.in_z * self.in_i;
     }
 }
 
