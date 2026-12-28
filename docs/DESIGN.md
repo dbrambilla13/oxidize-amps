@@ -1415,7 +1415,11 @@ grey). This is where the chain is arranged. There are no
 columns or rows to manage: a **+** opens the room it needs. It shows only near the pointer (and all of
 them while a block is dragged): on a wire it opens a column right there, on whichever side of a branch's
 split or merge it sits; under a block it opens a branch in parallel with that block, right under its row,
-even between two rows ("Dry signal" leaves it empty). Its menu has a submenu of models per kind; a new
+even between two rows ("Dry signal" leaves it empty). Resting on a + makes that room before anything
+changes: the neighbours slide apart and a placeholder (dashed amber outline, grey bars for the texts)
+shows where the block will go; leaving it closes again. A dragged block does the same at the + nearest to it.
+The sound changes only with the click or the drop. Every change of the chain slides from what is on screen to
+its new shape in 0.24 s, wires included, and new blocks fade in. Its menu has a submenu of models per kind; a new
 block takes its kind's first free copy, switched on. Drag a tile onto a + to move it there, or onto
 another tile to swap the two; × removes it and the hole closes, with its branch when it was the last block
 there; a right click swaps it for another from the same menu. In and Out can be removed and come back with
