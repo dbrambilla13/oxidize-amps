@@ -753,7 +753,11 @@ are off are not there. With an IR block, whose cabinet nobody has declared, or n
 an amp keeps its own. Only the coefficients change, once, and the voice coil's and the cone's
 currents carry on, so it costs nothing per sample and does not click. Swapping the two moves the
 loudness at noon by 0.43 dB at most (Double Recto; under 0.2 on the others), so there is no level to
-correct: `amp-cli level` checks both. Still to do: a curve for each speaker and box, from their
+correct: `amp-cli level` checks both.
+A real amp does the same: captures of one low-watt amp on four loads (Lummerland Express, TONE3000 50720;
+0.1 V sines against its resistor) rise by 3.6 dB at 100 Hz on a speaker, 6.8 dB at 100 Hz and 7.8 dB at 130 Hz
+on two reactive loads, and by 2 to 3.5 dB at 5–8 kHz. The Wreck Express here gives 7 dB open and 5 dB
+closed in the lows, but 5.6 to 6.8 dB at 5–8 kHz: the voice coil is worth a look in that step. Still to do: a curve for each speaker and box, from their
 electrical data (DBR-305, step 5).
 
 The closed 4x12: the trapped air stiffens the cones and moves the resonance from the
