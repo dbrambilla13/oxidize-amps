@@ -1,0 +1,171 @@
+* The whole British Crunch (Chain::BRITISH_CRUNCH) as amp-core computes it, every stage in one circuit
+* on hard hits: input to loudspeaker, Gain, Bass, Mid, Treble, Presence and Master at noon. It has the
+* model's own simplifications (each plate drives the next network through a source with its output
+* impedance, the phase inverter has no memory), so what differs is the arithmetic: integration, solvers,
+* tables, the feedback loop. It says nothing about how close the model is to a real amp.
+* Tubes: Koren (12AX7), Dempwolf (grid current), Ayumi (EL34), as in the engine. The numbers with many
+* digits (rest voltages, bias, feedback factor, gain of the Master) are the engine's own.
+* About a minute. Run: ngspice -b spice/crunch_chain.cir
+* crunch_chain.txt holds v(h), the half-primary voltage, every 0.125 ms: read by
+* `matches_ngspice_on_hard_hits` in amp-core/src/amp.rs.
+.param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300 gg=6.06e-4 cg=13.9 xi=1.354
+.func sp(x) {max(x,0)+ln(1+exp(-abs(x)))}
+.func e1(vgk,vpk) {vpk/kp*sp(kp*(1/mu+vgk/sqrt(kvb+vpk*vpk)))}
+.func smin(a,b) {(a+b-sqrt((a-b)*(a-b)+1e-6))/2}
+.func ikr(vg,vs) {vg+0.29360503 > 0 ? 0.0033402929*pwr(max(vg+0.29360503+vs/12.216969,0),1.5) :
++ 0.0019762451*pwr(0.040003405*vs,-0.73308055)*pwr(0.67171782*max(vg+0.29360503+vs/8.2063559,0),2.2330806)}
+.func ik(vg,vs) {ikr(vg,max(vs,1))}
+.func ik2(vg,va,vs) {ik(vg,vs)*(1-0.4*(exp(-va/max(vs,1)*15)-exp(-15)))}
+
+* The input: two palm-muted low E's, made up (a DI may not be in the repository). The same formula is
+* `palm_mutes` in the test.
+.func hit(t) {t > 0 ? 0.55*(1-exp(-t/0.5m))*exp(-t/30m)*(sin(w*t)+sin(2*w*t)/2+sin(3*w*t)/3+sin(4*w*t)/4+sin(5*w*t)/5+sin(6*w*t)/6) : 0}
+.param w=517.8
+bin in 0 v = hit(time-5m)+hit(time-55m)
+* Supplies of the gain stages and the follower: they follow the droop (dr) of the screen node.
+b_b1 b1 0 v = 282+v(dr)
+b_bf bf 0 v = 330+v(dr)
+* First triode
+cin in a 1u
+rl1 a 0 1meg
+rs1 a g1 68k
+ra1 b1 p1 100k
+rk1 k1 0 2.7k
+ck1 k1 0 0.68u
+bp1 p1 k1 i = 2/kg1*pwr(max(e1(v(g1,k1),max(v(p1,k1),0)),0),ex)
+bg1 g1 k1 i = gg*pwr(sp(cg*v(g1,k1))/cg,xi)
+cgp1 g1 p1 1.7p
+cgk1 g1 k1 1.6p
+cpk1 p1 k1 0.46p
+* Volume network
+e1 e1 0 vol='v(p1)-215.90408608149198'
+rsv e1 sv 38k
+cc sv pp 4.7n
+rtop pp w 900010.0
+cbr pp w 5n
+rbot w 0 100010.0
+rmix w g2 470k
+cmix w g2 470p
+roth g2 0 470k
+coth g2 0 470p
+* Second triode
+ra2 b1 p2 100k
+rk2 k2 0 820
+ck2 k2 0 0.68u
+bp2 p2 k2 i = 2/kg1*pwr(max(e1(v(g2,k2),max(v(p2,k2),0)),0),ex)
+bg2 g2 k2 i = gg*pwr(sp(cg*v(g2,k2))/cg,xi)
+cgp2 g2 p2 1.7p
+cgk2 g2 k2 1.6p
+cpk2 p2 k2 0.46p
+* Cathode follower
+ef ef 0 p2 0 1
+rgf ef gf 330k
+rkf kf 0 100k
+bpf bf kf i = 2/kg1*pwr(max(e1(v(gf,kf),max(v(bf,kf),0)),0),ex)
+bgf gf kf i = gg*pwr(sp(cg*v(gf,kf))/cg,xi)
+* Tone stack
+est est 0 vol='v(kf)-165.88889898641258'
+rst est tin 1k
+ct tin top 470p
+rtu top so 110010
+rtl so ta 110010
+rlo so 0 1meg
+rsl tin tx 33k
+cbs tx ta 22n
+rb ta tm 100010.0
+cm tx tm 22n
+rm tm 0 2510.0
+* Master and trims, less the feedback with its Presence filter
+bdrv drv 0 v = 1.3956474399167147*v(so)-0.006166212053664133*(v(fl)+0.55*(v(h)-v(fl)))
+rfl h2 fl 1k
+cfl fl 0 7.957747154594767e-08
+eh2 h2 0 h 0 1
+* Phase inverter: coupling capacitor, then the pair with its second grid held. scl: the sag scales it.
+cpi drv uu 22n
+rlk uu 0 150k
+.param t0=26.01468
+bsc scl 0 v = 1+v(dr)/340
+bgs gs 0 v = t0+v(uu)/v(scl)
+rsp gs gi 82k
+big uu 0 i = (v(gs)-v(gi))/82k
+vgn gn 0 {t0}
+rk kp 0 10470
+vbi0 bi0 0 340
+rinv bi0 pinv 82k
+rnon bi0 pnon 100k
+bpi pinv kp i = 2/kg1*pwr(max(e1(v(gi,kp),max(v(pinv,kp),0)),0),ex)
+bgi gi kp i = gg*pwr(sp(cg*v(gi,kp))/cg,xi)
+bpn pnon kp i = 2/kg1*pwr(max(e1(v(gn,kp),max(v(pnon,kp),0)),0),ex)
+bgn gn kp i = gg*pwr(sp(cg*v(gn,kp))/cg,xi)
+* Strays of a few pF, for convergence only
+cs1 kp 0 5p
+cs2 gi 0 1p
+cs3 pinv 0 2p
+cs4 pnon 0 2p
+bna xa 0 v = (v(pnon)-218.5858)*v(scl)
+bnb xb 0 v = (v(pinv)-226.2393)*v(scl)
+* Coupling capacitors, bias resistors and grid current of the power tubes
+rsa_ xa ya 35k
+cca ya ga 22n
+rba ga vb 220k
+rsb_ xb yb 35k
+ccb yb gb 22n
+rbb gb vb 220k
+vb vb 0 -42.01681095099896
+biga ga 0 i = sp(10*v(ga))/15000
+bigb gb 0 i = sp(10*v(gb))/15000
+* Two EL34s a side; helper nodes in units of 10 mA per volt
+bvaa vaa 0 v = max(v(bp)-v(h),0)
+bi2a i2a 0 v = 100*ik2(v(ga),v(vaa),v(sa))
+bi4a i4a 0 v = 100*smin(v(i2a)/100*(v(vaa)+1250)/(v(sa)+1250),0.0020885491*pwr(max(v(vaa),v(sa)),1.5))
+bipa ipa 0 v = 1.0*100*max(smin(v(i4a)/100-v(i2a)/100*(0.87617414*pwr(10/(v(vaa)+10),1.5)+0.12382586),0.0020885491*pwr(v(vaa),1.5)),0)
+rsac scr sa 500
+bsa sa 0 i = 0.02*max(1.0*v(i4a)-v(ipa),0)
+bvab vab 0 v = max(v(bp)+v(h),0)
+bi2b i2b 0 v = 100*ik2(v(gb),v(vab),v(sb))
+bi4b i4b 0 v = 100*smin(v(i2b)/100*(v(vab)+1250)/(v(sb)+1250),0.0020885491*pwr(max(v(vab),v(sb)),1.5))
+bipb ipb 0 v = 0.94*100*max(smin(v(i4b)/100-v(i2b)/100*(0.87617414*pwr(10/(v(vab)+10),1.5)+0.12382586),0.0020885491*pwr(v(vab),1.5)),0)
+rsbc scr sb 500
+bsb sb 0 i = 0.02*max(0.94*v(i4b)-v(ipb),0)
+cs5 sa 0 20p
+cs6 sb 0 20p
+cs7 h 0 20p
+cs8 ga 0 5p
+cs9 gb 0 5p
+cs10 gf 0 0.5p
+cs11 kf 0 2p
+gh 0 h ipa ipb 0.02
+* Loudspeaker, reflected to half the primary
+rre h n1 345.3125
+lle n1 n2 0.031875
+rr2 n1 n2 1593.75
+rrm n2 0 796.875
+llm n2 0 0.5374008274421783
+ccm n2 0 3.385150002619243e-06
+* Transformer: flux (flx) and magnetising current
+gfl 0 flx h 0 1
+cflx flx 0 1
+rflx flx 0 1e9
+bmag h 0 i = v(flx)/8.75*(1+pwr(abs(v(flx))/1.0610329539459689,4))
+* Rectifier, reservoir, choke, screen node, droop
+bch 0 bp i = max((477.00800274767903-v(bp))/45,0)
+cres bp 0 50u
+bpl bp 0 i = 0.02*(v(ipa)+v(ipb))
+vid ch1 bp 1.3746544845229793
+lch ch1 ch2 5
+rch ch2 scr 70
+csc scr 0 50u
+bdr dr1 0 v = min(v(scr)-470,0)
+rdr dr1 dr 1k
+cdr dr 0 400u
+.nodeset v(p1)=216 v(p2)=165 v(kf)=166 v(gf)=165 v(bp)=470 v(scr)=470 v(sa)=460 v(sb)=460 v(kp)=27.2 v(gi)=26 v(pinv)=226 v(pnon)=218 v(ga)=-42 v(gb)=-42 v(uu)=0 v(k1)=1.7 v(k2)=1 v(flx)=0.034
+.options reltol=0.0001 abstol=1e-10 vntol=1e-4 itl4=200 gmin=1e-13 method=trap
+.control
+set wr_singlescale
+save h
+tran 2.6e-06 0.1 0 2.6e-06
+linearize v(h)
+wrdata crunch_chain_run.txt v(h)
+quit
+.endc
+.end
