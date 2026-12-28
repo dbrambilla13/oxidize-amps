@@ -99,6 +99,7 @@ const SUPER_LEAD_NORMAL: StageValues = StageValues {
 /// original's), move it with the switch if that is ever heard.
 const MODERN_RHYTHM_VOLUME: VolumeValues = VolumeValues {
     source: 45e3,
+    pot: (1e6, Taper::Audio(0.05)),
     c_bright: 180e-12,
     r_mix: 687e3,
     c_mix: 0.0,
@@ -427,24 +428,26 @@ impl Chain {
         jumped: None,
         // V1B: the grid hangs off the Gain pot through 470k.
         v2: StageValues {
+            ra: 93.6e3,
             rk: 1.82e3,
             ck: 1e-6,
             cin: 0.0,
             r_stopper: 470e3,
-            b_plus: 311.0,
+            b_plus: 305.1,
             ..StageValues::ECC83_PREAMP
         },
         // V2A, the cold clipper: 470k into 1M before the grid, 1 nF to ground after the plate's
         // coupling capacitor.
         direct: false,
         v3: Some(StageValues {
+            ra: 76.7e3,
             rk: 39e3,
             ck: 0.0,
             r_leak: 1.47e6,
             r_stopper: 320e3,
             divider: 1e6 / 1.47e6,
             c_plate: 1e-9,
-            b_plus: 311.0,
+            b_plus: 308.8,
             ..StageValues::ECC83_PREAMP
         }),
         // V2B: 220k plate.
@@ -499,7 +502,7 @@ impl Chain {
         follower: None,
         volume: Some(VolumeValues {
             source: 45e3,
-            pot: (1e6, Taper::Log),
+            pot: (1e6, Taper::Audio(0.05)),
             c_bright: 1e-9,
             c_mix: 2.2e-9,
             r_other: f64::INFINITY,
@@ -518,7 +521,7 @@ impl Chain {
         fast: [4, 5],
         power: PowerValues::MODERN_HIGH_GAIN,
         drive_db: -39.5,
-        level_db: 8.7,
+        level_db: 9.21,
     };
 
     /// Reference: Soldano SLO-100, overdrive channel, after Rob Robinette's annotated schematic.
@@ -965,23 +968,26 @@ impl Chain {
     /// clipper's grid to ground, then the lead channel's stages.
     pub const MODERN_RHYTHM: Self = Self {
         v2: StageValues {
+            ra: 86.7e3,
             ck: 23e-6,
+            b_plus: 298.8,
             ..Self::MODERN_HIGH_GAIN.v2
         },
         // 470k into 1M ∥ 220k.
         v3: Some(StageValues {
+            ra: 76.7e3,
             rk: 39e3,
             ck: 0.0,
             r_leak: 650e3,
             r_stopper: 130e3,
             divider: 180.0 / 650.0,
             c_plate: 1e-9,
-            b_plus: 311.0,
+            b_plus: 308.8,
             ..StageValues::ECC83_PREAMP
         }),
         volume: Some(MODERN_RHYTHM_VOLUME),
         bright: Some([470.0, 470.0]),
-        level_db: 9.94,
+        level_db: 10.92,
         double_v5: false,
         ..Self::MODERN_HIGH_GAIN
     };
@@ -994,7 +1000,7 @@ impl Chain {
             r_shunt: 39e3,
             ..MODERN_RHYTHM_VOLUME
         }),
-        level_db: 14.09,
+        level_db: 16.38,
         ..Self::MODERN_RHYTHM
     };
 

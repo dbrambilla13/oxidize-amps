@@ -259,6 +259,28 @@ block does. Votes against the original, on c983fed:
 On Modern High Gain's lead channel the two authors agree with each other within 1 to 2 dB from 315 Hz to 6.3 kHz, and
 the model is off from both the same way: about 10 dB too much at 125 to 250 Hz and too bright above 2.5 kHz.
 
+Where those two came from (roadmap step 13, the cascaded stages):
+
+- **The lows are the power amp's**: with `--no-speaker-load` the 10 to 14 dB at 125 Hz fall to about 2, on all three
+  channels. In the preamp the shape now stays the capture's from Gain 2 to 10.
+- **The highs are the captures'**: at the sweep's −80 dBFS some NAM captures no longer play like their amp. The 6505's
+  clean one loses 20 to 28 dB at 8 kHz against its own −60 and −45 dBFS, a Mark IIC+ one 4 to 5 dB. Against the 1992
+  captures, linear down there, ours are within 3 dB. Read small-signal highs on a capture that passes that check.
+- **The 1992 5150's input is not 12 dBu.** Over its Gain series our stages clip 10 to 20 dB before the captures at Input
+  +12.8 dB, on every channel, and within a few dB at 0: scored there since (`sets-1992-input0/`). It is an estimate made
+  with the model; the 6505, whose level is declared, is not touched.
+- **California Lead's `dark` capture** seemed to distort much later than the model. Its knobs were fitted on an older
+  Gain network with the 240 Hz slider at zero: refitted (Drive 8.5, Bass 3, 240 Hz +4.5 dB), the harmonics' distance
+  over level goes from 7.2 to 2.5 dB with the circuit as it is.
+
+The Modern High Gain's preamp then got the drawing's 5%A Gain pots and the load on two plates (DESIGN.md, "Preamp
+chain"). `score` against main (e3d13bd), no value fitted: 1992 clean 31.9 → 21.3, crunch 22.1 → 20.4, lead 19.8 →
+19.3; 6505 clean 39.3 → 26.0, lead 31.7 → 29.8, crunch 28.4 → 28.8; 1993 lead 19.7 → 17.5. The gain does not
+hang on the 1992 input: four of those captures at the old +12.8 dB improve too, by 10 to 17% a channel (its lead alone
+scores better there than at 0). Above Gain 5 the crunch and lead captures still squeeze a guitar's dynamics
+by 5 to 8 dB more than the model. Vote against the original,
+worst case, main → now with the 1992 inputs at 0 in both: 9 → 18.
+
 The captures, their renders, the DI and the manifests live in the project files (`nam/`),
 outside the repository. Alongside the numbers, a few renders to listen to always help.
 
