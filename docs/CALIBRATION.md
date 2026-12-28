@@ -139,6 +139,39 @@ Each capture's Input (the level it was made at, usually not written down) is fit
 with `fit-set` and `free=input` on the starting model, then stays fixed in the manifests:
 refitting it at every change would hide regressions.
 
+### The benchmark
+
+`score` compares two versions of the engine; `benchmark` says how good an amp is, from 0 to 100, in
+itself and against the original:
+
+```sh
+amp-cli benchmark DI.wav sets/*.set --save base.tsv          # before the change
+amp-cli benchmark DI.wav sets/*.set --baseline base.tsv      # after: the votes that moved
+```
+
+**The worst case makes every vote** (Daniele, December 2026): of a channel's captures, of the three
+votes of a channel, of an amp's channels. A channel with no capture has no vote against the original.
+
+- **Against the original**: each measure of `score` is divided by its median distance between two
+  captures of the same channel at different settings (`scale` in `amp-cli/src/benchmark.rs`, from 48
+  captures). The mean `r` of a vote's ratios gives `100 · 2^-r`: 100 is identical, **50 is as near as
+  the same amp at another setting**, 25 twice as far. Tone is the response, quiet and loud, and the DI's
+  bands; distortion is the harmonics and the intermodulation; dynamics is the compression, plucks, palm
+  mutes, chord and the DI's envelopes. Sag and recovery are left out: a NAM capture has no memory of them.
+- **In itself**: aliasing is 50 at the Standard limit of `amp-core/tests/aliasing.rs` and 100 at 40 dB
+  under it; level loses a point for every 0.01 dB off the loudness rule; CPU is what the worst block
+  leaves free at 48 kHz / 128 samples with Gain and Master at 10.
+
+The scale is frozen: with other values the votes would not compare with the old ones. Every vote but
+CPU repeats exactly; CPU moves by about 2 points from run to run and depends on the machine, so take both
+runs on the same one. Leave out `modern.set`: it is a 5150 II, not the circuit of the Lead 6160. A full
+run takes about 5 minutes on 4 cores.
+
+How far to trust it: given two captures of one amp and two of different amps, tone votes the first
+pair higher 83 % of the time, distortion 73 %, dynamics 67 % (chance is 50 %). Distortion is the least
+certain on clean channels, whose harmonics are close to the noise. Whether 50 is a difference one can
+hear is not known until the blind tests (DBR-211).
+
 Last step, after every change: `amp-cli level DI.wav` (Daniele's DI, the whole one) checks
 that every amp with the knobs at 5 sounds at the same loudness, within 0.5 dB of −27 LUFS
 (see DESIGN.md, "Settings per style"). If it fails, it prints how many dB to add to each

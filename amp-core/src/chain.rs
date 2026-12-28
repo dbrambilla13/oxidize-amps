@@ -927,7 +927,7 @@ impl Chain {
             r_shunt: 39e3,
             ..NORMAL_VOLUME
         }),
-        level_db: 19.41,
+        level_db: 20.07,
         ..Self::AMERICAN_NORMAL
     };
 
@@ -983,7 +983,7 @@ impl Chain {
         v4: None,
         v5: None,
         lead_drive: None,
-        level_db: 15.45,
+        level_db: 16.07,
         ..Self::CALIFORNIA_LEAD
     };
 
