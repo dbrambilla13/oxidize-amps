@@ -13,7 +13,9 @@
 
 use std::fmt::Write as _;
 
-use amp_core::{Amp, Archetype, Bias, Bright, Chain, Channel, Controls, Factor, OverdriveControls};
+use amp_core::{
+    Amp, Archetype, Bias, Bright, Chain, Channel, Controls, Factor, OverdriveControls, Taper,
+};
 
 use crate::probe::{self, Profile};
 
@@ -44,7 +46,7 @@ pub enum Param {
     Resonance,
     /// The voice coil's inductance, in mH: how fast the impedance climbs in the highs.
     Coil,
-    /// [`Chain::gain_taper`]: the Gain pot's curve (1 linear, larger more audio).
+    /// The Gain pot's curve ([`Taper::Curve`]; 1 is linear, larger more audio).
     Taper,
     /// How much weaker the second pair of power tubes is (0 matched, 0.25 a quarter).
     Mismatch,
@@ -120,7 +122,17 @@ impl Param {
             Param::Feedback => Some(p.feedback_db),
             Param::Resonance => Some(p.speaker.rm),
             Param::Coil => Some(p.speaker.le * 1e3),
-            Param::Taper => Some(chain.gain_taper),
+            Param::Taper => {
+                chain
+                    .volume
+                    .map(|v| v.pot)
+                    .or(chain.stack.gain_pot)
+                    .map(|(_, taper)| match taper {
+                        Taper::Linear => 1.0,
+                        Taper::Log => 81.0,
+                        Taper::Curve(b) => b,
+                    })
+            }
             Param::Mismatch => Some(p.mismatch),
             Param::Idle => match p.bias {
                 Bias::Fixed { idle } => Some(idle * 1e3),
@@ -141,7 +153,18 @@ impl Param {
             Param::Feedback => p.feedback_db = v,
             Param::Resonance => p.speaker = p.speaker.with_peak(v),
             Param::Coil => p.speaker.le = v * 1e-3,
-            Param::Taper => chain.gain_taper = v,
+            Param::Taper => {
+                let taper = if (v - 1.0).abs() < 1e-3 {
+                    Taper::Linear
+                } else {
+                    Taper::Curve(v)
+                };
+                if let Some(volume) = &mut chain.volume {
+                    volume.pot.1 = taper;
+                } else if let Some(pot) = &mut chain.stack.gain_pot {
+                    pot.1 = taper;
+                }
+            }
             Param::Mismatch => p.mismatch = v,
             Param::Idle => {
                 if let Bias::Fixed { idle } = &mut p.bias {
