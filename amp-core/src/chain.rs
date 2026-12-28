@@ -189,7 +189,7 @@ impl Chain {
         // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10, whose power amp is driven
         // hard into its clipping.
         drive_db: 34.0,
-        level_db: -4.34,
+        level_db: -2.11,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -303,7 +303,7 @@ impl Chain {
         // Fitted to NAM captures of an AC30, which saturate in the power amp (third harmonic) more
         // than in the preamp.
         drive_db: -15.2,
-        level_db: -13.74,
+        level_db: -13.79,
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
@@ -518,7 +518,7 @@ impl Chain {
         fast: [4, 5],
         power: PowerValues::MODERN_HIGH_GAIN,
         drive_db: -39.5,
-        level_db: 6.2,
+        level_db: 8.7,
     };
 
     /// Reference: Soldano SLO-100, overdrive channel, after Rob Robinette's annotated schematic.
@@ -586,7 +586,7 @@ impl Chain {
         fast: [3, TONE],
         power: PowerValues::AMERICAN_LEAD,
         drive_db: -1.0,
-        level_db: -0.87,
+        level_db: 1.63,
     };
 
     /// Reference: Friedman Small Box, channel 2. No published schematic: the topology is the
@@ -737,8 +737,8 @@ impl Chain {
         eq: true,
         fast: [3, TONE],
         power: PowerValues::CALIFORNIA_LEAD,
-        drive_db: -6.5,
-        level_db: 1.08,
+        drive_db: -4.0,
+        level_db: 1.05,
     };
 
     /// Reference: Mesa/Boogie Dual Rectifier Rev F, red channel, from the factory drawing RF-1F
@@ -806,7 +806,7 @@ impl Chain {
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -20.0,
-        level_db: -9.54,
+        level_db: -7.27,
     };
 
     /// The same amp's orange channel in its vintage mode, from the same drawing: the red channel's
@@ -815,7 +815,7 @@ impl Chain {
     pub const RECTIFIED_ORANGE: Self = Self {
         stack: ToneStackValues::RECTIFIED_ORANGE,
         feedback: Some(1.0),
-        level_db: -0.09,
+        level_db: 2.49,
         ..Self::RECTIFIED_LEAD
     };
 
@@ -848,7 +848,7 @@ impl Chain {
         },
         feedback: Some(2.0),
         master_bypass: Some(82e3),
-        level_db: -10.56,
+        level_db: -8.13,
         ..Self::RECTIFIED_ORANGE
     };
 
@@ -891,7 +891,7 @@ impl Chain {
         }),
         volume: Some(NORMAL_VOLUME),
         bright: Some([470.0, 470.0]),
-        level_db: 3.25,
+        level_db: 5.76,
         ..Self::AMERICAN_LEAD
     };
 
@@ -902,7 +902,7 @@ impl Chain {
             r_shunt: 39e3,
             ..NORMAL_VOLUME
         }),
-        level_db: 21.28,
+        level_db: 23.78,
         ..Self::AMERICAN_NORMAL
     };
 
@@ -955,7 +955,7 @@ impl Chain {
         v4: None,
         v5: None,
         lead_drive: None,
-        level_db: 16.14,
+        level_db: 16.08,
         ..Self::CALIFORNIA_LEAD
     };
 
@@ -981,7 +981,7 @@ impl Chain {
         }),
         volume: Some(MODERN_RHYTHM_VOLUME),
         bright: Some([470.0, 470.0]),
-        level_db: 7.44,
+        level_db: 9.94,
         double_v5: false,
         ..Self::MODERN_HIGH_GAIN
     };
@@ -994,7 +994,7 @@ impl Chain {
             r_shunt: 39e3,
             ..MODERN_RHYTHM_VOLUME
         }),
-        level_db: 11.6,
+        level_db: 14.09,
         ..Self::MODERN_RHYTHM
     };
 
@@ -1043,7 +1043,7 @@ impl Chain {
         // Undoes the Master the panel has not (at noon): volts at the phase inverter are the
         // original's.
         drive_db: 30.3,
-        level_db: -11.76,
+        level_db: -11.64,
         ..Self::BRITISH_CHIME
     };
 
