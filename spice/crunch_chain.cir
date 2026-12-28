@@ -1,8 +1,10 @@
 * The whole British Crunch (Chain::BRITISH_CRUNCH) as amp-core computes it, every stage in one circuit
 * on hard hits: input to loudspeaker, Gain, Bass, Mid, Treble, Presence and Master at noon. It has the
 * model's own simplifications (each plate drives the next network through a source with its output
-* impedance, the phase inverter has no memory), so what differs is the arithmetic: integration, solvers,
-* tables, the feedback loop. It says nothing about how close the model is to a real amp.
+* impedance, the phase inverter's first grid sees one resistor for its leak and the tone stack). The
+* phase inverter is the circuit itself, with its capacitors and the grids that load it. So what differs
+* is the arithmetic: integration, solvers, tables, the feedback loop. It says nothing about how close
+* the model is to a real amp.
 * Tubes: Koren (12AX7), Dempwolf (grid current), Ayumi (EL34), as in the engine. The numbers with many
 * digits (rest voltages, bias, feedback factor, gain of the Master) are the engine's own.
 * About a minute. Run: ngspice -b spice/crunch_chain.cir
@@ -76,23 +78,22 @@ rb ta tm 100010.0
 cm tx tm 22n
 rm tm 0 2510.0
 * Master and trims, less the feedback with its Presence filter
-bdrv drv 0 v = 1.3956474399167147*v(so)-0.006166212053664133*(v(fl)+0.55*(v(h)-v(fl)))
+bdrv drv 0 v = 1.3956474399167147*v(so)-0.0071608968425178636*(v(fl)+0.55*(v(h)-v(fl)))
 rfl h2 fl 1k
 cfl fl 0 7.957747154594767e-08
 eh2 h2 0 h 0 1
-* Phase inverter: coupling capacitor, then the pair with its second grid held. scl: the sag scales it.
+* Phase inverter: both grids return to the top of the tail, the first through what stands for its
+* leak and the network before it. The coupling capacitors load the plates.
 cpi drv uu 22n
-rlk uu 0 150k
-.param t0=26.01468
-bsc scl 0 v = 1+v(dr)/340
-bgs gs 0 v = t0+v(uu)/v(scl)
-rsp gs gi 82k
-big uu 0 i = (v(gs)-v(gi))/82k
-vgn gn 0 {t0}
-rk kp 0 10470
-vbi0 bi0 0 340
-rinv bi0 pinv 82k
-rnon bi0 pnon 100k
+rlk uu tt 150k
+rsp uu gi 82k
+rg2 gn tt 1meg
+cg2 gn 0 0.1u
+rbias kp tt 470
+rt tt 0 10k
+b_bi bi 0 v = 340+v(dr)
+rinv bi pinv 82k
+rnon bi pnon 100k
 bpi pinv kp i = 2/kg1*pwr(max(e1(v(gi,kp),max(v(pinv,kp),0)),0),ex)
 bgi gi kp i = gg*pwr(sp(cg*v(gi,kp))/cg,xi)
 bpn pnon kp i = 2/kg1*pwr(max(e1(v(gn,kp),max(v(pnon,kp),0)),0),ex)
@@ -102,14 +103,12 @@ cs1 kp 0 5p
 cs2 gi 0 1p
 cs3 pinv 0 2p
 cs4 pnon 0 2p
-bna xa 0 v = (v(pnon)-218.5858)*v(scl)
-bnb xb 0 v = (v(pinv)-226.2393)*v(scl)
 * Coupling capacitors, bias resistors and grid current of the power tubes
-rsa_ xa ya 35k
-cca ya ga 22n
+cca pnon ya 22n
+rsa_ ya ga 5.6k
 rba ga vb 220k
-rsb_ xb yb 35k
-ccb yb gb 22n
+ccb pinv yb 22n
+rsb_ yb gb 5.6k
 rbb gb vb 220k
 vb vb 0 -42.01681095099896
 biga ga 0 i = sp(10*v(ga))/15000
@@ -130,8 +129,8 @@ bsb sb 0 i = 0.02*max(0.94*v(i4b)-v(ipb),0)
 cs5 sa 0 20p
 cs6 sb 0 20p
 cs7 h 0 20p
-cs8 ga 0 5p
-cs9 gb 0 5p
+cs8 ga 0 50p
+cs9 gb 0 50p
 cs10 gf 0 0.5p
 cs11 kf 0 2p
 gh 0 h ipa ipb 0.02
@@ -158,7 +157,7 @@ csc scr 0 50u
 bdr dr1 0 v = min(v(scr)-470,0)
 rdr dr1 dr 1k
 cdr dr 0 400u
-.nodeset v(p1)=216 v(p2)=165 v(kf)=166 v(gf)=165 v(bp)=470 v(scr)=470 v(sa)=460 v(sb)=460 v(kp)=27.2 v(gi)=26 v(pinv)=226 v(pnon)=218 v(ga)=-42 v(gb)=-42 v(uu)=0 v(k1)=1.7 v(k2)=1 v(flx)=0.034
+.nodeset v(p1)=216 v(p2)=165 v(kf)=166 v(gf)=165 v(bp)=470 v(scr)=470 v(sa)=460 v(sb)=460 v(kp)=27.2 v(gi)=26 v(pinv)=226 v(pnon)=218 v(ga)=-42 v(gb)=-42 v(uu)=26 v(gn)=26 v(k1)=1.7 v(k2)=1 v(flx)=0.034
 .options reltol=0.0001 abstol=1e-10 vntol=1e-4 itl4=200 gmin=1e-13 method=trap
 .control
 set wr_singlescale

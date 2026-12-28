@@ -107,7 +107,7 @@ neutral power amp, switch it off (`Speaker load` off).
 | --- | --- |
 | Triode stages, cathode follower | circuit with a non-linear triode (grid current included), solved per sample: DK method / state space with Newton-Raphson, or WDF with one non-linear root |
 | Tone stack (FMV, Top Boost) | linear: third-order IIR filters derived from the transfer functions, coefficients recomputed when a control changes |
-| Phase inverter | long-tailed pair solved as a circuit at start-up, static curve in a table |
+| Phase inverter | long-tailed pair solved as a circuit at start-up into a table of two inputs (signal, second grid's capacitor), solved with the power tubes' grids that load it |
 | Push-pull power amp | simplified model: push-pull pentode/tetrode with crossover, feedback and presence as a filter in the loop |
 | Output transformer | saturating primary inductance in parallel with the load; no hysteresis or leakage inductance |
 | Power supply | sag with rectifier (tube or diodes), resistance and filter capacitor, driven by the power amp's mean current |
@@ -118,16 +118,17 @@ compare the tone stacks' frequency responses and the non-linear stages' transfer
 dynamics within a tolerance.
 
 The Crunch is also checked whole, guitar to loudspeaker, on two hard palm mutes
-(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 0.13% of its RMS from
-ngspice's, and under 0.5% on 0.25 s of a DI at Gain 5 and 10, within 0.1 dB in every octave. The
+(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 6.1% of its RMS from
+ngspice's, all of it from the phase inverter, which the netlist solves with its capacitors and its load
+and the engine with a table; with the older, static inverter on both sides it was 0.13%. The rest of the
 netlist has the model's own simplifications, so this checks the arithmetic, not the likeness to a
-real amp. With the simplifications taken out, on the same DI:
+real amp. With those taken out (measured with the static inverter, 0.25 s of a DI):
 
 | Solved as one circuit | Difference at the output | Where |
 | --- | --- | --- |
 | first plate and the volume network | 14% | under 0.5 dB, all below 1 kHz |
 | second plate, follower and tone stack | 23% | 2 dB in the mids after the stack, 0.4 dB after the power amp; 1.2 dB at 80 Hz |
-| phase inverter with its capacitors, plates loaded by the power tubes' grids (typical values) | 29% | 1.7 dB at 80 Hz, 0.9 at 160 Hz |
+| phase inverter with its capacitors, plates loaded by the power tubes' grids (typical values) | 29%, since modelled: see "Power amp" | 1.7 dB at 80 Hz, 0.9 at 160 Hz |
 
 ## Oversampling
 
@@ -155,17 +156,17 @@ of the neck), host at 48 kHz:
 
 | Amp | 96 kHz | 192 kHz | 384 kHz | Hybrid | `Chain::fast` |
 | --- | --- | --- | --- | --- | --- |
-| Top Boost 30 | −53 dB | −79 dB | −101 dB | −79 dB | second triode to power amp |
-| Blackface Twin | −53 dB | −72 dB | −94 dB | −72 dB | power amp |
-| Plexi 59 | −37 dB | −51 dB | −64 dB | −52 dB | power amp |
-| Brit 800 | −49 dB | −67 dB | −83 dB | −67 dB | third triode to power amp |
-| Wreck Express | −44 dB | −64 dB | −73 dB | −64 dB | third triode to power amp |
-| Lead 6160 | −35 dB | −48 dB | −61 dB | −46 dB | fourth to sixth triode |
-| Solo 100 | −35 dB | −55 dB | −76 dB | −55 dB | third triode to tone stack |
+| Top Boost 30 | −51 dB | −76 dB | −99 dB | −76 dB | second triode to power amp |
+| Blackface Twin | −61 dB | −75 dB | −77 dB | −75 dB | power amp |
+| Plexi 59 | −38 dB | −49 dB | −62 dB | −50 dB | power amp |
+| Brit 800 | −49 dB | −71 dB | −87 dB | −72 dB | third triode to power amp |
+| Wreck Express | −44 dB | −63 dB | −74 dB | −63 dB | third triode to power amp |
+| Lead 6160 | −35 dB | −49 dB | −61 dB | −46 dB | fourth to sixth triode |
+| Solo 100 | −36 dB | −55 dB | −76 dB | −55 dB | third triode to tone stack |
 | Little Box | −39 dB | −54 dB | −66 dB | −54 dB | third triode to tone stack |
-| Landmark 2C+ | −69 dB | −100 dB | −104 dB | −92 dB | third triode to tone stack |
-| Double Recto | −38 dB | −56 dB | −72 dB | −53 dB | third triode to tone stack |
-| Euphoria 101 (red, Boost and Structure on) | −45 dB | −64 dB | −76 dB | −52 dB | third triode to tone stack (clean: power amp) |
+| Landmark 2C+ | −70 dB | −98 dB | −100 dB | −93 dB | third triode to tone stack |
+| Double Recto | −36 dB | −57 dB | −72 dB | −54 dB | third triode to tone stack |
+| Euphoria 101 (red, Boost and Structure on) | −45 dB | −62 dB | −76 dB | −57 dB | third triode to tone stack (clean: power amp) |
 
 The test holds every amp to limits on three notes, and at 1320 Hz at every host rate from 44.1 to
 192 kHz with every choice, also with Gain and Master at 10. The limits are the same for all amps: a
@@ -210,7 +211,7 @@ cathode with Rk and Ck.
   a low-pass near 20 kHz with the grid stopper that removes the highest harmonics before the
   next stage. At 4× the Lead's worst alias goes from −35 to −44 dB at 1.2 kHz, the Chime's
   from −42 to −51 dB at 2.5 kHz. By ear the difference is small. The follower and the
-  inverter do not have them.
+  inverter do not have them; the power tubes' grids do ("Coupling and grid current").
 - **Solution**: trapezoidal capacitors, a 3×3 Newton-Raphson on the grid, cathode and plate
   nodes. A step is shortened, all three nodes together, only when it would land the grid more than
   2 V above the cathode or take the plate past the knee (`limit_step`). Limits in volts per node ran
@@ -344,8 +345,8 @@ The first stage takes the guitar without a coupling capacitor.
   which had no memory, left the stack's impedance out of the Bright and put a 22 nF and 68k of its own before
   the grid, which these amps do not have. The **Chime** has the Vox drawing's 500 pF, 500k and 100 pF
   in a `Volume` network. All five match ngspice within 0.01 dB and 0.3 V on a loud hit (`spice/gain_pots.cir`).
-  Against the captures (`score`): Chime 20.7 → 17.9, 2C+ lead 24.1 → 19.3, its rhythm 20.0 → 19.7, Twin
-  34.0 → 25.2. The Twin's part comes from the pot's curve: one circuit has one curve, the audio one that a
+  Against the captures (`score`): Chime 20.8 → 17.9, 2C+ lead 24.2 → 19.3, its rhythm 20.1 → 19.7, Twin
+  32.2 → 23.4. The Twin's part comes from the pot's curve: one circuit has one curve, the audio one that a
   reissue's level at Volume 4 to 10 gives, where the divider was linear (fitted to the drive) with an audio one for the
   Bright alone. Volume 10 drives the power amp as before, lower settings less. The Express has no captures at
   hand and its drawing was not found again: the grid straight on the wiper is assumed (some builders add a stopper).
@@ -545,15 +546,30 @@ steeper than the Gain: about −30 dB at noon).
 
 - **Phase inverter** (`amp-core/src/inverter.rs`): a 12AX7 long-tailed pair solved as a
   circuit (Koren for the plates, Dempwolf for the grids): two plates with different loads,
-  bias resistor and tail, the second grid grounded for signal, the first driven through 47k
-  (where its grid current flows). The two outputs have different gains (the second is
-  driven only by the tail) and different limits: one plate rises to B+ when its triode cuts
-  off, the other falls only as far as the conducting triode and the tail allow. The pair's
-  capacitors are large and have no memory that matters for audio, so the curve is static:
-  it is solved with Newton at start-up, 1025 points on an `asinh` grid (dense at rest,
-  sparse in saturation), and the audio thread interpolates. It costs as much as the old
-  tanh. `Amp::new` builds the three curves once: a style change only copies them, with no
-  computation on the audio thread.
+  bias resistor and tail, the first grid driven through 47k (where its grid current flows).
+  The two outputs have different gains (the second is driven only by the tail) and different
+  limits: one plate rises to B+ when its triode cuts off, the other falls only as far as the
+  conducting triode and the tail allow.
+  - **Memory**: the second grid is grounded by 0.1 µF, whose 1M returns to the top of the tail. Loud
+    notes lift the tail and draw grid current, the capacitor wanders by up to 20 V and the pair stays
+    biased elsewhere until it lets go (about a second). The first grid's 22 nF does the same.
+  - **Load**: the plates drive the power grids through their own impedance (Ra in parallel with the
+    triode's, about 40k) and a 5.6k stopper; a load on one plate also moves the other. Each step of
+    the output's Newton solves both grids together, a 2×2.
+  - **Table**: 513 points on an `asinh` grid of the signal by 15 rows, 2 V apart, of the second grid's
+    voltage: plates, the 2×2 of output resistances, cathode and grid. Within 0.7% of a much finer one on
+    every amp. Every amp in the process shares it (`PhaseInverter::shared`), so a style change
+    copies nothing. The load acts as linear around the table's point, and the capacitors move one
+    sample late.
+
+  Against the whole circuit in ngspice (power amp of the 1959 alone, 0.3 s of a DI at Gain 5 and 10,
+  Master 5) the output is 8–12% off, where the static, unloaded table was about 40% off. What
+  each part was worth, left out alone: second grid's capacitor 33–40%, load 11–14%, the first
+  grid's leak to the tail 4–5%, electrode capacitances 3–4%. `r_leak` is 150k and not the drawing's 1M: with
+  1M the captures of a 1959, a Twin and an AC30 move 19 to 34% further away. Both leaks go
+  to the tail: taken to ground, the Twin's and the AC30's go 33 and 181% further.
+
+  Cost: about 1% more CPU for the whole amp at noon, 8% with Gain and Master at 10, on average.
 
   It used to be a symmetric tanh (gain 27, ±70 V). A measurement replaced it: at Gain 5.9
   and Master 8 the inverter's input exceeds half its swing in 60–70% of the samples, so it
@@ -572,7 +588,9 @@ steeper than the Gain: about −30 dB at noon).
   rest within 0.01 V, curve within 0.1 V from −40 to +40 V of input.
 - **Coupling and grid current**: each side has its coupling capacitor and bias resistor.
   When the output grids pass the cathode they draw current, the capacitor charges and the
-  bias shifts (blocking), then recovers.
+  bias shifts (blocking), then recovers. 50 pF a side stand for the grids' own capacitance and the
+  Miller effect (`GRID_FARADS`; 33 to 55 pF from the datasheets): with the inverter's impedance
+  they round the edges before the tubes clip.
 - **Pentodes** (`amp-core/src/pentode.rs`): the EL34 follows Ayumi Nakabayashi's generic
   pentode model (v3.10, 2008), fitted to the datasheet's full curves; the 6L6GC and EL84
   keep the Koren model, with parameters within 10–13% of the datasheets. The plates move
@@ -695,7 +713,7 @@ notes the screen node sags and bounces, instead of following B+ instantly. Furth
 the dropping resistors and capacitors towards the phase inverter and the preamp follow that
 sag with a 0.4 s time constant (`Supply::preamp_tau`). Every few samples the preamp stages
 and the cathode follower get the lowered B+ (`set_supply_droop`); the inverter, being a
-table, scales input and output in proportion to its supply. After a loud second the drop
+table, scales its voltages in proportion to its supply. After a loud second the drop
 seen by the preamp is a few volts and recovers in a few seconds. Against the NAM it changes
 little (bass +0.2 dB): the effect is the slow "breathing" on held chords, not the tone.
 

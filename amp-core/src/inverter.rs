@@ -6,8 +6,8 @@
 //!           Ra (inv)      Ra (non)
 //!            ├── out inv   ├── out non
 //!          ┌─┴─┐         ┌─┴─┐
-//!  in ─Rs──┤ 1 │         │ 2 ├── grid held at T (AC ground; feedback goes in at the input)
-//!          └─┬─┘         └─┬─┘
+//!  in ─Rs──┤ 1 │         │ 2 ├──┬── C (second) ── gnd      (feedback goes in at the input)
+//!          └─┬─┘         └─┬─┘  1M ── T
 //!            └──── K ──────┘
 //!                  │
 //!                 Rb   (bias)
@@ -16,14 +16,22 @@
 //!                 gnd
 //! ```
 //!
-//! The pair has no memory worth modeling at audio rates (its coupling capacitors are large), so
-//! the output for a given input is a static curve: two plates that swing in opposite directions,
-//! with unequal gains (the second triode is driven only through the tail) and unequal limits
-//! (a plate rises to B+ when its triode cuts off, but falls only as far as the conducting triode
-//! and the tail allow; a positive input also meets grid current through `Rs`). Plate currents
-//! follow Koren and grid currents Dempwolf, as in the preamp. The curve is solved with Newton at
-//! start-up and sampled on an `asinh` grid, dense near rest and sparse in the saturated tails;
-//! the audio thread interpolates.
+//! Its input is not one voltage but two, and it does not drive open circuits:
+//!
+//! - The second grid is grounded by a capacitor (0.1 µF) whose leak returns to the tail. Loud notes
+//!   lift the tail and draw grid current, so the capacitor's voltage wanders by tens of volts and
+//!   takes its time to come back: the pair is biased elsewhere meanwhile.
+//! - Its outputs have the plates' own impedance, tens of kilohms, and the power tubes' grids load it.
+//!   A load on one plate also moves the other, through the shared cathode.
+//!
+//! So the curves have two inputs, the signal and the second grid's voltage, and give the two plates
+//! and the 2×2 resistances that a load meets there. Plate currents follow Koren and grid currents
+//! Dempwolf, as in the preamp. They are solved with Newton at start-up, sampled on an `asinh` grid,
+//! dense near rest and sparse in the saturated tails, and shared by every amp in the process; the
+//! audio thread interpolates. The capacitors' states are in `power.rs`, which solves the plates
+//! together with the grids they drive.
+
+use std::sync::{Mutex, PoisonError};
 
 use crate::Tube;
 use crate::tonestack::solve;
@@ -46,6 +54,10 @@ pub struct InverterValues {
     /// milliseconds (blocking): see [`PhaseInverter::grid_current`].
     pub c_in: f64,
     pub r_leak: f64,
+    /// The second grid's capacitor to ground and its leak to the top of the tail. In the loud half
+    /// waves that cut the first triode off, the second one draws grid current and charges it.
+    pub c_second: f64,
+    pub r_second: f64,
 }
 
 impl InverterValues {
@@ -64,6 +76,8 @@ impl InverterValues {
         // a fifth, and the Plexi captures from about 10.4 and 9 to 7.8 and 7.9.
         c_in: 22e-9,
         r_leak: 150e3,
+        c_second: 100e-9,
+        r_second: 1e6,
     };
 
     /// JCM800 2203: the 1959's pair, its first grid returned through the master volume
@@ -113,6 +127,8 @@ impl InverterValues {
         // Trainwreck.
         c_in: 22e-9,
         r_leak: 150e3,
+        c_second: 100e-9,
+        r_second: 1e6,
     };
 
     /// Vox AC30: equal plate loads and a long tail. Typical values.
@@ -127,27 +143,53 @@ impl InverterValues {
         // Trainwreck.
         c_in: 22e-9,
         r_leak: 150e3,
+        c_second: 100e-9,
+        r_second: 1e6,
     };
 }
 
 /// Table size: odd, so that rest sits on a point.
-const POINTS: usize = 1025;
+const POINTS: usize = 513;
 /// Inputs are sampled at `U0 · sinh(t)` for evenly spaced `t` up to `T_MAX`: about ±100 V.
 const U0: f64 = 1.0;
 const T_MAX: f64 = 5.3;
 const STEP: f64 = 2.0 * T_MAX / (POINTS - 1) as f64;
+/// One row of the table for each of these voltages on the second grid's capacitor, from
+/// `-REST_ROW · ROW_VOLTS` up.
+const ROWS: usize = 15;
+const REST_ROW: usize = 3;
+const ROW_VOLTS: f64 = 2.0;
 
 /// Unknowns of the circuit: cathode, first grid, inverting plate, non-inverting plate.
 type State = [f64; 4];
 
-/// The phase inverter's transfer curve. Real-time safe to evaluate; building it is not cheap
-/// (about a thousand Newton solves), so it is built once and copied.
-#[derive(Clone)]
+/// What the pair does to the audio within a sample.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Swing {
+    /// Plate swings from rest with no load, (non-inverting, inverting), and their slopes against
+    /// the input.
+    pub v: [f64; 2],
+    pub dv: [f64; 2],
+    /// How far a load current out of the second index's plate pulls the first index's down, in
+    /// ohms, and the slopes: the two plates share a cathode, so each feels the other's load.
+    pub r: [[f64; 2]; 2],
+    pub dr: [[f64; 2]; 2],
+    /// Where in the table this was read, for [`PhaseInverter::charge`].
+    at: ((usize, f32), (usize, f32)),
+}
+
+/// The phase inverter's curves. Real-time safe to evaluate; building them is not cheap (some ten
+/// thousand Newton solves), so they are built once and shared.
 pub struct PhaseInverter {
     values: InverterValues,
-    /// Plate swings from rest, (non-inverting, inverting), and the first grid's current above
-    /// its current at rest, at each input point.
-    table: [[f32; 3]; POINTS],
+    /// Plate swings from rest (non-inverting, inverting) and output resistances, row by row.
+    fast: Box<[[[f32; 6]; POINTS]; ROWS]>,
+    /// The cathode above its rest, the first grid above the cathode, and how each moves with the
+    /// load current out of either plate.
+    slow: Box<[[[f32; 6]; POINTS]; ROWS]>,
+    /// Cathode at rest, and the currents of the two grids there.
+    rest: f64,
+    rest_current: [f64; 2],
 }
 
 impl std::fmt::Debug for PhaseInverter {
@@ -158,79 +200,151 @@ impl std::fmt::Debug for PhaseInverter {
     }
 }
 
+/// Position on an axis as a cell and the fraction of it. NaN lands in the first cell.
+#[inline]
+fn cell(pos: f64, points: usize) -> (usize, f32) {
+    let pos = pos.clamp(0.0, (points - 1) as f64);
+    let i = (pos as usize).min(points - 2);
+    (i, (pos - i as f64) as f32)
+}
+
+/// The table between four points.
+#[inline]
+fn blend<const N: usize>(
+    table: &[[[f32; N]; POINTS]; ROWS],
+    (i, f): (usize, f32),
+    (row, w): (usize, f32),
+) -> ([f32; N], [f32; N]) {
+    let (a, b) = (&table[row], &table[row + 1]);
+    let at = |i: usize| -> [f32; N] {
+        let (a, b) = (&a[i], &b[i]);
+        std::array::from_fn(|c| a[c] + w * (b[c] - a[c]))
+    };
+    let (lo, hi) = (at(i), at(i + 1));
+    let rise: [f32; N] = std::array::from_fn(|c| hi[c] - lo[c]);
+    (std::array::from_fn(|c| lo[c] + f * rise[c]), rise)
+}
+
 impl PhaseInverter {
     pub fn new(values: InverterValues) -> Self {
-        let rest = rest(&values);
-        let t0 = tail_top(&values, rest[0]);
-        let mut table = [[0.0f32; 3]; POINTS];
-        let grid = |x: &State| Tube::ECC83.grid(x[1] - x[0]).0;
+        let v = &values;
+        let rest = rest(v);
+        let t0 = tail_top(v, rest[0]);
+        let mut fast = Box::new([[[0.0f32; 6]; POINTS]; ROWS]);
+        let mut slow = Box::new([[[0.0f32; 6]; POINTS]; ROWS]);
         let mid = POINTS / 2;
-        // Walk out from rest in both directions, each solve starting from the last.
-        for dir in [1isize, -1] {
-            let mut x = rest;
-            for k in 0..=mid {
-                let i = (mid as isize + dir * k as isize) as usize;
-                let u = U0 * ((i as f64 - mid as f64) * STEP).sinh();
-                solve_point(&values, u, t0, &mut x);
-                table[i] = [
-                    (x[3] - rest[3]) as f32,
-                    (x[2] - rest[2]) as f32,
-                    (grid(&x) - grid(&rest)) as f32,
-                ];
+        for row in 0..ROWS {
+            let g2 = t0 + (row as f64 - REST_ROW as f64) * ROW_VOLTS;
+            let mut start = rest;
+            newton(v, 0.0, Some(g2), &mut start);
+            // Walk out from the middle in both directions, each solve starting from the last.
+            for dir in [1isize, -1] {
+                let mut x = start;
+                for k in 0..=mid {
+                    let i = (mid as isize + dir * k as isize) as usize;
+                    let u = U0 * ((i as f64 - mid as f64) * STEP).sinh();
+                    let jac = newton(v, u, Some(g2), &mut x);
+                    // One ampere out of each plate in turn.
+                    let non = solve(jac, [0.0, 0.0, 0.0, v.ra_non]);
+                    let inv = solve(jac, [0.0, 0.0, v.ra_inv, 0.0]);
+                    fast[row][i] = [
+                        x[3] - rest[3],
+                        x[2] - rest[2],
+                        non[3],
+                        inv[3],
+                        non[2],
+                        inv[2],
+                    ]
+                    .map(|v| v as f32);
+                    slow[row][i] = [
+                        x[0] - rest[0],
+                        x[1] - x[0],
+                        -non[0],
+                        -inv[0],
+                        non[0] - non[1],
+                        inv[0] - inv[1],
+                    ]
+                    .map(|v| v as f32);
+                }
             }
         }
-        table[mid] = [0.0; 3];
-        Self { values, table }
+        // Silence stays silent.
+        fast[REST_ROW][mid][..2].fill(0.0);
+        slow[REST_ROW][mid][0] = 0.0;
+        let bias = slow[REST_ROW][mid][1] as f64;
+        Self {
+            values,
+            fast,
+            slow,
+            rest: rest[0],
+            rest_current: [Tube::ECC83.grid(bias).0, Tube::ECC83.grid(t0 - rest[0]).0],
+        }
     }
 
-    pub fn values(&self) -> InverterValues {
+    /// The curves for `values`, built the first time they are asked for and kept for the life of the
+    /// process: every amp and every instance shares them. Not for the audio thread.
+    pub fn shared(values: InverterValues) -> &'static Self {
+        static BUILT: Mutex<Vec<&'static PhaseInverter>> = Mutex::new(Vec::new());
+        let mut built = BUILT.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = built.iter().find(|p| p.serves(values)) {
+            return found;
+        }
+        let new: &'static Self = Box::leak(Box::new(Self::new(values)));
+        built.push(new);
+        new
+    }
+
+    /// Whether these are the curves for `values`: the capacitors and leaks are not in them.
+    pub fn serves(&self, values: InverterValues) -> bool {
         self.values
+            == InverterValues {
+                c_in: self.values.c_in,
+                r_leak: self.values.r_leak,
+                c_second: self.values.c_second,
+                r_second: self.values.r_second,
+                ..values
+            }
     }
 
-    /// Plate swings from rest, (non-inverting, inverting), for a differential input `u` volts.
-    /// Beyond about ±100 V the ends of the table hold.
+    /// Plates for `u` volts between the first grid's source and its rest, the second grid's
+    /// capacitor `g2` above its own. Beyond about ±100 V, or the rows, the ends of the table hold.
     #[inline]
-    pub fn process(&self, u: f64) -> (f64, f64) {
-        (self.lookup(u, 0), self.lookup(u, 1))
-    }
-
-    /// [`PhaseInverter::process`] with each swing's slope against `u`, from one table position.
-    #[inline]
-    pub(crate) fn process_slope(&self, u: f64) -> ([f64; 2], [f64; 2]) {
-        let v = u / U0;
+    pub(crate) fn process(&self, u: f64, g2: f64) -> Swing {
+        let v = (u - g2) / U0;
         let pos = v.asinh() / STEP + (POINTS / 2) as f64;
-        let inside = pos.clamp(0.0, (POINTS - 1) as f64);
-        let i = (inside as usize).min(POINTS - 2);
-        let f = inside - i as f64;
-        let slope = if inside == pos {
+        let row = cell(g2 / ROW_VOLTS + REST_ROW as f64, ROWS);
+        let place = (cell(pos, POINTS), row);
+        let (at, rise) = blend(&self.fast, place.0, place.1);
+        let slope = if pos > 0.0 && pos < (POINTS - 1) as f64 {
             1.0 / (STEP * U0 * (v * v + 1.0).sqrt())
         } else {
             0.0
         };
-        let (a, b) = (self.table[i], self.table[i + 1]);
-        let rise = [0, 1].map(|c| (b[c] - a[c]) as f64);
-        (
-            [a[0] as f64 + f * rise[0], a[1] as f64 + f * rise[1]],
-            rise.map(|r| r * slope),
-        )
+        let [at, rise] = [at, rise].map(|x| x.map(f64::from));
+        Swing {
+            v: [at[0], at[1]],
+            dv: [rise[0] * slope, rise[1] * slope],
+            r: [[at[2], at[3]], [at[4], at[5]]],
+            dr: [[rise[2], rise[3]], [rise[4], rise[5]]].map(|r| r.map(|v| v * slope)),
+            at: place,
+        }
     }
 
-    /// The first grid's current above its current at rest, for input `u`: what charges the
-    /// coupling capacitor ([`InverterValues::c_in`]).
+    /// Above their values at rest, at the point where `swing` was read and with `load` drawn from the two plates: the
+    /// current of the first grid, the second grid's, and the voltage at the top of the tail. They
+    /// charge the two capacitors.
     #[inline]
-    pub fn grid_current(&self, u: f64) -> f64 {
-        self.lookup(u, 2)
-    }
-
-    #[inline]
-    fn lookup(&self, u: f64, column: usize) -> f64 {
-        // Rest is exactly on the middle point, so silence stays silent.
-        let pos = (u / U0).asinh() / STEP + (POINTS / 2) as f64;
-        let pos = pos.clamp(0.0, (POINTS - 1) as f64);
-        let i = (pos as usize).min(POINTS - 2);
-        let f = (pos - i as f64) as f32;
-        let (a, b) = (self.table[i][column], self.table[i + 1][column]);
-        (a + f * (b - a)) as f64
+    pub(crate) fn charge(&self, swing: &Swing, g2: f64, load: [f64; 2]) -> [f64; 3] {
+        let at = blend(&self.slow, swing.at.0, swing.at.1).0.map(f64::from);
+        let k = at[0] + at[2] * load[0] + at[3] * load[1];
+        let first = at[1] + at[4] * load[0] + at[5] * load[1];
+        let v = &self.values;
+        let second = g2 - k - (self.rest - tail_top(v, self.rest));
+        [
+            Tube::ECC83.grid(first).0 - self.rest_current[0],
+            Tube::ECC83.grid(second).0 - self.rest_current[1],
+            tail_top(v, k),
+        ]
     }
 }
 
@@ -238,40 +352,47 @@ fn tail_top(v: &InverterValues, cathode: f64) -> f64 {
     v.r_tail / (v.r_bias + v.r_tail) * cathode
 }
 
-/// Node equations for input `u`; `t0` is the second grid's voltage, or `None` at rest, where
-/// both grids sit at the top of the tail.
-fn residual(v: &InverterValues, u: f64, t0: Option<f64>, x: &State) -> State {
+/// Newton from `x` for input `u` above the second grid's voltage `g2` (`None` at rest, where both
+/// grids sit at the top of the tail). Returns the Jacobian at the solution. Off the audio thread
+/// only.
+fn newton(v: &InverterValues, u: f64, g2: Option<f64>, x: &mut State) -> [State; 4] {
     let tube = Tube::ECC83;
-    let [k, g1, a_inv, a_non] = *x;
-    let t = tail_top(v, k);
-    let g2 = t0.unwrap_or(t);
-    let i1 = tube.plate(g1 - k, a_inv - k).0;
-    let i2 = tube.plate(g2 - k, a_non - k).0;
-    let j1 = tube.grid(g1 - k).0;
-    let j2 = tube.grid(g2 - k).0;
-    let total = i1 + i2 + j1 + j2;
-    [
-        k - (v.r_bias + v.r_tail) * total,
-        g1 - (g2 + u - v.r_source * j1),
-        a_inv - (v.b_plus - v.ra_inv * i1),
-        a_non - (v.b_plus - v.ra_non * i2),
-    ]
-}
-
-/// Newton with a numerical Jacobian, from `x`. Off the audio thread only.
-fn newton(v: &InverterValues, u: f64, t0: Option<f64>, x: &mut State) {
+    let rk = v.r_bias + v.r_tail;
+    let mut jac = [[0.0; 4]; 4];
     for _ in 0..100 {
-        let f = residual(v, u, t0, x);
-        let mut jac = [[0.0; 4]; 4];
-        for col in 0..4 {
-            let h = 1e-6 * x[col].abs().max(1.0);
-            let mut y = *x;
-            y[col] += h;
-            let fy = residual(v, u, t0, &y);
-            for row in 0..4 {
-                jac[row][col] = (fy[row] - f[row]) / h;
-            }
-        }
+        let [k, g1, a_inv, a_non] = *x;
+        // The second grid's voltage, and how it follows the cathode.
+        let (g2, dg2) = match g2 {
+            Some(g2) => (g2, 0.0),
+            None => (tail_top(v, k), tail_top(v, 1.0)),
+        };
+        let (i1, i1g, i1p) = tube.plate(g1 - k, a_inv - k);
+        let (i2, i2g, i2p) = tube.plate(g2 - k, a_non - k);
+        let (j1, j1g) = tube.grid(g1 - k);
+        let (j2, j2g) = tube.grid(g2 - k);
+        let f = [
+            k - rk * (i1 + i2 + j1 + j2),
+            g1 - (g2 + u - v.r_source * j1),
+            a_inv - (v.b_plus - v.ra_inv * i1),
+            a_non - (v.b_plus - v.ra_non * i2),
+        ];
+        let i2k = i2g * (dg2 - 1.0) - i2p;
+        jac = [
+            [
+                1.0 + rk * (i1g + i1p - i2k + j1g - j2g * (dg2 - 1.0)),
+                -rk * (i1g + j1g),
+                -rk * i1p,
+                -rk * i2p,
+            ],
+            [-dg2 - v.r_source * j1g, 1.0 + v.r_source * j1g, 0.0, 0.0],
+            [
+                -v.ra_inv * (i1g + i1p),
+                v.ra_inv * i1g,
+                1.0 + v.ra_inv * i1p,
+                0.0,
+            ],
+            [v.ra_non * i2k, 0.0, 0.0, 1.0 + v.ra_non * i2p],
+        ];
         let dx = solve(jac, f.map(|r| -r));
         let mut largest = 0.0f64;
         for (xi, d) in x.iter_mut().zip(dx) {
@@ -283,17 +404,13 @@ fn newton(v: &InverterValues, u: f64, t0: Option<f64>, x: &mut State) {
             break;
         }
     }
+    jac
 }
 
 fn rest(v: &InverterValues) -> State {
     let mut x = [1.0, 0.0, 0.6 * v.b_plus, 0.6 * v.b_plus];
     newton(v, 0.0, None, &mut x);
-    // At rest the first grid sits at the top of the tail too.
     x
-}
-
-fn solve_point(v: &InverterValues, u: f64, t0: f64, x: &mut State) {
-    newton(v, u, Some(t0), x);
 }
 
 #[cfg(test)]
@@ -308,12 +425,12 @@ mod tests {
         assert!((20.0..40.0).contains(&x[0]), "cathode {}", x[0]);
         assert!((150.0..300.0).contains(&x[2]) && (150.0..300.0).contains(&x[3]));
         let pi = PhaseInverter::new(v);
-        let (non, inv) = pi.process(0.01);
+        let [non, inv] = pi.process(0.01, 0.0).v;
         let (gn, gi) = (non / 0.01, inv / 0.01);
         assert!(gn > 20.0 && gi < -20.0, "{gn} {gi}");
         // The larger load on the non-inverting side keeps the two within 20%.
         assert!((gn / -gi - 1.0).abs() < 0.2, "{gn} {gi}");
-        let (n0, i0) = pi.process(0.0);
+        let [n0, i0] = pi.process(0.0, 0.0).v;
         assert!(n0.abs() < 1e-3 && i0.abs() < 1e-3);
     }
 
@@ -342,7 +459,7 @@ mod tests {
             (25.0, 104.0308, 339.9998),
             (40.0, 88.67129, 340.0),
         ] {
-            let (n, i) = pi.process(u);
+            let [n, i] = pi.process(u, 0.0).v;
             assert!(
                 (r[2] + i - inv).abs() < 0.1,
                 "{u} V: inverting {} vs {inv}",
@@ -359,40 +476,73 @@ mod tests {
     #[test]
     fn swings_saturate_unevenly() {
         let pi = PhaseInverter::new(InverterValues::SUPER_LEAD);
-        let (non_hi, inv_hi) = pi.process(40.0);
-        let (non_lo, inv_lo) = pi.process(-40.0);
+        let [non_hi, inv_hi] = pi.process(40.0, 0.0).v;
+        let [non_lo, inv_lo] = pi.process(-40.0, 0.0).v;
         // Hard drive in either direction stays within the supply and is not mirror-symmetric.
         for s in [non_hi, inv_hi, non_lo, inv_lo] {
             assert!(s.abs() < 340.0, "{s}");
         }
         assert!((non_hi + non_lo).abs() > 1.0 || (inv_hi + inv_lo).abs() > 1.0);
         // And it saturates: ten times the input is far less than ten times the output.
-        let (n4, _) = pi.process(4.0);
+        let [n4, _] = pi.process(4.0, 0.0).v;
         assert!(non_hi < 3.0 * n4, "{non_hi} {n4}");
+    }
+
+    /// The circuit solved directly at `u` and `g2`, approached in small steps as the table does.
+    fn direct(v: &InverterValues, u: f64, g2: f64) -> State {
+        let mut x = rest(v);
+        let t0 = tail_top(v, x[0]);
+        for k in 1..=200 {
+            let part = k as f64 / 200.0;
+            newton(v, (u - g2) * part, Some(t0 + g2 * part), &mut x);
+        }
+        x
     }
 
     #[test]
     fn table_matches_direct_solves() {
         let v = InverterValues::SUPER_LEAD;
-        let pi = PhaseInverter::new(v);
-        let r = rest(&v);
-        let t0 = tail_top(&v, r[0]);
-        for u in [-7.3, -0.37, 0.05, 1.3, 3.1, 25.0] {
-            let mut x = r;
-            // Approach in small steps, as the table does.
-            for k in 1..=200 {
-                solve_point(&v, u * k as f64 / 200.0, t0, &mut x);
+        let (pi, r) = (PhaseInverter::new(v), rest(&v));
+        for (u, g2) in [
+            (-7.3, 0.0),
+            (-0.37, 0.0),
+            (0.05, 0.0),
+            (1.3, 0.0),
+            (3.1, 0.0),
+            (25.0, 0.0),
+            (-3.0, -2.7),
+            (0.4, -1.3),
+            (6.0, 7.1),
+        ] {
+            let x = direct(&v, u, g2);
+            let [non, inv] = pi.process(u, g2).v;
+            for (got, want) in [(non, x[3] - r[3]), (inv, x[2] - r[2])] {
+                assert!((got - want).abs() < 0.2, "{u}, {g2}: {got} vs {want}");
             }
-            let (non, inv) = pi.process(u);
+        }
+    }
+
+    #[test]
+    fn output_resistances_are_the_circuits() {
+        let v = InverterValues::SUPER_LEAD;
+        let pi = PhaseInverter::new(v);
+        // A plate whose triode is cut off is its load resistor alone, and the other's load hardly
+        // reaches it.
+        let r = pi.process(30.0, 0.0).r;
+        assert!((r[0][0] / v.ra_non - 1.0).abs() < 0.01, "{r:?}");
+        assert!(r[0][1].abs() < 0.01 * v.ra_non, "{r:?}");
+        // At rest, loaded in opposition, the cathode stays put: Ra in parallel with the triode's
+        // own resistance (valvewizard.co.uk/acltp.html).
+        let x = rest(&v);
+        let g2 = tail_top(&v, x[0]);
+        let r = pi.process(0.0, 0.0).r;
+        for (side, ra, plate) in [(0, v.ra_non, x[3]), (1, v.ra_inv, x[2])] {
+            let own = 1.0 / Tube::ECC83.plate(g2 - x[0], plate - x[0]).2;
+            let got = r[side][side] - r[side][1 - side];
+            let want = 1.0 / (1.0 / ra + 1.0 / own);
             assert!(
-                (non - (x[3] - r[3])).abs() < 0.05,
-                "{u}: {non} vs {}",
-                x[3] - r[3]
-            );
-            assert!(
-                (inv - (x[2] - r[2])).abs() < 0.05,
-                "{u}: {inv} vs {}",
-                x[2] - r[2]
+                (got / want - 1.0).abs() < 0.05,
+                "side {side}: {got} vs {want}"
             );
         }
     }
