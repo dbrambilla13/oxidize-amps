@@ -72,8 +72,10 @@ bkk 0 kk i = 0.02*(v(ipa)+v(ipb)+v(isa)+v(isb))
 cs7 h 0 20p
 gh 0 h ipa ipb 0.02
 rre h n1 812.5
-lle n1 n2 0.075
-rr2 n1 n2 3750.0
+lle n1 nx 0.0375
+rr1 n1 nx 1875.0
+lls nx n2 0.0375
+rr2 nx n2 1875.0
 rrm n2 0 4375.0
 llm n2 0 2.321009586756807
 ccm n2 0 1.091348181201568e-06

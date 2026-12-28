@@ -70,12 +70,14 @@ bisb isb 0 v = max(0.75*100*ikx(v(gb,kk),v(vab),v(sb))-v(ipb),0)
 bssb sb 0 v = v(scx)-v(kk)
 cs7 h 0 20p
 gh 0 h ipa ipb 0.02
-rre h n1 406.25
-lle n1 n2 0.0375
-rr2 n1 n2 1875.0
-rrm n2 0 2187.5
-llm n2 0 1.1605047933784034
-ccm n2 0 2.182696362403136e-06
+rre h n1 378.125
+lle n1 nx 0.036000000000000004
+rr1 n1 nx 2025.0
+lls nx n2 0.06581250000000001
+rr2 nx n2 264.375
+rrm n2 0 1528.4975187282155
+llm n2 0 0.455984883991176
+ccm n2 0 5.9040000000000006e-06
 gfl 0 flx h 0 1
 cflx flx 0 1 ic=0.057812422248207936
 rflx flx 0 1e9

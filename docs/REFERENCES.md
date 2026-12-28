@@ -149,7 +149,7 @@ plugin), Neural DSP's Matchless DC-30 (not published), papers using only plugins
 4. **DBR-193: Clean, Chime and Lead fitted to the NAMs.** The fits are under way: 27.7 → 15.9, 49.5 → 15.7 and 32.8 → 11.5.
 5. **DBR-177: soft cutoff** (island effect). Koren cuts at −4.4 V, real data go beyond −4 V with a rounded knee.
 6. **DBR-198, DBR-305: inverter with memory.** Done: both grids' capacitors and the load of the power tubes (`DESIGN.md`, "Power amp"). After Macak and Schimmel (DAFx-11; EURASIP 2011, doi 10.1155/2011/629309), who keep the next stage as a block's load, and Aiken, *The Long Tail Pair*, on the second grid's capacitor.
-7. **DBR-196: speaker load.** Use the real Thiele-Small parameters (C12N: Re 6.05 Ω, fs 113 Hz, Qms 7.5).
+7. **DBR-196, DBR-305: speaker load.** Done: a curve per speaker, box and back from Thiele-Small parameters and measurements (`DESIGN.md`, "Power supply and speaker").
 8. **DBR-205: sag by rectifier type.**
 9. **DBR-180: anti-aliasing / ADAA**, once we have the papers.
 10. **DBR-178: the preamp's RC supply.**
