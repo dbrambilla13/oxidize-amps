@@ -78,6 +78,9 @@ pub struct ToneStackValues {
     /// The Mid pot as three terminals, with this resistor from its top to ground: `c_mid` on the
     /// wiper, the Bass pot on the top. `None`: a rheostat under both.
     pub mid_top: Option<f64>,
+    /// The Bass pot as three terminals: its wiper where the Mid resistance is, its far end on
+    /// ground, so the part below the wiper is in parallel with that resistance.
+    pub bass_grounded: bool,
     /// A resistor and a capacitor in series from the stack's input to ground.
     pub input_shunt: Option<(f64, f64)>,
 }
@@ -113,6 +116,7 @@ impl ToneStackValues {
         gain_pot: Some((1e6, Taper::Curve(20.0))),
         presence: None,
         mid_top: None,
+        bass_grounded: false,
         input_shunt: None,
     };
 
@@ -130,24 +134,29 @@ impl ToneStackValues {
         gain_pot: None,
         presence: None,
         mid_top: None,
+        bass_grounded: false,
         input_shunt: None,
     };
 
-    /// Reference: Vox AC30 Top Boost values (50 pF, 1M pots, 22 nF) in the FMV form of later
-    /// AC30s. The original has a fixed 10k where the mid pot is: a linear 20k gives it at noon.
+    /// Reference: the Vox Top Boost unit, Jennings drawing OS/010 of 1961. The Bass pot has all
+    /// three terminals in the circuit and there is no Mid, but a fixed 10k: a linear 20k at noon.
+    /// The load is the 220k to the phase inverter and the 220k of the normal channel, whose
+    /// volume is at zero. The Treble is an audio pot, with the curve of real ones (18% at noon): the
+    /// textbook 10% fits NAM captures of an AC30 less well.
     pub const BRITISH_CHIME: Self = Self {
         source: 1e3,
         slope: 100e3,
         c_treble: 50e-12,
         c_bass: 22e-9,
         c_mid: 22e-9,
-        treble: (1e6, Taper::Linear),
+        treble: (1e6, Taper::Curve(20.0)),
         bass: (1e6, Taper::Log),
         mid: (20e3, Taper::Linear),
-        load: 1e6,
+        load: 440e3,
         gain_pot: None,
         presence: None,
         mid_top: None,
+        bass_grounded: true,
         input_shunt: None,
     };
 
@@ -271,6 +280,12 @@ impl ToneStackValues {
         let t = pot(self.treble, treble);
         let bass = pot(self.bass, bass) + POT_END_OHMS;
         let mid = pot(self.mid, mid) + POT_END_OHMS;
+        let mid = if self.bass_grounded {
+            let below = self.bass.0 - bass + 2.0 * POT_END_OHMS;
+            mid * below / (mid + below)
+        } else {
+            mid
+        };
         // The Mid pot's top joins only resistors (Bass, the pot's upper part, `mid_top`): the
         // delta equivalent of that star takes it out of the circuit.
         let (a_m, a_gnd, m_gnd) = match self.mid_top {
@@ -660,12 +675,17 @@ mod tests {
             (
                 ToneStackValues::BRITISH_CHIME,
                 noon,
-                [-12.6803, -17.0483, -19.5189, -11.5380, -8.14623],
+                [-12.6537, -16.2947, -21.6973, -17.606, -14.9889],
             ),
             (
                 ToneStackValues::BRITISH_CHIME,
                 set2,
-                [-8.51404, -16.1631, -25.1978, -15.4673, -12.1938],
+                [-8.20463, -14.7443, -24.5829, -23.6282, -20.8875],
+            ),
+            (
+                ToneStackValues::BRITISH_CHIME,
+                (1.0, 0.5, 0.7),
+                [-11.0782, -19.4972, -31.1273, -17.1183, -13.291],
             ),
         ];
         for (values, knobs, expected) in cases {

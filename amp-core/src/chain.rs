@@ -302,8 +302,8 @@ impl Chain {
         power: PowerValues::BRITISH_CHIME,
         // Fitted to NAM captures of an AC30, which saturate in the power amp (third harmonic) more
         // than in the preamp.
-        drive_db: -18.0,
-        level_db: -13.89,
+        drive_db: -15.2,
+        level_db: -13.74,
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input

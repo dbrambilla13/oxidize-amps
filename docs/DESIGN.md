@@ -33,7 +33,7 @@ trademarks and appear only as technical references. The shown name changes only 
 
 | Name | Shown name | Reference | Preamp | Tone stack | Power amp | Where it saturates |
 | --- | --- | --- | --- | --- | --- | --- |
-| British Chime | Top Boost 30 | Vox AC30 Top Boost | ECC83, Top Boost channel | Top Boost values in the FMV form of later AC30s | 4× EL84 in class AB, cathode biased, no global feedback | mostly in the power amp; compresses early |
+| British Chime | Top Boost 30 | Vox AC30 Top Boost | ECC83, Top Boost channel | the 1961 Top Boost unit's Treble and Bass | 4× EL84 in class AB, cathode biased, no global feedback | mostly in the power amp; compresses early |
 | American Clean | Blackface Twin | Fender Twin Reverb (blackface) | 12AX7, Vibrato channel | FMV with Fender values: low mids | 4× 6L6 with feedback | almost only at high volume; stays clean a long way |
 | British Crunch | Plexi 59 | Marshall Plexi (1959 Super Lead) | two cascaded 12AX7 triodes (channels jumped), cathode follower | FMV with Marshall values after the cathode follower: high mids | 4× EL34 with feedback and presence | in the preamp and, at high master, in the power amp |
 | British Lead | Brit 800 | Marshall JCM800 2203 | three cascaded 12AX7 triodes, the second a cold clipper; cathode follower | like the Crunch | like the Crunch; Master is the master volume | in the preamp; the power amp joins above Master 5 |
@@ -156,7 +156,7 @@ of the neck), host at 48 kHz:
 
 | Amp | 96 kHz | 192 kHz | 384 kHz | Hybrid | `Chain::fast` |
 | --- | --- | --- | --- | --- | --- |
-| Top Boost 30 | −51 dB | −76 dB | −99 dB | −76 dB | second triode to power amp |
+| Top Boost 30 | −50 dB | −69 dB | −86 dB | −70 dB | second triode to power amp |
 | Blackface Twin | −61 dB | −75 dB | −77 dB | −75 dB | power amp |
 | Plexi 59 | −38 dB | −49 dB | −62 dB | −50 dB | power amp |
 | Brit 800 | −49 dB | −71 dB | −87 dB | −72 dB | third triode to power amp |
@@ -1226,13 +1226,13 @@ does not click. It runs at the oversampled rate: no bilinear warping in the audi
 | --- | --- | --- | --- |
 | Reference | Twin Reverb AB763 | 1959 Super Lead | AC30 Top Boost |
 | Slope | 100k | 33k | 100k |
-| Treble | 250 pF, 250k log | 470 pF, 220k lin | 50 pF, 1M lin |
+| Treble | 250 pF, 250k log | 470 pF, 220k lin | 50 pF, 1M audio (18% at noon) |
 | Bass | 100 nF, 250k log | 22 nF, 1M log | 22 nF, 1M log |
-| Mid | 47 nF, 10k log | 22 nF, 25k log | 22 nF, 20k lin |
+| Mid | 47 nF, 10k log | 22 nF, 25k log | 22 nF, fixed 10k (20k lin at noon) |
 | Driven by | first triode's plate (38k) | cathode follower (1k, ideal for now) | cathode follower (1k, ideal for now) |
 | Position | between the two stages | after the two stages | after the two stages |
 
-Log taper: 10% of the resistance at noon. Load: 1M for all.
+Log taper: 10% of the resistance at noon. Load: 1M, on the Chime 440k.
 
 The position matters as much as the values. On the American Clean the tone stack's loss
 (−20 to −32 dB at noon, depending on frequency) comes before the second stage, so it stays
@@ -1240,11 +1240,22 @@ clean even at high Gain, like the Twin. On the two British ones the EQ comes aft
 saturation. Until there was a power amp, a stack closing the chain was normalized to 0 dB
 at 500 Hz with the knobs at noon, so levels stayed comparable.
 
-The original 1960s Top Boost has a slightly different topology. We use the FMV form of later
-AC30s with Top Boost values: the style is what counts, not the copy.
+The Chime's is the original of the 1960s, from the Jennings drawing OS/010 of 1961
+([drtube](https://www.drtube.com/schematics/vox/ac30-tbmod-os010.gif)); Vox drawings of 1978, the Silver
+Jubilee and the 1994 reissue have the same topology. Unlike the FMV, the Bass pot has all three terminals
+in the circuit (`ToneStackValues::bass_grounded`): the fixed 10k goes from its wiper to ground, in
+parallel with the part of the pot below. Up to Bass 9 it changes little; at 10 it shorts the 10k and the mids
+drop. The load is the 220k mixer to the phase inverter and the normal channel's 220k, whose volume is at
+zero: 440k (it was 1M). Treble is an audio pot, as drawn; until December 2026 it was linear, 8 kHz
+about 5 dB louder against 1 kHz at noon. Its curve is a real pot's, 18% at noon like the Twin's Volume: the ideal 10% scored
+a little worse on the captures of an AC30 (18.4 against 18.3, same drive). The second triode and the follower are still typical values: the
+drawing's (100k, 290 V, 56k, no stopper) scored worse on their own (19.3), and wait for the follower and
+the stack solved together (DBR-179). With the new stack `drive_db` went from −18 to −15.2: the captures' response is
+0.1 to 0.3 dB nearer and their score the same (17.91 → 17.89); at −12 and above, aliasing grows and
+the score hardly moves.
 
 Validation: `spice/tone_stacks.cir` computes the three stacks' response with ngspice at two
-knob positions at 100 Hz, 300 Hz, 1 kHz, 3 kHz and 8 kHz. The `matches_ngspice` test
+knob positions (the Chime also with Bass at 10) at 100 Hz, 300 Hz, 1 kHz, 3 kHz and 8 kHz. The `matches_ngspice` test
 compares the analog response within 0.01 dB. A second test checks that the digital stack
 follows the analog one within 0.05 dB. The CPU cost does not change measurably: 23 s of
 audio in 2.8 s.
