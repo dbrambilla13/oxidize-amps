@@ -274,9 +274,12 @@ Where those two came from (roadmap step 13, the cascaded stages):
   over level goes from 7.2 to 2.5 dB with the circuit as it is.
 
 The Modern High Gain's preamp then got the drawing's 5%A Gain pots and the load on two plates (DESIGN.md, "Preamp
-chain"). `score` against main, no value fitted: 1992 clean 32.6 → 21.8, crunch 23.1 → 21.2; 6505 clean 39.5 → 26.2,
-lead 32.5 → 30.7, crunch 29.2 → 29.6; 1992 lead 20.9 → 20.4, 1993 lead 20.1 → 17.8. Above Gain 5 the captures still squeeze a guitar's dynamics
-by 5 to 8 dB more than the model.
+chain"). `score` against main (e3d13bd), no value fitted: 1992 clean 31.9 → 21.3, crunch 22.1 → 20.4, lead 19.8 →
+19.3; 6505 clean 39.3 → 26.0, lead 31.7 → 29.8, crunch 28.4 → 28.8; 1993 lead 19.7 → 17.5. The gain does not
+hang on the 1992 input: four of those captures at the old +12.8 dB improve too, by 10 to 17% a channel (its lead alone
+scores better there than at 0). Above Gain 5 the crunch and lead captures still squeeze a guitar's dynamics
+by 5 to 8 dB more than the model. Vote against the original,
+worst case, main → now with the 1992 inputs at 0 in both: 9 → 18.
 
 The captures, their renders, the DI and the manifests live in the project files (`nam/`),
 outside the repository. Alongside the numbers, a few renders to listen to always help.
