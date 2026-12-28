@@ -6,6 +6,11 @@ it for players, in English.
 
 ## 0.5.0-beta.2
 
+- **Stereo in the chain**: delay, modulation, reverb, EQ, cab and IR blocks can be mono or stereo, with
+  left and right ports you can disconnect one by one, and a new **Split** block sends one side along the
+  main row and the other down a branch. A chain with nothing stereo in it costs what it did before.
+  The app shows the output's left and right levels.
+- **Switches** on the amp panels are now rocker switches, with the names beside them.
 - **Lighter amps**: the high-gain amps take about a third less CPU than in the last beta, with the
   same sound.
 - **Oversampling** in **Settings**: 96, 192 (as before) or 384 kHz inside. Lower takes about half the
