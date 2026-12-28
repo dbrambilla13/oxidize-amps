@@ -35,13 +35,13 @@ pub struct Chain {
     /// A gain stage after the Master, before the phase inverter.
     pub recovery: Option<StageValues>,
     pub follower: Option<FollowerValues>,
-    /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: an ideal divider
-    /// into the second stage's own coupling capacitor.
+    /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: it is in the stack
+    /// ([`ToneStackValues::gain_pot`]).
     pub volume: Option<VolumeValues>,
     pub stack: ToneStackValues,
-    /// The Bright switch. With a [`Chain::volume`] network, a capacitor it adds to it
-    /// ([`crate::Volume::set_bright`]).
-    pub bright: Option<BrightSwitch>,
+    /// The Bright switch: a capacitor it adds to the Gain pot's circuit ([`crate::Volume::set_bright`],
+    /// [`crate::ToneStack::set_bright`]), in pF at [`crate::Bright::Mild`] and `Full`.
+    pub bright: Option<[f64; 2]>,
     /// Has a low-sensitivity input: two 68k resistors halve the guitar. shortcut: the pickup's
     /// extra loading (136k instead of 1M) is left out, the DI was recorded into a high
     /// impedance; model the pickup to add it.
@@ -60,9 +60,6 @@ pub struct Chain {
     /// runs at the full rate. 1 to 5 are the gain stages (5 with the sixth), then [`TONE`] and [`POWER`].
     /// `tests/aliasing.rs` checks the choice.
     pub fast: [usize; 2],
-    /// Curve of the Gain pot on archetypes with no [`Chain::volume`] network: the knob at `k`
-    /// passes `(b^k - 1) / (b - 1)`. 100 is an audio taper (-21 dB at noon); 1 is linear.
-    pub gain_taper: f64,
     /// Gain between the Master pot and the power amp, in dB: sets how hard the power amp is
     /// driven with everything at noon. Calibrated by ear and measurement, not copied.
     pub drive_db: f64,
@@ -76,16 +73,6 @@ pub struct Chain {
 pub const TONE: usize = 6;
 /// The Master, the amp's equalizer and the power amp in [`Chain::fast`].
 pub const POWER: usize = 7;
-
-/// The Bright switch: a capacitor across the top of the Gain pot.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BrightSwitch {
-    /// In pF, at [`crate::Bright::Mild`] and `Full`.
-    pub pf: [f64; 2],
-    /// The real pot's curve, as [`Chain::gain_taper`]: it sets how many highs the capacitor
-    /// restores, also where `gain_taper` was fitted to the drive instead.
-    pub taper: f64,
-}
 
 /// A second channel that takes the guitar alongside the first, as on a 1959 with its inputs
 /// jumped: its own triode `v1`, then `channel` in the volume network, at the Gain knob's setting.
@@ -176,6 +163,8 @@ impl Chain {
         jumped: None,
         v2: StageValues {
             ck: 25e-6,
+            cin: 0.0,
+            r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
         direct: false,
@@ -189,12 +178,7 @@ impl Chain {
         follower: None,
         volume: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
-        // The pot's curve fitted to the level of NAM captures of a reissue at Volume 4, 6, 8 and
-        // 10; Bright checked at 8 and 10.
-        bright: Some(BrightSwitch {
-            pf: [120.0, 120.0],
-            taper: 20.0,
-        }),
+        bright: Some([120.0, 120.0]),
         low_input: true,
         feedback: None,
         master_bypass: None,
@@ -202,12 +186,10 @@ impl Chain {
         eq: false,
         fast: [POWER, POWER],
         power: PowerValues::AMERICAN_CLEAN,
-        // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10: its compression and
-        // harmonics grow with the knob as through a linear pot, not an audio one, and the
-        // power amp is driven much harder into its clipping.
-        gain_taper: 1.0,
+        // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10, whose power amp is driven
+        // hard into its clipping.
         drive_db: 34.0,
-        level_db: -11.4,
+        level_db: -5.35,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -261,7 +243,6 @@ impl Chain {
         eq: false,
         fast: [POWER, POWER],
         power: PowerValues::BRITISH_CRUNCH,
-        gain_taper: 100.0,
         drive_db: 22.0,
         level_db: -15.7,
     };
@@ -276,12 +257,11 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         jumped: None,
-        // The Brilliant channel's small coupling capacitor: NAM captures of an AC30 have about
-        // 10 dB less bass at 80 Hz than the 22 nF gave.
         v2: StageValues {
             ra: 220e3,
             ck: 25e-6,
-            cin: 1e-9,
+            cin: 0.0,
+            r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
         direct: false,
@@ -297,7 +277,20 @@ impl Chain {
             r_series: 150e3,
             ..FollowerValues::ECC83_FOLLOWER
         }),
-        volume: None,
+        // The Brilliant channel's of the Vox drawing AC30/TB: 500 pF, 500k with 100 pF round its
+        // top, the grid on the wiper. The pot's curve is fitted to NAM captures at Volume 7 to 10:
+        // the audio one leaves noon too clean.
+        volume: Some(VolumeValues {
+            source: 49e3,
+            c_couple: 500e-12,
+            pot: (500e3, Taper::Curve(3.5)),
+            c_bright: 100e-12,
+            r_mix: 1.0,
+            c_mix: 0.0,
+            r_other: f64::INFINITY,
+            c_other: 0.0,
+            ..VolumeValues::SUPER_LEAD
+        }),
         stack: ToneStackValues::BRITISH_CHIME,
         bright: None,
         low_input: true,
@@ -307,12 +300,10 @@ impl Chain {
         eq: false,
         fast: [2, POWER],
         power: PowerValues::BRITISH_CHIME,
-        // Fitted to NAM captures of an AC30 at Volume 5 and 10: the audio taper left noon about
-        // 10 dB short, and the captures saturate in the power amp (third harmonic) more than in
-        // the preamp.
-        gain_taper: 3.5,
+        // Fitted to NAM captures of an AC30, which saturate in the power amp (third harmonic) more
+        // than in the preamp.
         drive_db: -18.0,
-        level_db: -15.0,
+        level_db: -13.93,
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
@@ -370,7 +361,6 @@ impl Chain {
         // Lower than the Crunch's 4 dB: the saturated preamp already delivers its full swing,
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
-        gain_taper: 100.0,
         drive_db: -4.0,
         level_db: -8.0,
     };
@@ -387,11 +377,10 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         jumped: None,
-        // 4.7 nF into the second stage: with 22 nF a hard note at Gain 10 left it blocked, the
-        // output 87 dB down for 20 ms, where NAM captures of the amp dip 3 dB.
         v2: StageValues {
             ck: 0.68e-6,
-            cin: 4.7e-9,
+            cin: 0.0,
+            r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
         direct: false,
@@ -410,10 +399,7 @@ impl Chain {
         follower: None,
         volume: None,
         stack: ToneStackValues::BOUTIQUE_CRUNCH,
-        bright: Some(BrightSwitch {
-            pf: [100.0, 500.0],
-            taper: 100.0,
-        }),
+        bright: Some([100.0, 500.0]),
         low_input: false,
         feedback: None,
         master_bypass: None,
@@ -421,9 +407,8 @@ impl Chain {
         eq: false,
         fast: [3, POWER],
         power: PowerValues::BOUTIQUE_CRUNCH,
-        gain_taper: 100.0,
         drive_db: 0.0,
-        level_db: -13.6,
+        level_db: -13.79,
     };
 
     /// Reference: Peavey 5150 (1992), lead channel, from the factory drawing 81501510
@@ -532,7 +517,6 @@ impl Chain {
         eq: false,
         fast: [4, 5],
         power: PowerValues::MODERN_HIGH_GAIN,
-        gain_taper: 100.0,
         drive_db: -39.5,
         level_db: 5.43,
     };
@@ -601,7 +585,6 @@ impl Chain {
         eq: false,
         fast: [3, TONE],
         power: PowerValues::AMERICAN_LEAD,
-        gain_taper: 100.0,
         drive_db: -1.0,
         level_db: -2.07,
     };
@@ -651,7 +634,6 @@ impl Chain {
         eq: false,
         fast: [3, TONE],
         power: PowerValues::BOUTIQUE_LEAD,
-        gain_taper: 100.0,
         drive_db: -4.0,
         level_db: 2.28,
     };
@@ -679,6 +661,7 @@ impl Chain {
         v2: StageValues {
             ra: 50e3,
             b_plus: 338.2,
+            cin: 0.0,
             r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
@@ -746,10 +729,7 @@ impl Chain {
         volume: None,
         stack: ToneStackValues::CALIFORNIA_LEAD,
         // Volume 1's Pull Bright.
-        bright: Some(BrightSwitch {
-            pf: [180.0, 180.0],
-            taper: 100.0,
-        }),
+        bright: Some([180.0, 180.0]),
         low_input: false,
         feedback: None,
         master_bypass: None,
@@ -757,9 +737,8 @@ impl Chain {
         eq: true,
         fast: [3, TONE],
         power: PowerValues::CALIFORNIA_LEAD,
-        gain_taper: 100.0,
         drive_db: -6.5,
-        level_db: 0.53,
+        level_db: 0.18,
     };
 
     /// Reference: Mesa/Boogie Dual Rectifier Rev F, red channel, from the factory drawing RF-1F
@@ -824,7 +803,6 @@ impl Chain {
         eq: false,
         fast: [3, TONE],
         power: PowerValues::RECTIFIED_LEAD,
-        gain_taper: 100.0,
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -20.0,
@@ -912,10 +890,7 @@ impl Chain {
             ..FollowerValues::ECC83_FOLLOWER
         }),
         volume: Some(NORMAL_VOLUME),
-        bright: Some(BrightSwitch {
-            pf: [470.0, 470.0],
-            taper: 100.0,
-        }),
+        bright: Some([470.0, 470.0]),
         level_db: 1.77,
         ..Self::AMERICAN_LEAD
     };
@@ -954,10 +929,7 @@ impl Chain {
             mixer_first: false,
             ..VolumeValues::LEAD
         }),
-        bright: Some(BrightSwitch {
-            pf: [100.0, 500.0],
-            taper: 100.0,
-        }),
+        bright: Some([100.0, 500.0]),
         level_db: 10.97,
         ..Self::BOUTIQUE_LEAD
     };
@@ -983,7 +955,7 @@ impl Chain {
         v4: None,
         v5: None,
         lead_drive: None,
-        level_db: 15.45,
+        level_db: 15.21,
         ..Self::CALIFORNIA_LEAD
     };
 
@@ -1008,10 +980,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         volume: Some(MODERN_RHYTHM_VOLUME),
-        bright: Some(BrightSwitch {
-            pf: [470.0, 470.0],
-            taper: 100.0,
-        }),
+        bright: Some([470.0, 470.0]),
         level_db: 6.68,
         double_v5: false,
         ..Self::MODERN_HIGH_GAIN
@@ -1127,10 +1096,7 @@ impl Chain {
         }),
         stack: ToneStackValues::BAVARIAN_LEAD,
         // Pre EQ.
-        bright: Some(BrightSwitch {
-            pf: [470.0, 4_700.0],
-            taper: 100.0,
-        }),
+        bright: Some([470.0, 4_700.0]),
         low_input: false,
         feedback: None,
         master_bypass: None,
@@ -1138,7 +1104,6 @@ impl Chain {
         eq: false,
         fast: [3, TONE],
         power: PowerValues::BAVARIAN_LEAD,
-        gain_taper: 100.0,
         // The Brit 800's: the same stack, volume pot and phase inverter follow each other.
         drive_db: -4.0,
         level_db: 5.83,
@@ -1185,6 +1150,7 @@ impl Chain {
         },
         v2: StageValues {
             b_plus: 340.0,
+            cin: 0.0,
             r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
@@ -1200,15 +1166,12 @@ impl Chain {
         follower: None,
         volume: None,
         stack: ToneStackValues::BAVARIAN_CLEAN,
-        bright: Some(BrightSwitch {
-            pf: [100.0, 220.0],
-            taper: 100.0,
-        }),
+        bright: Some([100.0, 220.0]),
         stack_first: true,
         fast: [POWER, POWER],
         // The Lead's pot is 10 dB lower at noon than the original's; 220k into 390k after it.
         drive_db: 6.0,
-        level_db: 10.73,
+        level_db: 9.88,
         ..Self::BAVARIAN_BLUE
     };
 
@@ -1348,7 +1311,6 @@ impl Chain {
             resonance: (0.5, 150.0),
             ..PowerValues::BRITISH_CRUNCH
         },
-        gain_taper: 100.0,
         drive_db: -4.0,
         level_db: -8.0,
     };
@@ -1464,6 +1426,98 @@ mod tests {
         let tilt = |v| 20.0 * (gain(v, 1_000.0) / gain(v, 60.0)).log10();
         assert!(tilt(crunch) > 3.0, "crunch {}", tilt(crunch));
         assert!(tilt(clean).abs() < 1.0, "clean {}", tilt(clean));
+    }
+
+    /// The Gain pots of the amps that once had an ideal divider: the level on the wiper, and what a
+    /// loud hit's grid current does to the second stage.
+    #[test]
+    fn gain_pots_match_ngspice() {
+        // `ngspice -b spice/gain_pots.cir`. Level at 100 Hz, 1 and 5 kHz; then the plate's lowest
+        // and highest volts in the hit, and its average 40 ms later.
+        let cases: [(Chain, [f64; 3], [f64; 3]); 5] = [
+            (
+                Chain::AMERICAN_CLEAN,
+                [-30.414, -44.759, -26.697],
+                [86.86, 250.00, 165.27],
+            ),
+            (
+                Chain::BOUTIQUE_CRUNCH,
+                [-30.672, -29.900, -17.284],
+                [88.02, 250.00, 171.39],
+            ),
+            (
+                Chain::CALIFORNIA_LEAD,
+                [-35.546, -48.236, -27.833],
+                [159.63, 338.19, 267.36],
+            ),
+            (
+                Chain::BAVARIAN_CLEAN,
+                [-35.526, -47.761, -26.798],
+                [114.08, 339.96, 221.43],
+            ),
+            (
+                Chain::BRITISH_CHIME,
+                [-25.382, -11.549, -8.135],
+                [53.46, 250.00, 152.48],
+            ),
+        ];
+        let sr = 192_000.0;
+        let tone = [0.7, 0.3, 0.6];
+        for (chain, levels, plate) in cases {
+            let bright = chain.bright.map_or(0.0, |pf| pf[1] * 1e-12);
+            let mut stack = crate::ToneStack::new(chain.stack, sr);
+            let mut volume = chain.volume.map(|v| crate::Volume::new(v, 0.8, sr));
+            for (hz, want) in [100.0, 1_000.0, 5_000.0].into_iter().zip(levels) {
+                let gain = match chain.volume {
+                    Some(v) => v.analog_gain(0.5, hz),
+                    None => chain.stack.grid_gain(tone, 0.5, bright, hz),
+                };
+                let got = 20.0 * gain.log10();
+                assert!(
+                    (got - want).abs() < 0.01,
+                    "{hz} Hz: {got} dB, ngspice {want}"
+                );
+            }
+            stack.set_knobs(tone[0], tone[1], tone[2]);
+            stack.set_gain(0.8);
+            stack.set_bright(bright);
+            let mut v2 = TriodeStage::new(chain.v2, sr);
+            v2.set_source_impedance(match &volume {
+                Some(v) => v.grid_resistance(),
+                None => stack.grid_resistance(),
+            });
+            v2.reset();
+            let rest = v2.operating_point().plate;
+            let y: Vec<f64> = (0..19_200)
+                .map(|i| {
+                    let t = i as f64 / sr;
+                    let mut x = 0.5 * (6283.185 * t).sin();
+                    if t > 0.05 {
+                        x += 80.0 * (-(t - 0.05) / 0.04).exp() * (691.15 * (t - 0.05)).sin();
+                    }
+                    let y = if let Some(volume) = &mut volume {
+                        let grid = volume.open_circuit(x, 0.0);
+                        let y = v2.process(grid);
+                        volume.commit(x, 0.0, v2.input_current(grid));
+                        y
+                    } else {
+                        let grid = stack.open_circuit(x);
+                        let y = v2.process(grid);
+                        stack.commit(v2.input_current(grid));
+                        y
+                    };
+                    y + rest
+                })
+                .collect();
+            let got = [
+                y[9_600..11_520].iter().copied().fold(f64::MAX, f64::min),
+                y[9_600..11_520].iter().copied().fold(f64::MIN, f64::max),
+                y[17_280..].iter().sum::<f64>() / 1_920.0,
+            ];
+            for (got, want) in got.into_iter().zip(plate) {
+                assert!((got - want).abs() < 0.3, "{got} V, ngspice {want} V");
+            }
+        }
     }
 
     #[test]
