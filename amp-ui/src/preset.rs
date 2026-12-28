@@ -657,6 +657,14 @@ impl Preset {
     /// cabinets belong to the whole preset: a block or an IR changed while in scene `n` reaches
     /// every scene.
     pub fn track(&mut self, n: usize, live: &Snapshot, grid: &Grid) {
+        if let Some(old) = self.chain() {
+            // Each branch's level and pan follow it to its new row in every scene.
+            let from = grid.rows_from(&old);
+            let scenes = self.scenes.values_mut().map(|s| &mut s.globals);
+            for globals in scenes.chain([&mut self.globals]) {
+                move_paths(globals, &from);
+            }
+        }
         self.grid = grid_text(grid);
         self.wiring = grid.encode_wiring();
         // A missing block taken out of the chain leaves every scene.
@@ -704,6 +712,19 @@ impl Preset {
     /// Empty scene `n`; the first cannot be emptied.
     pub fn clear_scene(&mut self, n: usize) {
         self.scenes.remove(&(n as u8));
+    }
+}
+
+/// Give each row the level and pan of the row it was; a new one is left to the defaults.
+fn move_paths(globals: &mut BTreeMap<String, f32>, from: &[Option<usize>; MAX_ROWS]) {
+    for what in ["level", "pan"] {
+        let key = |row: usize| format!("path{row}_{what}");
+        let was: Vec<_> = (0..MAX_ROWS).map(|r| globals.remove(&key(r))).collect();
+        for (row, from) in from.iter().enumerate() {
+            if let Some(value) = from.and_then(|r| was[r]) {
+                globals.insert(key(row), value);
+            }
+        }
     }
 }
 
@@ -787,7 +808,7 @@ impl Bank {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AmpControl, Binding};
+    use crate::{AmpControl, Binding, Spot};
     use std::collections::HashMap;
 
     #[test]
@@ -1141,6 +1162,27 @@ mod tests {
     }
 
     /// Files from a newer version, or damaged ones, must not break the host.
+    #[test]
+    fn a_new_row_takes_no_level_from_the_others_in_any_scene() {
+        let mut m = Mock {
+            grid: Grid::decode_wired("g1;2;io;a0,s0;0-1:a1,s1", "w1").unwrap(),
+            ..Mock::default()
+        };
+        m.set(Binding::PathPan(1), 0.9);
+        let mut work = Preset::capture(&mut m, "x");
+        m.set(Binding::PathPan(1), 0.1);
+        work.track(1, &Snapshot::capture(&mut m, true), &m.grid);
+        // A branch opens over the old one while scene 2 plays: its pan is now row 2's.
+        let eq = m.grid.free_copy(BlockKind::Eq);
+        assert!(m.grid.insert(eq, Spot::Below { row: 0, col: 0 }));
+        m.set(Binding::PathPan(1), 0.5);
+        m.set(Binding::PathPan(2), 0.1);
+        work.track(1, &Snapshot::capture(&mut m, true), &m.grid);
+        assert_eq!(work.globals["path2_pan"], 0.9);
+        assert!(!work.globals.contains_key("path1_pan"), "at its default");
+        assert_eq!(work.scenes[&1].globals["path2_pan"], 0.1);
+    }
+
     #[test]
     fn unknown_or_bad_content_is_skipped() {
         let json = r#"{"version":9,"name":"x","grid":"nonsense","future":1,
