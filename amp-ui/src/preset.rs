@@ -172,6 +172,8 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("crossover", Binding::SplitCrossover),
             ("left", Binding::SplitLeft),
             ("right", Binding::SplitRight),
+            ("left_path_level", Binding::SplitLeftPathLevel),
+            ("left_path_pan", Binding::SplitLeftPathPan),
         ],
         BlockKind::Modulation => &[
             ("on", Binding::ModOn),

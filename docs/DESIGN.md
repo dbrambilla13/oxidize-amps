@@ -1426,7 +1426,7 @@ there; a right click swaps it for another from the same menu. In and Out can be 
 "+ IN" / "+ OUT". The amber dots at a branch's corners, dragged sideways, move where it splits off and
 where it merges back. Each branch's level (−30…+6 dB) and pan are a small knob drawn on its wire,
 after its last block, and the main row's before Out while there is a branch to balance it with (or once
-they are set). The mark points where the level is and turns amber once one of the two is set; under the
+they are set), or before the branches that join it there. A Split's left path has one too, where it meets the right one. The mark points where the level is and turns amber once one of the two is set; under the
 pointer it opens into two knobs, VOL over the wire and PAN under it: drag up or down (double click:
 default value). Under the pointer, and once set, a knob shows its value in place of its name. If the chain does
 not fit in the window it scrolls along the x axis (wheel or drag). A click on a block grows
@@ -1526,9 +1526,12 @@ do in stereo is still open (DBR-292). An IR file with two channels is still aver
   60 Hz to 6 kHz, 500 Hz by default), lows left and highs right, and both go back to the centre.
   Each path has a level, before its blocks; the usual level and pan act where it merges. That
   pan starts from the path's own side and still reaches every place (`mix::pan_from`), and the
-  pan control shows where it ends up. Where a branch merges before Out only the
-  branch's pan counts: the main row keeps its side.
-- **Host parameters**: `split_mode`, `split_hz`, `split_l`, `split_r`; the second's are `split2_…`.
+  pan control shows where it ends up. Where the paths meet before Out the left one has a level and
+  a pan of its own (`SplitControls::left_path`), so that both can be balanced after their amps; the
+  main row's, at Out, then acts on both. A left path made stereo on the way balances its two sides.
+  When the paths only meet at Out, the main row's level and pan are the left path's.
+- **Host parameters**: `split_mode`, `split_hz`, `split_l`, `split_r`, `split_l_path_lvl`,
+  `split_l_path_pan`; the second's are `split2_…`.
 - **Saved** beside the grid, never in it, so older versions still read the grid: `Grid::encode_wiring`
   (`w1;d0:br` is delay 1, both in, right out) in the presets' `wiring` and the app's settings; in
   the plugin's state (`persist = "wiring"`) with the grid it belongs to, because an older version

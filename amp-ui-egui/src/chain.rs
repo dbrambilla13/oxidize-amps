@@ -14,7 +14,7 @@
 use amp_core::{Archetype, SimControl};
 use amp_ui::grid::END_WIDTH;
 use amp_ui::{
-    Binding, BlockId, BlockKind, Face, Grid, Host, Node, Ports, Side, Spot, Wires, faces,
+    Binding, BlockId, BlockKind, Face, Grid, Host, Lane, Node, Ports, Side, Spot, Wires, faces,
 };
 use egui::{
     Align2, CornerRadius, FontId, Id, Key, LayerId, Mesh, Order, Painter, Pos2, Rect, Response,
@@ -127,7 +127,7 @@ impl Gap {
         let mid = merge.unwrap_or(from) + WIRE;
         let split = spans().any(|s| s.first as usize == col).then_some(mid);
         let mut to = split.map_or(mid, |x| x + NODE);
-        if col == grid.cols() && grid.rows() > 1 {
+        if col == grid.cols() && grid.rows() > 1 && merge.is_none() {
             to += MIX;
         }
         Self {
@@ -1540,9 +1540,10 @@ fn edit_branches(ui: &mut Ui, p: &Painter, scene: &Scene, id: Id) -> Option<Grid
 }
 
 /// Each row's level and pan, where it comes back: a small knob drawn on the wire, amber once one of
-/// them is set. Under the pointer it opens into the two of them, level over the wire and pan under it. The main row has its own before
-/// Out, while there is a branch to balance it with or once they are set. A path of a Split shows
-/// the place it ends up, which starts from its own side.
+/// them is set. Under the pointer it opens into the two of them, level over the wire and pan under
+/// it. The main row has its own before Out, while there is a branch to balance it with or once they
+/// are set, and the left path of a Split where it meets the right one again. A path of a Split
+/// shows the place it ends up, which starts from its own side.
 #[allow(clippy::too_many_arguments)]
 fn mixer(
     ui: &mut Ui,
@@ -1557,26 +1558,64 @@ fn mixer(
     let (camera, layout, grid) = (&scene.camera, &scene.layout, &scene.grid);
     let s = camera.scale;
     let ctx = ui.ctx().clone();
+    let after = |col: usize| layout.gaps[col + 1].from + MIX / 2.0;
+    // Each one's row and place on it, its bindings, and the side of a Split it brings back.
+    let mut marks = Vec::new();
     for (r, path) in grid.rows_from(own).into_iter().enumerate() {
         // A row just opened has none yet.
         let (Some(span), Some(path)) = (grid.span(r), path) else {
             continue;
         };
-        let level = Binding::PathLevel(path as u8);
-        let pan = Binding::PathPan(path as u8);
+        // The main row's acts on it alone where a branch joins it at Out.
+        let x = if r == 0 && layout.gaps[grid.cols()].merge.is_none() {
+            layout.output.left() - MIX / 2.0
+        } else {
+            after(span.last as usize)
+        };
+        let (level, pan) = (Binding::PathLevel(path as u8), Binding::PathPan(path as u8));
+        marks.push((
+            r,
+            x,
+            level,
+            pan,
+            wires.lane(r).map(|l| (true, l)),
+            id.with(("mix", path)),
+        ));
+    }
+    for split in 0..BlockKind::Split.copies() {
+        let Some(end) = wires.left_end(usize::from(split)) else {
+            continue;
+        };
+        let Some(span) = grid.span(usize::from(end.row)) else {
+            continue;
+        };
+        let (level, pan) = (Binding::SplitLeftPathLevel, Binding::SplitLeftPathPan);
+        let right = false;
+        let (x, id) = (after(span.last as usize), id.with(("mix left", split)));
+        marks.push((
+            0,
+            x,
+            level,
+            pan,
+            Some((end.mono, Lane { split, right })),
+            id,
+        ));
+    }
+    for (r, x, level, pan, lane, id) in marks {
+        let mut from = 0.0;
+        if let Some((mono, lane)) = lane {
+            host.select(BlockId::new(BlockKind::Split, lane.split));
+            if mono && by_side(host) {
+                from = amp_core::SplitMode::Sides.home(lane.right);
+            }
+        }
         let set = [level, pan]
             .iter()
             .any(|&b| host.value(b) != b.default_travel());
-        if r == 0 && own.rows() == 1 && !set {
+        if level == Binding::PathLevel(0) && own.rows() == 1 && !set {
             continue;
         }
-        let x = if r == 0 {
-            layout.output.left() - MIX / 2.0
-        } else {
-            layout.gaps[span.last as usize + 1].from + MIX / 2.0
-        };
         let at = camera.p(pos2(x, layout.row_top(r) + UNIT / 2.0));
-        let id = id.with(("mix", path));
 
         // Open while the pointer is on the mark or on the knobs, or turns one.
         let hit = Rect::from_center_size(at, Vec2::splat((20.0 * s).max(18.0)));
@@ -1601,13 +1640,6 @@ fn mixer(
         p.line_segment([at, tip], Stroke::new(1.5_f32, WHITE));
         if k == 0.0 {
             continue;
-        }
-        let mut from = 0.0;
-        if let Some(lane) = wires.lane(r) {
-            host.select(BlockId::new(BlockKind::Split, lane.split));
-            if by_side(host) {
-                from = amp_core::SplitMode::Sides.home(lane.right);
-            }
         }
         // They come out of the mark, over what is beside it.
         egui::Area::new(id.with("knobs"))
