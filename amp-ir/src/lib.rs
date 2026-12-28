@@ -16,10 +16,12 @@ use amp_core::{Cabinet, FilterControls, MAX_IR_SECONDS, OutFilters, SimCab, Smoo
 
 pub mod levels;
 pub use levels::{CalibrationState, LevelShared, LevelStage, METRO_BEATS, METRO_BPM};
+pub mod nam;
+pub use nam::{NamShared, list_nams, nam_dir};
 pub mod rig;
 pub use rig::{
-    AMPS, CAB_STAGES, CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RIG_BLOCK, Rig,
-    RigControls, SIM_CABS, SPLITS, TONES,
+    AMPS, CAB_STAGES, CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, NAMS, PEDALS, REVERBS, RIG_BLOCK,
+    Rig, RigControls, SIM_CABS, SPLITS, TONES,
 };
 
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where `HOME` is usually unset.
@@ -45,7 +47,12 @@ pub fn preset_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("AMP_SIM_PRESET_DIR") {
         return PathBuf::from(dir);
     }
-    ir_dir_in(&home_dir().join("Music")).with_file_name("Presets")
+    music_dir("Presets")
+}
+
+/// A folder next to the IR folder.
+fn music_dir(name: &str) -> PathBuf {
+    ir_dir_in(&home_dir().join("Music")).with_file_name(name)
 }
 
 /// The tuner's custom tuning, six MIDI notes in a text file next to the presets, shared by the
@@ -105,6 +112,10 @@ pub fn reveal(dir: &Path) {
 /// The `.wav` files in `dir`, sorted by name. Creates the folder if it is missing, so that it is
 /// there to be opened and filled.
 pub fn list_irs(dir: &Path) -> Vec<String> {
+    list_files(dir, ".wav")
+}
+
+fn list_files(dir: &Path, extension: &str) -> Vec<String> {
     let _ = std::fs::create_dir_all(dir);
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .into_iter()
@@ -112,7 +123,7 @@ pub fn list_irs(dir: &Path) -> Vec<String> {
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.to_lowercase().ends_with(".wav") && !n.starts_with('.'))
+        .filter(|n| n.to_lowercase().ends_with(extension) && !n.starts_with('.'))
         .collect();
     names.sort_by_key(|n| n.to_lowercase());
     names
@@ -159,45 +170,67 @@ pub fn load(dir: &Path, name: &str, sample_rate: u32) -> Result<Cabinet, String>
     Ok(Cabinet::new(&ir))
 }
 
-/// A cabinet waiting for the audio thread, or the one it replaced.
-#[derive(Default)]
-pub struct Slot {
-    pub cab: Option<Box<Cabinet>>,
-    /// `cab` is new: the audio thread should take it.
-    pub fresh: bool,
+/// What is built from a file off the audio thread and played on it.
+pub trait Unit: Send {
+    fn process(&mut self, block: &mut [f32]);
+    fn reset(&mut self);
 }
 
-/// What the GUI, the start-up code and the audio thread share about the cabinet.
-#[derive(Default)]
-pub struct CabShared {
-    pub slot: Mutex<Slot>,
+impl Unit for Cabinet {
+    fn process(&mut self, block: &mut [f32]) {
+        Cabinet::process(self, block);
+    }
+    fn reset(&mut self) {
+        Cabinet::reset(self);
+    }
+}
+
+/// A unit waiting for the audio thread, or the one it replaced.
+struct Slot<T> {
+    unit: Option<Box<T>>,
+    /// `unit` is new: the audio thread should take it.
+    fresh: bool,
+}
+
+/// What the GUI, the start-up code and the audio thread share about a block that plays a file.
+pub struct FileShared<T> {
+    slot: Mutex<Slot<T>>,
     /// The stream's sample rate, set when audio starts, for loads from the window.
     pub sample_rate: AtomicU32,
     /// One line for the window: what is loaded, or what went wrong.
     pub status: RwLock<String>,
 }
 
+/// The IR and Cab blocks'.
+pub type CabShared = FileShared<Cabinet>;
+
+impl<T> Default for FileShared<T> {
+    fn default() -> Self {
+        Self {
+            slot: Mutex::new(Slot {
+                unit: None,
+                fresh: false,
+            }),
+            sample_rate: AtomicU32::default(),
+            status: RwLock::default(),
+        }
+    }
+}
+
 impl CabShared {
-    /// Load `name` (or nothing, if empty) and offer it to the audio thread. Runs on the GUI
+    /// Load IR `name` (or nothing, if empty) and offer it to the audio thread. Runs on the GUI
     /// thread; drops whatever cabinet the audio thread left behind.
     pub fn select(&self, dir: &Path, name: &str) {
-        let rate = self.sample_rate.load(Ordering::Relaxed);
-        let cab = if name.is_empty() || rate == 0 {
-            self.set_status(String::new());
-            None
-        } else {
-            match load(dir, name, rate) {
-                Ok(cab) => {
-                    self.set_status(describe(&cab, rate));
-                    Some(Box::new(cab))
-                }
-                Err(err) => {
-                    self.set_status(format!("{name}: {err}"));
-                    None
-                }
-            }
-        };
-        self.offer(cab);
+        self.offer(self.load(dir, name));
+    }
+
+    /// The cabinet of IR `name` for the stream's rate, if any; the status says how it went.
+    pub fn load(&self, dir: &Path, name: &str) -> Option<Box<Cabinet>> {
+        self.open(name, |rate| {
+            let cab = load(dir, name, rate)?;
+            let status = describe(&cab, rate);
+            Ok((cab, status))
+        })
     }
 
     /// Compute a simulated cabinet and offer it to the audio thread. Takes milliseconds: not
@@ -207,20 +240,54 @@ impl CabShared {
         self.set_status(String::new());
         self.offer((rate != 0).then(|| Box::new(sim.cabinet(rate))));
     }
+}
 
-    fn offer(&self, cab: Option<Box<Cabinet>>) {
+impl<T> FileShared<T> {
+    /// What `load` gives for the stream's rate, with its status line; nothing for an empty
+    /// `name` or while there is no stream.
+    fn open(
+        &self,
+        name: &str,
+        load: impl FnOnce(u32) -> Result<(T, String), String>,
+    ) -> Option<Box<T>> {
+        let rate = self.sample_rate.load(Ordering::Relaxed);
+        if name.is_empty() || rate == 0 {
+            self.set_status(String::new());
+            return None;
+        }
+        match load(rate) {
+            Ok((unit, status)) => {
+                self.set_status(status);
+                Some(Box::new(unit))
+            }
+            Err(err) => {
+                self.set_status(format!("{name}: {err}"));
+                None
+            }
+        }
+    }
+
+    /// Before the stream starts at `rate`: take what waits for the audio thread, which a load for
+    /// the new rate supersedes, out of the way.
+    pub fn restart(&self, rate: u32) {
+        self.sample_rate.store(rate, Ordering::Relaxed);
+        self.offer(None);
+        self.slot.lock().unwrap_or_else(|e| e.into_inner()).fresh = false;
+    }
+
+    fn offer(&self, unit: Option<Box<T>>) {
         let old = {
             let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
             slot.fresh = true;
-            std::mem::replace(&mut slot.cab, cab)
+            std::mem::replace(&mut slot.unit, unit)
         };
         drop(old);
     }
 
-    /// Drop a cabinet the audio thread has finished with. Cheap; called every frame.
+    /// Drop a unit the audio thread has finished with. Cheap; called every frame.
     pub fn collect(&self) {
         let old = match self.slot.try_lock() {
-            Ok(mut slot) if !slot.fresh => slot.cab.take(),
+            Ok(mut slot) if !slot.fresh => slot.unit.take(),
             _ => None,
         };
         drop(old);
@@ -238,35 +305,33 @@ impl CabShared {
     }
 }
 
-/// Crossfade time when the cabinet is switched in or out.
+/// Crossfade time when the block is switched in or out.
 const FADE_MS: f32 = 10.0;
-/// Crossfade time from one cabinet to the next: long enough for the new one's lows to build up.
+/// Crossfade time from one unit to the next: long enough for a new cabinet's lows to build up.
 const SWAP_MS: f32 = 30.0;
 
-/// The cabinet as the audio thread runs it: the current [`Cabinet`] (if any), a crossfade to
-/// bypass, and the hand-over from [`CabShared`]. Real-time safe once built.
-pub struct CabStage {
-    cab: Option<Box<Cabinet>>,
-    /// The cabinet before this one: heard until `swap` ends, then left in the slot.
-    old: Option<Box<Cabinet>>,
-    /// The new cabinet's share, 0 to 1, and how much it grows per sample.
+/// A block that plays a file, as the audio thread runs it: the current unit (if any), a crossfade
+/// to bypass, and the hand-over from [`FileShared`]. Real-time safe once built.
+pub struct FileStage<T> {
+    unit: Option<Box<T>>,
+    /// The unit before this one: heard until `swap` ends, then left in the slot.
+    old: Option<Box<T>>,
+    /// The new unit's share, 0 to 1, and how much it grows per sample.
     swap: f32,
     swap_step: f32,
-    /// 1 with the cabinet in, 0 bypassed, so the switch does not click.
+    /// 1 with the block in, 0 bypassed, so the switch does not click.
     mix: Smoothed,
-    /// The cabinet was skipped while bypassed: clear its history before it plays again.
+    /// The unit was skipped while bypassed: clear its history before it plays again.
     stale: bool,
     dry: Vec<f32>,
     fading: Vec<f32>,
-    /// The cabinet's own high-pass and low-pass, after the convolution: left (or mono) and right.
-    filters: [OutFilters; 2],
 }
 
-impl CabStage {
-    /// Blocks passed to [`CabStage::process`] must be at most `max_block` samples long.
+impl<T: Unit> FileStage<T> {
+    /// Blocks passed to [`Self::process`] must be at most `max_block` samples long.
     pub fn new(sample_rate: f32, max_block: usize) -> Self {
         Self {
-            cab: None,
+            unit: None,
             old: None,
             swap: 1.0,
             swap_step: 1000.0 / (SWAP_MS * sample_rate),
@@ -274,44 +339,37 @@ impl CabStage {
             stale: false,
             dry: vec![0.0; max_block],
             fading: vec![0.0; max_block],
-            filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
-        }
-    }
-
-    /// The filters go with the cabinet: the caller passes them off when the cabinet is.
-    pub fn set_filters(&mut self, filters: FilterControls) {
-        for f in &mut self.filters {
-            f.set_controls(filters);
         }
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.mix.set_time(FADE_MS, sample_rate);
         self.swap_step = 1000.0 / (SWAP_MS * sample_rate);
-        for f in &mut self.filters {
-            f.set_sample_rate(sample_rate);
-        }
     }
 
-    /// Install a cabinet directly (off the audio thread: at start-up).
-    pub fn set(&mut self, cab: Option<Box<Cabinet>>) {
-        self.cab = cab;
+    /// Install a unit directly (off the audio thread: at start-up).
+    pub fn set(&mut self, unit: Option<Box<T>>) {
+        self.unit = unit;
+    }
+
+    /// The units now playing: the current one and the one fading out.
+    pub(crate) fn units(&mut self) -> impl Iterator<Item = &mut T> {
+        [&mut self.unit, &mut self.old]
+            .into_iter()
+            .filter_map(|u| u.as_deref_mut())
     }
 
     pub fn reset(&mut self) {
-        if let Some(cab) = &mut self.cab {
-            cab.reset();
+        if let Some(unit) = &mut self.unit {
+            unit.reset();
         }
         self.swap = 1.0;
-        for f in &mut self.filters {
-            f.reset();
-        }
     }
 
-    /// Fade to a cabinet the GUI loaded, leaving the old one in the slot for the GUI to free.
+    /// Fade to a unit the GUI loaded, leaving the old one in the slot for the GUI to free.
     /// Never blocks: if the GUI holds the lock, or the last fade is still going, try again next
     /// block.
-    pub fn take_new(&mut self, shared: &CabShared) {
+    pub fn take_new(&mut self, shared: &FileShared<T>) {
         if self.swap < 1.0 {
             return;
         }
@@ -320,33 +378,22 @@ impl CabStage {
         };
         if slot.fresh {
             slot.fresh = false;
-            let new = std::mem::replace(&mut slot.cab, self.old.take());
-            self.old = std::mem::replace(&mut self.cab, new);
+            let new = std::mem::replace(&mut slot.unit, self.old.take());
+            self.old = std::mem::replace(&mut self.unit, new);
             self.swap = 0.0;
-        } else if slot.cab.is_none() {
-            slot.cab = self.old.take();
+        } else if slot.unit.is_none() {
+            slot.unit = self.old.take();
         }
     }
 
-    /// Run the cabinet and its filters on `block`, crossfading towards bypass when `on` is
-    /// false. The filters work without an IR too.
+    /// Run the unit on `block`, crossfading towards bypass when `on` is false.
     pub fn process(&mut self, block: &mut [f32], on: bool) {
-        self.convolve(block, on, Cabinet::process);
-        self.filters[0].process(block);
+        self.run(block, on, T::process);
     }
 
-    /// [`CabStage::process`] on both sides of a stereo signal, through the same cabinet.
-    pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32], on: bool) {
-        // The right goes through the same fades as the left.
-        let fades = (self.swap, self.mix, self.stale);
-        self.process(left, on);
-        (self.swap, self.mix, self.stale) = fades;
-        self.convolve(right, on, Cabinet::process_right);
-        self.filters[1].process(right);
-    }
-
-    fn convolve(&mut self, block: &mut [f32], on: bool, run: fn(&mut Cabinet, &mut [f32])) {
-        if self.cab.is_none() && self.swap >= 1.0 {
+    /// [`FileStage::process`] with the unit's own way of running a side.
+    pub fn run(&mut self, block: &mut [f32], on: bool, run: fn(&mut T, &mut [f32])) {
+        if self.unit.is_none() && self.swap >= 1.0 {
             return;
         }
         self.mix.set_target(if on { 1.0 } else { 0.0 });
@@ -357,18 +404,18 @@ impl CabStage {
             return;
         }
         if self.stale {
-            if let Some(cab) = &mut self.cab {
-                cab.reset();
+            if let Some(unit) = &mut self.unit {
+                unit.reset();
             }
             self.stale = false;
         }
         let dry = &mut self.dry[..block.len()];
         dry.copy_from_slice(block);
-        if let Some(cab) = &mut self.cab {
-            run(cab, block);
+        if let Some(unit) = &mut self.unit {
+            run(unit, block);
         }
         if self.swap < 1.0 {
-            // No cabinet, before or after, is the dry signal.
+            // No unit, before or after, is the dry signal.
             let fading = &mut self.fading[..block.len()];
             fading.copy_from_slice(dry);
             if let Some(old) = &mut self.old {
@@ -383,6 +430,62 @@ impl CabStage {
             let mix = self.mix.next_value();
             *out = d + mix * (*out - d);
         }
+    }
+}
+
+/// An IR or Cab block: the convolver and the cabinet's own filters after it.
+pub struct CabStage {
+    pub file: FileStage<Cabinet>,
+    /// The cabinet's own high-pass and low-pass, after the convolution: left (or mono) and right.
+    filters: [OutFilters; 2],
+}
+
+impl CabStage {
+    /// Blocks passed to [`CabStage::process`] must be at most `max_block` samples long.
+    pub fn new(sample_rate: f32, max_block: usize) -> Self {
+        Self {
+            file: FileStage::new(sample_rate, max_block),
+            filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
+        }
+    }
+
+    /// The filters go with the cabinet: the caller passes them off when the cabinet is.
+    pub fn set_filters(&mut self, filters: FilterControls) {
+        for f in &mut self.filters {
+            f.set_controls(filters);
+        }
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        self.file.set_sample_rate(sample_rate);
+        for f in &mut self.filters {
+            f.set_sample_rate(sample_rate);
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.file.reset();
+        for f in &mut self.filters {
+            f.reset();
+        }
+    }
+
+    /// Run the cabinet and its filters on `block`. The filters work without an IR too.
+    pub fn process(&mut self, block: &mut [f32], on: bool) {
+        self.file.process(block, on);
+        self.filters[0].process(block);
+    }
+
+    /// [`CabStage::process`] on both sides of a stereo signal, through the same cabinet.
+    pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32], on: bool) {
+        // The right goes through the same fades as the left: both start from the same state.
+        let f = &self.file;
+        let fades = (f.swap, f.mix, f.stale);
+        self.process(left, on);
+        let f = &mut self.file;
+        (f.swap, f.mix, f.stale) = fades;
+        f.run(right, on, Cabinet::process_right);
+        self.filters[1].process(right);
     }
 }
 
@@ -413,7 +516,7 @@ mod tests {
     #[test]
     fn bypass_crossfades_and_stays_aligned() {
         let mut stage = CabStage::new(48_000.0, 64);
-        stage.set(Some(Box::new(Cabinet::new(&[0.0, 1.0]))));
+        stage.file.set(Some(Box::new(Cabinet::new(&[0.0, 1.0]))));
         // Cab on: a one-sample delay.
         let mut block: Vec<f32> = (1..=64).map(|i| i as f32).collect();
         stage.process(&mut block, true);
@@ -434,11 +537,11 @@ mod tests {
     fn a_new_cabinet_fades_in_and_the_old_one_comes_back() {
         let shared = CabShared::default();
         let mut stage = CabStage::new(48_000.0, 64);
-        stage.set(Some(Box::new(Cabinet::new(&[1.0]))));
+        stage.file.set(Some(Box::new(Cabinet::new(&[1.0]))));
         shared.offer(Some(Box::new(Cabinet::new(&[-1.0]))));
         let mut last = 1.0;
         for _ in 0..40 {
-            stage.take_new(&shared);
+            stage.file.take_new(&shared);
             let mut block = [1.0; 64];
             stage.process(&mut block, true);
             for x in block {
@@ -448,14 +551,14 @@ mod tests {
         }
         assert_eq!(last, -1.0);
         // The old one waits in the slot for the window to free it.
-        assert!(stage.old.is_none());
-        assert!(shared.slot.lock().unwrap().cab.is_some());
+        assert!(stage.file.old.is_none());
+        assert!(shared.slot.lock().unwrap().unit.is_some());
         shared.collect();
-        assert!(shared.slot.lock().unwrap().cab.is_none());
+        assert!(shared.slot.lock().unwrap().unit.is_none());
         // And out again, to no cabinet at all.
         shared.offer(None);
         for _ in 0..40 {
-            stage.take_new(&shared);
+            stage.file.take_new(&shared);
             let mut block = [1.0; 64];
             stage.process(&mut block, true);
             last = block[63];
@@ -516,11 +619,11 @@ mod tests {
             let slot = shared.slot.lock().unwrap();
             assert!(slot.fresh);
             // Resampled from 44.1 to 48 kHz.
-            assert_eq!(slot.cab.as_ref().unwrap().len(), 2177);
+            assert_eq!(slot.unit.as_ref().unwrap().len(), 2177);
         }
         shared.select(&dir, "missing.wav");
         assert!(shared.status().starts_with("missing.wav:"));
-        assert!(shared.slot.lock().unwrap().cab.is_none());
+        assert!(shared.slot.lock().unwrap().unit.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

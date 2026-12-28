@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
-use amp_ir::{CAB_STAGES, CabShared, LevelShared, LevelStage, Rig, RigControls};
+use amp_ir::{CAB_STAGES, CabShared, LevelShared, LevelStage, NAMS, NamShared, Rig, RigControls};
 use amp_ui::Grid;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
@@ -93,6 +93,8 @@ pub struct Shared {
     pub controls: Mutex<Live>,
     /// Each convolver's cabinet ([`CAB_STAGES`]), loaded off the audio thread.
     pub cabs: [CabShared; CAB_STAGES],
+    /// Each NAM block's capture, likewise.
+    pub nams: [NamShared; NAMS],
     pub levels: LevelShared,
     /// Peaks since the window last looked, as `f32` bits (non-negative, so `fetch_max` works).
     in_peak: AtomicU32,
@@ -112,6 +114,7 @@ impl Shared {
         Self {
             controls: Mutex::new(live),
             cabs: Default::default(),
+            nams: Default::default(),
             levels: LevelShared::default(),
             in_peak: AtomicU32::new(0),
             out_peak: Default::default(),
@@ -239,6 +242,9 @@ impl Engine {
         let prime = buffer as usize;
         for cab in &shared.cabs {
             cab.sample_rate.store(rate, Ordering::Relaxed);
+        }
+        for nam in &shared.nams {
+            nam.sample_rate.store(rate, Ordering::Relaxed);
         }
         let live = *shared.controls.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -392,7 +398,10 @@ impl OutputState {
             self.grid = live.grid;
         }
         for (cab, shared) in self.rig.cabs.iter_mut().zip(&self.shared.cabs) {
-            cab.take_new(shared);
+            cab.file.take_new(shared);
+        }
+        for (nam, shared) in self.rig.nams.iter_mut().zip(&self.shared.nams) {
+            nam.take_new(shared);
         }
 
         let frames = data.len() / self.channels;

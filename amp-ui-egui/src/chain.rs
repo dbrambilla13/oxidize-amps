@@ -19,8 +19,8 @@ use egui::{
     pos2, vec2,
 };
 
-use crate::theme::{ACCENT, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
-use crate::{Draw, NO_IR, Xf, draw_face, gesture, ir_missing, label_button};
+use crate::theme::{ACCENT, BLACK, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
+use crate::{Draw, NO_FILE, Xf, draw_face, file_missing, gesture, label_button};
 
 /// The bar above the stage (screen pixels).
 const NAV_H: f32 = 40.0;
@@ -220,6 +220,7 @@ fn title(item: Item, host: &dyn Host) -> String {
                 }
                 BlockKind::Cab => "IR".into(),
                 BlockKind::SimCab => "CAB".into(),
+                BlockKind::Nam => "NAM".into(),
                 BlockKind::Delay => "DELAY".into(),
                 BlockKind::Reverb => "REVERB".into(),
                 BlockKind::Eq => "GRAPHIC EQ".into(),
@@ -295,14 +296,22 @@ fn detail(item: Item, host: &dyn Host) -> String {
                 fmt(B::DelayKind),
                 B::DelayTime.scale().plain(host.value(B::DelayTime))
             ),
-            BlockKind::Cab => {
-                let ir = host.ir();
-                if ir.is_empty() {
-                    "No IR".into()
-                } else if ir_missing(host) {
-                    "IR missing".into()
+            BlockKind::Cab | BlockKind::Nam => {
+                let file = host.file(id.kind);
+                let name = id.kind.display_name();
+                if file.is_empty() {
+                    let none = if id.kind == BlockKind::Nam {
+                        "file"
+                    } else {
+                        name
+                    };
+                    format!("No {none}")
+                } else if file_missing(host, id.kind) {
+                    format!("{name} missing")
                 } else {
-                    ir
+                    // The capture's own name says more than its folder.
+                    let name = file.rsplit('/').next().unwrap_or(&file);
+                    name.to_string()
                 }
             }
             // Side by side they are wider than the tile.
@@ -1424,13 +1433,15 @@ fn models(host: &dyn Host, kind: BlockKind) -> Vec<String> {
     match kind {
         BlockKind::Overdrive => steps(Binding::PedalType),
         BlockKind::Amp => Archetype::ALL.map(|a| a.display_name().to_string()).into(),
-        BlockKind::Cab => std::iter::once(NO_IR.to_string())
-            .chain(host.irs().iter().cloned())
+        BlockKind::Cab => std::iter::once(NO_FILE.to_string())
+            .chain(host.files(kind).iter().cloned())
             .collect(),
         BlockKind::SimCab => steps(Binding::SimCab(SimControl::Box)),
         BlockKind::Delay => steps(Binding::DelayKind),
         BlockKind::Reverb => steps(Binding::ReverbType),
         BlockKind::Modulation => steps(Binding::ModKind),
+        // The files are chosen on its face: there can be hundreds.
+        BlockKind::Nam => vec!["Capture".into()],
         BlockKind::Eq => vec!["7 bands".into()],
         BlockKind::Tone => vec!["Bass, Mid, Treble".into()],
         BlockKind::FiveBand => vec!["5 bands".into()],
@@ -1444,18 +1455,18 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
     match kind {
         BlockKind::Overdrive => step(Binding::PedalType),
         BlockKind::Amp => Archetype::ALL.iter().position(|a| *a == host.archetype()),
-        BlockKind::Cab if host.ir().is_empty() => Some(0),
+        BlockKind::Cab if host.file(kind).is_empty() => Some(0),
         BlockKind::Cab => host
-            .irs()
+            .files(kind)
             .iter()
-            .position(|n| *n == host.ir())
+            .position(|n| *n == host.file(kind))
             .map(|i| i + 1),
         BlockKind::SimCab => step(Binding::SimCab(SimControl::Box)),
         BlockKind::Delay => step(Binding::DelayKind),
         BlockKind::Reverb => step(Binding::ReverbType),
         BlockKind::Modulation => step(Binding::ModKind),
         BlockKind::Split => step(Binding::SplitMode),
-        BlockKind::Eq | BlockKind::Tone | BlockKind::FiveBand => Some(0),
+        BlockKind::Nam | BlockKind::Eq | BlockKind::Tone | BlockKind::FiveBand => Some(0),
     }
 }
 
@@ -1476,15 +1487,15 @@ fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
         BlockKind::Cab => {
             let name = i
                 .checked_sub(1)
-                .map_or(String::new(), |i| host.irs()[i].clone());
-            host.select_ir(&name);
+                .map_or(String::new(), |i| host.files(kind)[i].clone());
+            host.select_file(kind, &name);
         }
         BlockKind::SimCab => step(host, Binding::SimCab(SimControl::Box)),
         BlockKind::Delay => step(host, Binding::DelayKind),
         BlockKind::Reverb => step(host, Binding::ReverbType),
         BlockKind::Modulation => step(host, Binding::ModKind),
         BlockKind::Split => step(host, Binding::SplitMode),
-        BlockKind::Eq | BlockKind::Tone | BlockKind::FiveBand => {}
+        BlockKind::Nam | BlockKind::Eq | BlockKind::Tone | BlockKind::FiveBand => {}
     }
 }
 
@@ -1816,12 +1827,12 @@ fn draw_tile(
             spot.remove.x - spot.radius - 4.0
         };
         let detail_clip = Rect::from_min_max(rect.min, pos2(room, rect.bottom()));
-        let color =
-            if matches!(item, Item::Block(id) if id.kind == BlockKind::Cab) && ir_missing(host) {
-                ACCENT
-            } else {
-                GREY
-            };
+        let color = if matches!(item, Item::Block(id) if matches!(id.kind, BlockKind::Cab | BlockKind::Nam) && file_missing(host, id.kind))
+        {
+            ACCENT
+        } else {
+            GREY
+        };
         let p = p.with_clip_rect(detail_clip.intersect(p.clip_rect()));
         for (up, line) in detail(item, host).lines().rev().enumerate() {
             p.text(
@@ -1995,6 +2006,27 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                 );
                 for (dx, dy) in [(-9.0, -9.0), (9.0, -9.0), (-9.0, 9.0), (9.0, 9.0)] {
                     p.circle_stroke(c + vec2(dx, dy) * u, 7.0 * u, thin);
+                }
+            }
+            BlockKind::Nam => {
+                // A small neural network.
+                let column = |x: f32, ys: &[f32]| -> Vec<Pos2> {
+                    ys.iter().map(|y| c + vec2(x, *y) * u).collect()
+                };
+                let layers = [
+                    column(-20.0, &[0.0]),
+                    column(0.0, &[-15.0, 0.0, 15.0]),
+                    column(20.0, &[0.0]),
+                ];
+                for pair in layers.windows(2) {
+                    for a in &pair[0] {
+                        for b in &pair[1] {
+                            p.line_segment([*a, *b], thin);
+                        }
+                    }
+                }
+                for at in layers.iter().flatten() {
+                    p.circle(*at, 4.5 * u, BLACK, line);
                 }
             }
             BlockKind::SimCab => {

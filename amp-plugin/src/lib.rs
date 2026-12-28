@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use amp_core::{
     AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Channel, Controls,
     DelayControls, DelayKind, EqControls, FilterControls, GateControls, ModulationControls,
-    ModulationKind, OverdriveControls, OverdriveKind, Oversampling, PathControls, ReverbControls,
-    ReverbKind, SimCab, SimControl, SplitControls, SplitMode, ToneEqControls, delay, eq, filters,
-    gate, mix, modulation, split,
+    ModulationKind, NamControls, OverdriveControls, OverdriveKind, Oversampling, PathControls,
+    ReverbControls, ReverbKind, SimCab, SimControl, SplitControls, SplitMode, ToneEqControls,
+    delay, eq, filters, gate, mix, modulation, split,
 };
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
@@ -19,8 +19,8 @@ mod editor;
 
 use amp_ir as cab;
 use amp_ir::{
-    CAB_STAGES, CABS, CabShared, CabStage, LevelShared, LevelStage, RIG_BLOCK, Rig, RigControls,
-    SIM_CABS,
+    CAB_STAGES, CABS, CabShared, CabStage, LevelShared, LevelStage, NAMS, NamShared, RIG_BLOCK,
+    Rig, RigControls, SIM_CABS,
 };
 
 pub struct AmpPlugin {
@@ -31,6 +31,7 @@ pub struct AmpPlugin {
     grid: Grid,
     /// Each convolver's cabinet (in [`CAB_STAGES`]' order), loaded off the audio thread.
     shared: [Arc<CabShared>; CAB_STAGES],
+    nams: [Arc<NamShared>; NAMS],
     /// What each simulated cabinet was last computed for, and whether that is still going on.
     sims: [SimCab; SIM_CABS],
     sim_busy: Arc<[AtomicBool; SIM_CABS]>,
@@ -881,6 +882,42 @@ impl CabFilterParams {
     }
 }
 
+/// A NAM block's switch and gains; its file is saved apart. On by default: without a file it
+/// passes the sound on.
+#[derive(Params)]
+struct NamParams {
+    #[id = "nam_on"]
+    on: BoolParam,
+    #[id = "nam_in"]
+    input_db: FloatParam,
+    #[id = "nam_out"]
+    output_db: FloatParam,
+}
+
+impl NamParams {
+    /// `name` is the copy's: "NAM", "NAM 2".
+    fn new(name: &str) -> Self {
+        let gain = |what: &str| {
+            FloatParam::new(
+                format!("{name} {what}"),
+                0.0,
+                FloatRange::Linear {
+                    min: amp_core::nam::GAIN_DB_RANGE.0,
+                    max: amp_core::nam::GAIN_DB_RANGE.1,
+                },
+            )
+            .with_step_size(0.1)
+            .with_unit(" dB")
+            .with_value_to_string(formatters::v2s_f32_rounded(1))
+        };
+        Self {
+            on: BoolParam::new(name, true),
+            input_db: gain("input"),
+            output_db: gain("output"),
+        }
+    }
+}
+
 /// Places in each of the simulated cabinet's menus as the host sees them, taken or not. Hosts store
 /// automation as position / (count - 1), so this must never change once released.
 const SIM_MENU_SLOTS: usize = 16;
@@ -1363,6 +1400,10 @@ struct AmpParams {
     sim_cab: SimCabParams,
     #[nested(id_prefix = "sim2", group = "Cab 2")]
     sim_cab2: SimCabParams,
+    #[nested(group = "NAM")]
+    nam: NamParams,
+    #[nested(id_prefix = "nam2", group = "NAM 2")]
+    nam2: NamParams,
     /// The In block's noise gate.
     #[id = "gate_on"]
     gate_on: BoolParam,
@@ -1446,6 +1487,11 @@ struct AmpParams {
     /// The second cabinet's.
     #[persist = "cab2-ir"]
     cab2_ir: Arc<RwLock<String>>,
+    /// The NAM blocks' files in [`cab::nam_dir`].
+    #[persist = "nam-file"]
+    nam_file: Arc<RwLock<String>>,
+    #[persist = "nam2-file"]
+    nam2_file: Arc<RwLock<String>>,
     /// The five-slot rack of projects saved before the grid: read only to open them.
     #[persist = "rack"]
     rack: Arc<AtomicU64>,
@@ -1603,6 +1649,8 @@ impl Default for AmpParams {
             cab2_filters: CabFilterParams::new("IR 2"),
             sim_cab: SimCabParams::new("Cab"),
             sim_cab2: SimCabParams::new("Cab 2"),
+            nam: NamParams::new("NAM"),
+            nam2: NamParams::new("NAM 2"),
             gate_on: BoolParam::new("Gate", false),
             gate_threshold: FloatParam::new(
                 "Gate threshold",
@@ -1661,6 +1709,8 @@ impl Default for AmpParams {
             reverb4: ReverbParams::new("Reverb 4"),
             cab_ir: Arc::new(RwLock::new(String::new())),
             cab2_ir: Arc::new(RwLock::new(String::new())),
+            nam_file: Arc::new(RwLock::new(String::new())),
+            nam2_file: Arc::new(RwLock::new(String::new())),
             rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
             grid: Arc::new(RwLock::new(String::new())),
             wiring: Arc::new(RwLock::new(String::new())),
@@ -1735,6 +1785,35 @@ impl AmpParams {
     fn set_cab_ir(&self, copy: usize, name: &str) {
         *self
             .cab_ir_slot(copy)
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = name.to_owned();
+    }
+
+    fn nam(&self, copy: usize) -> &NamParams {
+        match copy {
+            0 => &self.nam,
+            _ => &self.nam2,
+        }
+    }
+
+    fn nam_file_slot(&self, copy: usize) -> &RwLock<String> {
+        match copy {
+            0 => &self.nam_file,
+            _ => &self.nam2_file,
+        }
+    }
+
+    /// NAM block `copy`'s file.
+    fn nam_file(&self, copy: usize) -> String {
+        self.nam_file_slot(copy)
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn set_nam_file(&self, copy: usize, name: &str) {
+        *self
+            .nam_file_slot(copy)
             .write()
             .unwrap_or_else(|e| e.into_inner()) = name.to_owned();
     }
@@ -2030,6 +2109,14 @@ impl AmpParams {
                 Some(i) => self.sim_cab(i).on.value() && self.has_block(BlockKind::SimCab, i),
             }),
             cab_filters: std::array::from_fn(|i| self.cab_filter_controls(i)),
+            nams: std::array::from_fn(|i| {
+                let n = self.nam(i);
+                NamControls {
+                    on: n.on.value() && self.has_block(BlockKind::Nam, i),
+                    input_db: n.input_db.value(),
+                    output_db: n.output_db.value(),
+                }
+            }),
             delays: std::array::from_fn(|i| self.delay_controls(i)),
             reverbs: std::array::from_fn(|i| self.reverb_controls(i)),
             modulations: std::array::from_fn(|i| self.modulation_controls(i)),
@@ -2056,6 +2143,7 @@ impl Default for AmpPlugin {
             rig: Rig::new(48_000.0),
             grid: Grid::default(),
             shared: std::array::from_fn(|_| Arc::new(CabShared::default())),
+            nams: std::array::from_fn(|_| Arc::new(NamShared::default())),
             sims: [SimCab::default(); SIM_CABS],
             sim_busy: Arc::default(),
             levels: LevelStage::new(48_000.0),
@@ -2118,6 +2206,7 @@ impl Plugin for AmpPlugin {
         editor::create(
             self.params.clone(),
             self.shared.clone(),
+            self.nams.clone(),
             self.level_shared.clone(),
         )
     }
@@ -2140,6 +2229,10 @@ impl Plugin for AmpPlugin {
             self.rig.cabs[stage] = CabStage::new(buffer_config.sample_rate, RIG_BLOCK);
             self.load_cab(stage, buffer_config.sample_rate as u32);
         }
+        for (copy, shared) in self.nams.iter().enumerate() {
+            shared.restart(buffer_config.sample_rate as u32);
+            self.rig.nams[copy].set(shared.load(&cab::nam_dir(), &self.params.nam_file(copy)));
+        }
         self.rig.set_controls(&self.params.rig());
         self.rig.reset();
         self.levels = LevelStage::new(buffer_config.sample_rate);
@@ -2159,7 +2252,10 @@ impl Plugin for AmpPlugin {
     ) -> ProcessStatus {
         self.rig.set_controls(&self.params.rig());
         for (cab, shared) in self.rig.cabs.iter_mut().zip(&self.shared) {
-            cab.take_new(shared);
+            cab.file.take_new(shared);
+        }
+        for (nam, shared) in self.rig.nams.iter_mut().zip(&self.nams) {
+            nam.take_new(shared);
         }
         // A knob, a preset or automation moved the simulation: one computation at a time, and
         // the last value always gets its own.
@@ -2216,15 +2312,8 @@ impl AmpPlugin {
     /// first time, the first one in the folder). Runs in `activate`, off the audio thread.
     fn load_cab(&mut self, stage: usize, sample_rate: u32) {
         let shared = &self.shared[stage];
-        shared.sample_rate.store(sample_rate, Ordering::Relaxed);
-        // A load from the window that the audio thread has not taken yet is superseded.
-        let pending = {
-            let mut slot = shared.slot.lock().unwrap_or_else(|e| e.into_inner());
-            slot.fresh = false;
-            slot.cab.take()
-        };
-        drop(pending);
-        let cabinet = &mut self.rig.cabs[stage];
+        shared.restart(sample_rate);
+        let cabinet = &mut self.rig.cabs[stage].file;
         cabinet.set(None);
         if let Some(copy) = stage.checked_sub(CABS) {
             let sim = self.params.sim_cab(copy).cab();
@@ -2240,17 +2329,7 @@ impl AmpPlugin {
             name = first;
             self.params.set_cab_ir(stage, &name);
         }
-        if name.is_empty() {
-            shared.set_status(String::new());
-            return;
-        }
-        match cab::load(&dir, &name, sample_rate) {
-            Ok(cab) => {
-                shared.set_status(cab::describe(&cab, sample_rate));
-                cabinet.set(Some(Box::new(cab)));
-            }
-            Err(err) => shared.set_status(format!("{name}: {err}")),
-        }
+        cabinet.set(shared.load(&dir, &name));
     }
 }
 
@@ -2541,6 +2620,9 @@ mod tests {
             "mod4_mod_mix",
             "protect",
             "oversampling",
+            "nam_on",
+            "nam_in",
+            "nam2_nam_out",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} missing");
         }

@@ -95,6 +95,11 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("low_pass_on", Binding::CabLowPassOn),
             ("low_pass_hz", Binding::CabLowPassHz),
         ],
+        BlockKind::Nam => &[
+            ("on", Binding::NamOn),
+            ("input", Binding::NamInput),
+            ("output", Binding::NamOutput),
+        ],
         BlockKind::SimCab => &[
             ("on", Binding::SimCabOn),
             ("box", Binding::SimCab(SimControl::Box)),
@@ -249,6 +254,7 @@ fn kind_name(kind: BlockKind) -> &'static str {
         BlockKind::Amp => "amp",
         BlockKind::Cab => "cab",
         BlockKind::SimCab => "sim_cab",
+        BlockKind::Nam => "nam",
         BlockKind::Delay => "delay",
         BlockKind::Reverb => "reverb",
         BlockKind::Modulation => "modulation",
@@ -315,7 +321,7 @@ pub struct BlockState {
     /// An amp's style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
-    /// A cabinet's IR file name; empty for none.
+    /// An IR block's file name, or a NAM block's; empty for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ir: Option<String>,
     #[serde(default)]
@@ -389,7 +395,7 @@ fn keep_unknown(live: &mut Snapshot, old: Snapshot, grid: &Grid) {
     live.extra = old.extra;
 }
 
-/// Add the blocks of `live` that `into` lacks, or has as another pedal; with `with_ir`, also bring the cabinets' IRs.
+/// Add the blocks of `live` that `into` lacks, or has as another pedal; with `with_ir`, also bring their files.
 fn adopt(into: &mut Vec<BlockState>, live: &[BlockState], with_ir: bool) {
     for l in live {
         match into
@@ -472,8 +478,8 @@ impl Snapshot {
             && near(&self.globals, &other.globals)
     }
 
-    /// The values of the blocks in the host's grid. The IR names only when `with_ir`: a scene
-    /// does not change the cabinet.
+    /// The values of the blocks in the host's grid. The IR and NAM files only when `with_ir`:
+    /// a scene does not change them.
     pub fn capture(host: &mut dyn Host, with_ir: bool) -> Self {
         let grid = host.grid();
         let mut blocks = Vec::new();
@@ -488,7 +494,8 @@ impl Snapshot {
                     copy,
                     style: (kind == BlockKind::Amp)
                         .then(|| style_name(host.archetype(), host.value(Binding::Channel) > 0.5)),
-                    ir: (kind == BlockKind::Cab && with_ir).then(|| host.ir()),
+                    ir: (with_ir && matches!(kind, BlockKind::Cab | BlockKind::Nam))
+                        .then(|| host.file(kind)),
                     values: bindings(kind)
                         .iter()
                         .map(|(key, b)| (key.to_string(), to_file(*b, host.value(*b))))
@@ -530,7 +537,7 @@ impl Snapshot {
                 host.set_archetype(a);
             }
             if let Some(ir) = state.ir.as_ref().filter(|n| is_file_name(n)) {
-                host.select_ir(ir);
+                host.select_file(kind, ir);
             }
             let mut values = state.all_values();
             let now = type_binding(kind).map(|(_, b)| pedal_at(kind, b, host.value(b)));
@@ -571,6 +578,13 @@ impl Preset {
             scenes: BTreeMap::new(),
             extra,
         }
+    }
+
+    /// The IR and NAM files it plays, with the kind of their blocks.
+    pub fn files(&self) -> Vec<(BlockKind, String)> {
+        let file = |b: &BlockState| Some((b.id()?.kind, b.ir.clone()?));
+        let files = self.blocks.iter().filter_map(file);
+        files.filter(|(_, name)| !name.is_empty()).collect()
     }
 
     /// The grid, with every block this version cannot play as missing: also one that only a
@@ -696,13 +710,17 @@ impl Preset {
 fn is_file_name(name: &str) -> bool {
     use std::path::{Component, Path};
     // Presets travel between systems: judge the name by every system's separators.
-    let mut parts = Path::new(name).components();
-    name.is_empty()
-        || (!name.contains(['/', '\\', ':'])
+    let plain = |name: &str| {
+        let mut parts = Path::new(name).components();
+        !name.contains(['/', '\\', ':'])
             && matches!(
                 (parts.next(), parts.next()),
                 (Some(Component::Normal(_)), None)
-            ))
+            )
+    };
+    // A capture may be in a folder of the NAM folder.
+    let (folder, file) = name.split_once('/').unwrap_or((name, name));
+    name.is_empty() || (plain(folder) && plain(file))
 }
 
 fn set(host: &mut dyn Host, binding: Binding, value: f32) {
@@ -957,20 +975,20 @@ mod tests {
         fn set_grid(&mut self, grid: Grid) {
             self.grid = grid;
         }
-        fn irs(&self) -> &[String] {
+        fn files(&self, _: BlockKind) -> &[String] {
             &[]
         }
-        fn ir(&self) -> String {
+        fn file(&self, _: BlockKind) -> String {
             let c = self.selected.get(&BlockKind::Cab).copied().unwrap_or(0);
             self.irs.get(&c).cloned().unwrap_or_default()
         }
-        fn select_ir(&mut self, name: &str) {
+        fn select_file(&mut self, _: BlockKind, name: &str) {
             let c = self.selected.get(&BlockKind::Cab).copied().unwrap_or(0);
             self.irs.insert(c, name.to_string());
         }
-        fn rescan_irs(&mut self) {}
-        fn open_ir_folder(&self) {}
-        fn ir_status(&self) -> String {
+        fn rescan_files(&mut self, _: BlockKind) {}
+        fn open_folder(&self, _: BlockKind) {}
+        fn file_status(&self, _: BlockKind) -> String {
             String::new()
         }
     }
@@ -1246,8 +1264,9 @@ mod tests {
             std::fs::read_to_string(dir.join("bank-d.json.bad")).unwrap(),
             "{broken"
         );
-        assert!(is_file_name("cab.wav") && is_file_name(""));
-        assert!(!is_file_name("C:x.wav") && !is_file_name("a/b.wav") && !is_file_name(".."));
+        assert!(is_file_name("cab.wav") && is_file_name("") && is_file_name("a/b.nam"));
+        assert!(!is_file_name("/b") && !is_file_name("a/") && !is_file_name("a/b/c"));
+        assert!(!is_file_name("C:x.wav") && !is_file_name("a/../b") && !is_file_name(".."));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

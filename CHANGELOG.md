@@ -44,6 +44,9 @@ it for players, in English.
   and projects that use this amp will sound different.
 - **5-Band EQ**: the same five sliders as a pedal, with a level, for any amp and any place in the
   chain. Up to two, under **EQ**.
+- **NAM**: a new block that plays Neural Amp Modeler captures (`.nam` files, A1 and A2) in the
+  place of the amp. Put the files in `Music/Oxidize Amps/NAM`, in folders if you like, and choose
+  one on its panel. It comes in at about the same volume as our amps, so you can compare them.
 - **Cab**: a new box, **4x12 OS**, the taller American oversize, with slightly deeper lows. With
   **Vintage 30** and a closed back it is the usual partner of the Double Recto.
 - **Cab**: two new speakers for Californian combos such as the Landmark 2C+, to try in an open 1x12:

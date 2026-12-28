@@ -57,13 +57,13 @@
       <li>The window is a grid of blocks between <b>In</b> and <b>Out</b>; the signal flows left to right.</li>
       <li><b>Click</b> a block to open its panel; click the blurred chain around it to go back.</li>
       <li><b>Drag</b> a block to another cell to change the order. The <b>+</b> of an empty cell adds a block: pick a category, then a model. <b>×</b> takes it out.</li>
-      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, cab, IR, delay, modulation, reverb, split) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
+      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, NAM, cab, IR, delay, modulation, reverb, split) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. Add or remove columns and branches with <b>+</b> and <b>−</b>.</li>
       <li><b>Mono or stereo</b>: delay, modulation, reverb, EQ, cab and IR blocks can be either; choose above the block's panel. A new block starts mono. Pedals and amps are always mono. For now a stereo block treats both sides alike; only the reverb spreads out by itself.</li>
       <li><b>Stereo wires</b> are drawn double. When one enters a mono block, left and right are blended into one: the wire closes on a <b>Σ</b>.</li>
       <li><b>L and R</b>: a stereo block has two dots at each end, left above and right below. Click one to disconnect that side, click again to bring it back.</li>
-      <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabs, 2 IRs, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
+      <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 NAMs, 2 cabs, 2 IRs, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
       <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default.</li>
     </ul>
 
@@ -176,6 +176,11 @@
       <p>A simulated cabinet, with no file to load. Choose the <b>box</b> (from 1x8 to 4x12, plus <b>4x12 OS</b>, the taller American oversize, with slightly deeper lows), its <b>back</b> (closed is tight, open is airier with less low end), the <b>speaker</b> and the <b>microphone</b>. To start: a closed <b>4x12 OS</b> with <b>Vintage 30</b> for the Double Recto, an open <b>1x12</b> with <b>Black 200</b> or <b>Shadow 90</b> for the Landmark 2C+. Drag the microphone in the two pictures, or use the knobs: the cone's centre is bright and its edge dark, close up there is more low end, and turning it with <b>Angle</b> softens the highs. A second microphone is off until you choose one: it goes on the speaker next to the first (or on the same one, in a box with only one), it has its own place, <b>Mic 1 / 2</b> blends the two, and they are always in phase, so moving one never hollows out the sound. <b>Speaker drive</b> is the speaker working hard: turn it up and the lows compress, the sound gets rounder and a little dirtier; switch it off for a cabinet that sounds the same soft and loud, as an IR does. <b>Wood and floor</b>, off by default, lets the box ring a little (<b>Wood</b>) and the sound bounce off the floor (<b>Floor</b>, more audible with the microphone further away). <b>Box volume</b> makes the box smaller or bigger than usual for its speakers. Use it in place of an IR, not together with one. It has its own high-pass and low-pass, off by default.</p>
     </div>
     <div class="card">
+      <h3>NAM</h3>
+      <p>Plays a capture of a real amp or pedal: a <code>.nam</code> file made with Neural Amp Modeler. Put the files in <code>Music/Oxidize Amps/NAM</code>, also inside folders, then choose one from the list (<b>Rescan</b> reads the folder again, <b>Folder</b> opens it). Use it in place of the amp, with a Cab or an IR after it; if the file already includes the cabinet, leave those out. It sets its own volume to about that of our amps; <b>Output</b> adjusts it by ear. <b>Input</b> sets how hard you drive it: when the panel says the level is not in the file, turn it until the distortion feels right.</p>
+      <p>To compare an amp with a capture of it, put both in the chain, one after the other. In scene 1 turn the NAM block off, in scene 2 turn the amp off, then switch between the two scenes while you play.</p>
+    </div>
+    <div class="card">
       <h3>IR</h3>
       <p>Plays a measured impulse response (<code>.wav</code>) of a miked cabinet. Put IRs in <code>Music/Oxidize Amps/IR</code>, then choose one from the list (<b>Rescan</b> reads the folder again, <b>Folder</b> opens it). Under it, the cabinet has its own <b>high-pass</b> (20–400 Hz) and <b>low-pass</b> (2–20 kHz), both off by default, to trim the boom and fizz of that cabinet before the delay and reverb. They go off with the cabinet, and each cabinet has its own pair.</p>
     </div>
@@ -228,12 +233,12 @@
     <ul>
       <li>The bottom bar has everything for presets: arrows to step through your presets, the preset's name, <b>SAVE</b> and eight <b>scene</b> pads. Click a preset or a scene and the sound changes at once, with a short fade so there is no click.</li>
       <li>When you change something, the name turns amber with a dot. <b>SAVE</b> (or Ctrl/Cmd+S) writes it over the preset. Double-click the name to rename it.</li>
-      <li>Click the name to open the browser: eight banks (A to H) of eight presets. Click a preset to load it, or an empty slot to save the current sound there. Right-click a slot for Save here, Rename, Copy, Paste and Clear; replacing or clearing a preset asks you right in the slot. A preset keeps the chain, every knob and switch, the amp style and the cabinet's IR file name. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
+      <li>Click the name to open the browser: eight banks (A to H) of eight presets. Click a preset to load it, or an empty slot to save the current sound there. Right-click a slot for Save here, Rename, Copy, Paste and Clear; replacing or clearing a preset asks you right in the slot. A preset keeps the chain, every knob and switch, the amp style and the names of the IR and NAM files. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
       <li>If you load another preset with unsaved changes, the change is instant and for six seconds an <b>Undo</b> brings your edits back.</li>
-      <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Click a pad to switch; an empty pad starts as a copy of what you hear, and your next change makes it a scene. One <b>SAVE</b> stores the preset with all its scenes. Right-click a pad for Copy, Paste and Reset. A scene never moves blocks or changes the IR.</li>
+      <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Click a pad to switch; an empty pad starts as a copy of what you hear, and your next change makes it a scene. One <b>SAVE</b> stores the preset with all its scenes. Right-click a pad for Copy, Paste and Reset. A scene never moves blocks or changes the IR and NAM files.</li>
       <li>The plugin and the app share the same presets, saved as text files in <code>Music/Oxidize Amps/Presets</code>, one file per bank. Copy them to share or back them up. The plugin's own state still travels with your DAW project as before.</li>
       <li>A preset made with a newer version can hold a block yours does not have. It shows as <b>Missing</b>, makes no sound and is kept when you save. Swap it with a right-click, or update to hear it.</li>
-      <li>Presets name the cabinet IR but do not include it. If the file is not on your computer the IR block says <b>IR missing</b>: put the file in the IR folder and press <b>Rescan</b>.</li>
+      <li>Presets name the IR and NAM files but do not include them. If a file is not on your computer its block says <b>IR missing</b> or <b>NAM missing</b>: put the file in that block's folder and press <b>Rescan</b>.</li>
       <li>Moving or changing blocks while you play fades the sound out and in for a few milliseconds, so there is no click.</li>
     </ul>
 

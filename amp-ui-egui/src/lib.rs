@@ -6,7 +6,7 @@
 
 use amp_core::Archetype;
 use amp_ui::face::{self, Ink, Shape, TextSize};
-use amp_ui::{Binding, Control, ControlKind, Face, Host, faces};
+use amp_ui::{Binding, BlockKind, Control, ControlKind, Face, Host, faces};
 use egui::{
     Align2, Color32, CornerRadius, FontId, Id, Painter, PopupCloseBehavior, Pos2, Rect, Response,
     Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
@@ -199,26 +199,27 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
             ControlKind::Choice => choice(ui, host, d, xf, control, id),
             ControlKind::Switch => switch(ui, host, d, xf, control, id),
             ControlKind::Menu => menu(ui, host, d, xf, control, id),
-            ControlKind::IrSelect => ir_select(ui, host, d, xf, control, id),
+            ControlKind::FileSelect(kind) => file_select(ui, host, d, xf, control, id, kind),
             ControlKind::CabFront => cab::front(ui, host, d, xf, control, id),
             ControlKind::CabSide => cab::side(ui, host, d, xf, control, id),
-            ControlKind::OpenFolder => {
+            ControlKind::OpenFolder(kind) => {
                 if text_button(ui, d, xf, control, id) {
-                    host.open_ir_folder();
+                    host.open_folder(kind);
                 }
             }
-            ControlKind::Rescan => {
+            ControlKind::Rescan(kind) => {
                 if text_button(ui, d, xf, control, id) {
-                    host.rescan_irs();
+                    host.rescan_files(kind);
                 }
             }
-            ControlKind::IrStatus => {
+            ControlKind::FileStatus(kind) => {
                 let rect = xf.r(control.rect);
-                let (text, ink) = if ir_missing(host) {
-                    let text = "IR missing: put this file in Folder, then Rescan";
-                    (text.to_string(), ACCENT)
+                let (text, ink) = if file_missing(host, kind) {
+                    let name = kind.display_name();
+                    let text = format!("{name} missing: put this file in Folder, then Rescan");
+                    (text, ACCENT)
                 } else {
-                    (host.ir_status(), GREY)
+                    (host.file_status(kind), GREY)
                 };
                 p.with_clip_rect(rect.intersect(p.clip_rect())).text(
                     rect.left_center(),
@@ -232,10 +233,10 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
     }
 }
 
-/// Whether the selected cabinet's IR is a file this computer does not have.
-fn ir_missing(host: &dyn Host) -> bool {
-    let ir = host.ir();
-    !ir.is_empty() && !host.irs().contains(&ir)
+/// Whether the selected block plays a file this computer does not have.
+fn file_missing(host: &dyn Host, kind: BlockKind) -> bool {
+    let file = host.file(kind);
+    !file.is_empty() && !host.files(kind).contains(&file)
 }
 
 /// The interaction of a control, or none when the face is only shown.
@@ -725,9 +726,17 @@ fn model_select(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Co
     }
 }
 
-const NO_IR: &str = "None";
+const NO_FILE: &str = "None";
 
-fn ir_select(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
+fn file_select(
+    ui: &mut Ui,
+    host: &mut dyn Host,
+    d: &Draw,
+    xf: Xf,
+    control: &Control,
+    id: Id,
+    kind: BlockKind,
+) {
     let rect = xf.r(control.rect);
     d.p.text(
         pos2(rect.left(), rect.top() - xf.s(8.0)),
@@ -736,13 +745,13 @@ fn ir_select(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Contr
         xf.font(9.5),
         GREY,
     );
-    let current = host.ir();
+    let current = host.file(kind);
     let shown = if current.is_empty() {
-        NO_IR.to_owned()
+        NO_FILE.to_owned()
     } else {
         current.clone()
     };
-    let irs = host.irs().to_vec();
+    let files = host.files(kind).to_vec();
     let mut chosen = None;
     menu_field(
         ui,
@@ -765,10 +774,10 @@ fn ir_select(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Contr
             egui::ScrollArea::vertical()
                 .max_height(260.0)
                 .show(ui, |ui| {
-                    if ui.selectable_label(current.is_empty(), NO_IR).clicked() {
+                    if ui.selectable_label(current.is_empty(), NO_FILE).clicked() {
                         chosen = Some(String::new());
                     }
-                    for name in &irs {
+                    for name in &files {
                         if ui.selectable_label(*name == current, name).clicked() {
                             chosen = Some(name.clone());
                         }
@@ -777,7 +786,7 @@ fn ir_select(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Contr
         },
     );
     if let Some(name) = chosen.filter(|n| *n != current) {
-        host.select_ir(&name);
+        host.select_file(kind, &name);
     }
 }
 

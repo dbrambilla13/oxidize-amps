@@ -1276,17 +1276,17 @@ static CAB_DRAWING: [Shape; 22] = [
 
 static CAB: [Control; 9] = [
     Control::widget(
-        ControlKind::IrSelect,
+        ControlKind::FileSelect(BlockKind::Cab),
         "Impulse response",
         Rect::new(10.0, IR_Y0, 214.0, IR_Y1),
     ),
     Control::widget(
-        ControlKind::OpenFolder,
+        ControlKind::OpenFolder(BlockKind::Cab),
         "Folder",
         Rect::new(224.0, IR_Y0, 292.0, IR_Y1),
     ),
     Control::widget(
-        ControlKind::Rescan,
+        ControlKind::Rescan(BlockKind::Cab),
         "Rescan",
         Rect::new(300.0, IR_Y0, 368.0, IR_Y1),
     ),
@@ -1297,7 +1297,7 @@ static CAB: [Control; 9] = [
     )
     .bound(Binding::CabOn),
     Control::widget(
-        ControlKind::IrStatus,
+        ControlKind::FileStatus(BlockKind::Cab),
         "",
         Rect::new(10.0, 472.0, CAB_W - 10.0, 486.0),
     ),
@@ -1315,6 +1315,49 @@ static CAB: [Control; 9] = [
         Rect::new(332.0, 536.0, 360.0, 572.0),
     )
     .bound(Binding::CabLowPassOn),
+];
+
+/// The NAM block: the capture's file, and a gain before and after it.
+const NAM_H: f32 = 262.0;
+
+static NAM_DRAWING: [Shape; 2] = [
+    Shape::Rect {
+        rect: Rect::new(4.0, 4.0, CAB_W - 4.0, NAM_H - 4.0),
+        radius: 12.0,
+        ink: Ink::Primary,
+    },
+    small_text(CAB_W / 2.0, 24.0, "NEURAL AMP MODELER CAPTURE"),
+];
+
+static NAM: [Control; 7] = [
+    Control::widget(
+        ControlKind::FileSelect(BlockKind::Nam),
+        "Capture",
+        Rect::new(20.0, 62.0, 356.0, 88.0),
+    ),
+    Control::widget(
+        ControlKind::OpenFolder(BlockKind::Nam),
+        "Folder",
+        Rect::new(20.0, 98.0, 84.0, 122.0),
+    ),
+    Control::widget(
+        ControlKind::Rescan(BlockKind::Nam),
+        "Rescan",
+        Rect::new(92.0, 98.0, 156.0, 122.0),
+    ),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(372.0, 56.0, 400.0, 94.0),
+    )
+    .bound(Binding::NamOn),
+    Control::widget(
+        ControlKind::FileStatus(BlockKind::Nam),
+        "",
+        Rect::new(20.0, 132.0, CAB_W - 16.0, 146.0),
+    ),
+    Control::knob("Input", 140.0, 194.0, 26.0, Binding::NamInput),
+    Control::knob("Output", 280.0, 194.0, 26.0, Binding::NamOutput),
 ];
 
 /// The simulated cabinet: the box from the front and from the side with its microphones, what it
@@ -1647,6 +1690,13 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             drawing: &CAB_DRAWING,
             controls: &CAB,
             power: Some(Binding::CabOn),
+        },
+        BlockKind::Nam => Face {
+            width: CAB_W,
+            height: NAM_H,
+            drawing: &NAM_DRAWING,
+            controls: &NAM,
+            power: Some(Binding::NamOn),
         },
         BlockKind::SimCab => Face {
             width: SIM_W,

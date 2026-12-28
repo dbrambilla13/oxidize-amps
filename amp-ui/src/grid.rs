@@ -55,6 +55,8 @@ pub enum BlockKind {
     SimCab,
     /// Sends one side of the signal along the main row and the other down a branch. Main row only.
     Split,
+    /// A Neural Amp Modeler capture, played from its file.
+    Nam,
 }
 
 /// A block's width in the chain view, in units of the square base block. Every block is one
@@ -82,9 +84,10 @@ impl Width {
 pub const END_WIDTH: Width = Width::Half;
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 11] = [
+    pub const ALL: [BlockKind; 12] = [
         BlockKind::Overdrive,
         BlockKind::Amp,
+        BlockKind::Nam,
         BlockKind::SimCab,
         BlockKind::Cab,
         BlockKind::Delay,
@@ -103,6 +106,7 @@ impl BlockKind {
             BlockKind::Amp => "Amp",
             BlockKind::Cab => "IR",
             BlockKind::SimCab => "Cab",
+            BlockKind::Nam => "NAM",
             BlockKind::Delay => "Delay",
             BlockKind::Reverb => "Reverb",
             BlockKind::Modulation => "Modulation",
@@ -119,6 +123,7 @@ impl BlockKind {
             BlockKind::Amp => Width::Two,
             BlockKind::Cab => Width::One,
             BlockKind::SimCab => Width::One,
+            BlockKind::Nam => Width::One,
             BlockKind::Delay => Width::One,
             BlockKind::Reverb => Width::One,
             BlockKind::Modulation => Width::One,
@@ -136,6 +141,7 @@ impl BlockKind {
             BlockKind::Amp => 2,
             BlockKind::Cab => 2,
             BlockKind::SimCab => 2,
+            BlockKind::Nam => 2,
             BlockKind::Delay => 4,
             BlockKind::Reverb => 4,
             BlockKind::Modulation => MAX_COPIES as u8,
@@ -154,6 +160,7 @@ impl BlockKind {
             BlockKind::Amp => 'a',
             BlockKind::Cab => 'c',
             BlockKind::SimCab => 's',
+            BlockKind::Nam => 'n',
             BlockKind::Delay => 'd',
             BlockKind::Reverb => 'r',
             BlockKind::Modulation => 'm',
@@ -169,7 +176,7 @@ impl BlockKind {
     pub fn can_be_stereo(self) -> bool {
         !matches!(
             self,
-            BlockKind::Overdrive | BlockKind::Amp | BlockKind::Split
+            BlockKind::Overdrive | BlockKind::Amp | BlockKind::Nam | BlockKind::Split
         )
     }
 
