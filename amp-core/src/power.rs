@@ -9,7 +9,9 @@
 //!          └──── β · presence filter ◄─────────────── output
 //! ```
 //!
-//! - The phase inverter is a 12AX7 long-tailed pair, solved beforehand into a table.
+//! - The phase inverter is a 12AX7 long-tailed pair, solved beforehand into a table. Its plates have
+//!   their own impedance, so they are solved together with the power grids that load them, and the
+//!   capacitors of its two grids charge on loud notes and move its bias.
 //! - Each side's coupling capacitor charges when its power grids draw current, which shifts the
 //!   bias after a loud passage (blocking) and recovers through the bias resistor.
 //! - The pentodes are in `pentode.rs` (Ayumi's model for the EL34). Their plates swing against the load reflected through an
@@ -30,6 +32,7 @@
 
 use std::f64::consts::TAU;
 
+use crate::inverter::Swing;
 use crate::pentode::softplus_sigmoid;
 use crate::{InverterValues, Pentode, PhaseInverter, Taper};
 
@@ -53,6 +56,9 @@ const PRESENCE_HZ: f64 = 2_000.0;
 /// Grid–cathode conductance of a power tube once its grid passes the cathode.
 const GRID_SIEMENS: f64 = 1.0 / 1_500.0;
 const GRID_SOFTNESS: f64 = 10.0;
+/// What a pair of power tubes' grids and the Miller effect put across each bias resistor: 33 to
+/// 55 pF from the datasheets of the 6L6GC, EL84 and EL34. It rounds the inverter's edges.
+const GRID_FARADS: f64 = 50e-12;
 
 /// Smooth grid current of a power tube and its derivative.
 #[inline]
@@ -300,7 +306,7 @@ pub struct PowerValues {
     pub inverter: InverterValues,
     pub coupling_c: f64,
     pub bias_r: f64,
-    /// Phase inverter output impedance plus the grid stopper.
+    /// Grid stopper of the power tubes. The phase inverter brings its own impedance.
     pub source_r: f64,
     /// Global negative feedback at idle, in dB of gain reduction.
     pub feedback_db: f64,
@@ -388,7 +394,7 @@ impl PowerValues {
         inverter: InverterValues::SUPER_LEAD,
         coupling_c: 22e-9,
         bias_r: 220e3,
-        source_r: 35e3,
+        source_r: 5.6e3,
         feedback_db: 8.0,
         presence: Presence::Feedback,
         resonance: (0.0, 100.0),
@@ -434,7 +440,7 @@ impl PowerValues {
         inverter: InverterValues::AB763,
         coupling_c: 100e-9,
         bias_r: 220e3,
-        source_r: 35e3,
+        source_r: 5.6e3,
         feedback_db: 12.0,
         presence: Presence::Feedback,
         resonance: (0.0, 100.0),
@@ -630,7 +636,7 @@ impl PowerValues {
         inverter: InverterValues::AC30,
         coupling_c: 100e-9,
         bias_r: 220e3,
-        source_r: 35e3,
+        source_r: 5.6e3,
         feedback_db: 0.0,
         presence: Presence::Cut,
         resonance: (0.0, 100.0),
@@ -760,6 +766,25 @@ impl PowerValues {
     }
 }
 
+/// How `g + r · i(g)` moves with the two grids, for currents with slopes `di`.
+#[inline]
+fn jacobian(r: [[f64; 2]; 2], di: [f64; 2]) -> [[f64; 2]; 2] {
+    [
+        [1.0 + r[0][0] * di[0], r[0][1] * di[1]],
+        [r[1][0] * di[0], 1.0 + r[1][1] * di[1]],
+    ]
+}
+
+/// The two unknowns of `m · x = y`.
+#[inline]
+fn solve_2(m: [[f64; 2]; 2], y: [f64; 2]) -> [f64; 2] {
+    let det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+    [
+        (y[0] * m[1][1] - y[1] * m[0][1]) / det,
+        (y[1] * m[0][0] - y[0] * m[1][0]) / det,
+    ]
+}
+
 fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
     let rising = f(hi) > f(lo);
     for _ in 0..80 {
@@ -775,6 +800,8 @@ fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
 
 /// What [`PowerAmp::solve_loop`] solves for one sample.
 struct Solved {
+    /// The phase inverter's last reading, a small step from the solution.
+    swing: Swing,
     grid: [f64; 2],
     /// Coupling capacitor voltages.
     cap: [f64; 2],
@@ -788,7 +815,7 @@ struct Solved {
 /// One power amp running sample by sample. Real-time safe.
 pub struct PowerAmp {
     v: PowerValues,
-    pi: PhaseInverter,
+    pi: &'static PhaseInverter,
     dt: f64,
     grid_supply: f64,
     cathode_idle: f64,
@@ -813,6 +840,8 @@ pub struct PowerAmp {
     // State.
     /// Voltage on the phase inverter's coupling capacitor above rest ([`InverterValues::c_in`]).
     pi_cap: f64,
+    /// Voltage on its second grid's capacitor above rest ([`InverterValues::c_second`]).
+    pi_second: f64,
     cap: [f64; 2],
     grid: [f64; 2],
     half: f64,
@@ -845,14 +874,14 @@ pub struct PowerAmp {
 }
 
 impl PowerAmp {
-    /// Builds the phase inverter's table: not for the audio thread (see [`PowerAmp::with`]).
+    /// May build the phase inverter's curves: not for the audio thread (see [`PowerAmp::with`]).
     pub fn new(values: PowerValues, sample_rate: f64) -> Self {
-        Self::with(values, PhaseInverter::new(values.inverter), sample_rate)
+        Self::with(values, PhaseInverter::shared(values.inverter), sample_rate)
     }
 
-    /// With a phase inverter built beforehand for `values.inverter`. Real-time safe.
-    pub fn with(values: PowerValues, pi: PhaseInverter, sample_rate: f64) -> Self {
-        debug_assert_eq!(pi.values(), values.inverter);
+    /// With the phase inverter's curves for `values.inverter`, already built. Real-time safe.
+    pub fn with(values: PowerValues, pi: &'static PhaseInverter, sample_rate: f64) -> Self {
+        debug_assert!(pi.serves(values.inverter));
         let (grid_supply, cathode_idle) = values.idle();
         let mut amp = Self {
             v: values,
@@ -873,6 +902,7 @@ impl PowerAmp {
             load_g: 0.0,
             load_j: 0.0,
             pi_cap: 0.0,
+            pi_second: 0.0,
             cap: [0.0; 2],
             grid: [0.0; 2],
             half: 0.0,
@@ -1023,6 +1053,7 @@ impl PowerAmp {
         // At rest each coupling capacitor holds the grid supply: 0 V on the phase inverter's
         // side, the bias on the grid's side.
         self.pi_cap = 0.0;
+        self.pi_second = 0.0;
         self.cap = [-self.grid_supply; 2];
         self.grid = [self.grid_supply; 2];
         self.half = 0.0;
@@ -1043,8 +1074,11 @@ impl PowerAmp {
 
     /// Half-primary voltage for a phase inverter input held at `u`, without memory.
     fn static_output(&self, u: f64) -> f64 {
-        let (non, inv) = self.pi.process(u);
-        let g = [self.grid_supply + non, self.grid_supply + inv];
+        let swing = self.pi.process(u, 0.0);
+        let rest = (1.0 / self.v.bias_r, [self.grid_supply; 2]);
+        let g = self
+            .linear_grids(&swing, [-self.grid_supply; 2], 0.0, rest)
+            .0;
         let load = (4.0 / self.v.raa, 0.0);
         self.solve_output(g, self.cathode_idle, 0.0, self.screen_v, load)
             .0
@@ -1133,50 +1167,108 @@ impl PowerAmp {
     /// Phase inverter (and the Cut filter) for input `u`: the swing of each side, its slope
     /// against `u`, and the Cut filter's next state. Pure.
     #[inline]
-    fn phase_inverter(&self, u: f64, presence: f64) -> ([f64; 2], [f64; 2], f64) {
+    fn phase_inverter(&self, u: f64, presence: f64) -> (Swing, f64) {
         // The phase inverter's supply follows the sag: its swing and clipping scale with it.
         let scale = 1.0 + self.droop / self.v.inverter.b_plus;
-        let (swing, slope) = self.pi.process_slope((u - self.pi_cap) / scale);
-        let [non, inv] = swing.map(|v| v * scale);
+        let mut swing = self
+            .pi
+            .process((u - self.pi_cap) / scale, self.pi_second / scale);
+        swing.v = swing.v.map(|v| v * scale);
+        swing.dr = swing.dr.map(|r| r.map(|v| v / scale));
         match self.v.presence {
             Presence::Cut => {
                 // The Cut network sits between the two plates: it filters what they do apart.
                 // No feedback there, so nothing needs the slope.
+                let [non, inv] = swing.v;
                 let (common, diff) = (0.5 * (non + inv), 0.5 * (non - inv));
                 let low = self.cut_low + self.band_coeff * (diff - self.cut_low);
                 let diff = low + (0.25 + 0.75 * presence) * (diff - low);
-                ([common + diff, common - diff], [0.0; 2], low)
+                swing.v = [common + diff, common - diff];
+                (swing, low)
             }
-            Presence::Feedback | Presence::Shunt { .. } => ([non, inv], slope, self.cut_low),
+            Presence::Feedback | Presence::Shunt { .. } => (swing, self.cut_low),
         }
     }
 
-    /// Side `side`'s grid voltage for the phase inverter's swing `drive`, from `guess`, with its
-    /// slope against `drive`. The coupling capacitor integrates the current it passes. Pure.
+    /// What hangs on each power grid besides the grid itself, as one conductance to a voltage per side:
+    /// the bias resistor to its supply and [`GRID_FARADS`] to where the grid was.
     #[inline]
-    fn grid(&self, side: usize, drive: f64, guess: f64) -> (f64, f64) {
+    fn leak(&self) -> (f64, [f64; 2]) {
+        let (b, c) = (1.0 / self.v.bias_r, GRID_FARADS / self.dt);
+        let to = self.grid.map(|g| (b * self.grid_supply + c * g) / (b + c));
+        (b + c, to)
+    }
+
+    /// The power tubes' grids for the phase inverter's `swing` while they draw no current, with the
+    /// coupling capacitors at `cap`, `r_cap` ohms in series for what they charge by within the
+    /// sample and the [`PowerAmp::leak`]; and the resistances between each side's current and the
+    /// two grids.
+    #[inline]
+    fn linear_grids(
+        &self,
+        swing: &Swing,
+        cap: [f64; 2],
+        r_cap: f64,
+        (b, to): (f64, [f64; 2]),
+    ) -> ([f64; 2], [[f64; 2]; 2]) {
+        let own = self.v.source_r + r_cap;
+        let [[aa, ab], [ba, bb]] = swing.r;
+        let r = [[aa + own, ab], [ba, bb + own]];
+        // g = open - r · b · (g - to), for both at once.
+        let open = [0, 1].map(|i| swing.v[i] - cap[i]);
+        let i = [0, 1].map(|s| b * (r[s][0] * to[0] + r[s][1] * to[1]));
+        (
+            solve_2(jacobian(r, [b; 2]), [open[0] + i[0], open[1] + i[1]]),
+            r,
+        )
+    }
+
+    /// Both sides' grid voltages for the phase inverter's `swing`, from `guess`, with their slopes
+    /// against its input. The coupling capacitors integrate the current they pass. Pure.
+    #[inline]
+    fn grids(&self, swing: &Swing, guess: [f64; 2]) -> ([f64; 2], [f64; 2]) {
         let v = &self.v;
-        let r = v.source_r + self.dt / v.coupling_c;
-        let (k, supply) = (self.cathode, self.grid_supply);
+        let k = self.cathode;
+        let (b, to) = self.leak();
+        let (linear, r) = self.linear_grids(swing, self.cap, self.dt / v.coupling_c, (b, to));
         // Well below the cathode no grid current flows and the circuit is linear.
-        let leak = 1.0 + r / v.bias_r;
-        let linear = (drive - self.cap[side] + r * supply / v.bias_r) / leak;
-        if linear - k < -1.0 {
-            return (linear, 1.0 / leak);
+        let off = |g: f64| g - k < -1.0;
+        let slope = |i: [f64; 2], di: [f64; 2]| {
+            let y = [0, 1].map(|s| swing.dv[s] - swing.dr[s][0] * i[0] - swing.dr[s][1] * i[1]);
+            // The first side can only rise with the input and the second only fall. The load, taken as
+            // linear, can say otherwise where a triode cuts off, and would send the output solve
+            // the wrong way.
+            let [non, inv] = solve_2(jacobian(r, di), y);
+            [non.max(0.0), inv.min(0.0)]
+        };
+        if off(linear[0]) && off(linear[1]) {
+            let i = [0, 1].map(|s| b * (linear[s] - to[s]));
+            return (linear, slope(i, [b; 2]));
         }
         let mut g = guess;
-        let mut df = leak;
+        let mut i = [0.0; 2];
+        let mut di = [b; 2];
         for _ in 0..NEWTON_ITER {
-            let (ig, dig) = grid_current(g - k);
-            let f = g - drive + self.cap[side] + r * ((g - supply) / v.bias_r + ig);
-            df = leak + r * dig;
-            let step = (f / df).clamp(-50.0, 50.0);
-            g -= step;
-            if step.abs() < TOL {
+            // Each side's current and its slope.
+            let now = [0, 1].map(|s| {
+                let g = g[s];
+                let (ig, dig) = if off(g) {
+                    (0.0, 0.0)
+                } else {
+                    grid_current(g - k)
+                };
+                (b * (g - to[s]) + ig, b + dig)
+            });
+            (i, di) = ([now[0].0, now[1].0], [now[0].1, now[1].1]);
+            let f =
+                [0, 1].map(|s| swing.v[s] - self.cap[s] - g[s] - r[s][0] * i[0] - r[s][1] * i[1]);
+            let step = solve_2(jacobian(r, di), f).map(|d| d.clamp(-50.0, 50.0));
+            g = [g[0] + step[0], g[1] + step[1]];
+            if step[0].abs().max(step[1].abs()) < TOL {
                 break;
             }
         }
-        (g, 1.0 / df)
+        (g, slope(i, di))
     }
 
     /// Solve the output with the feedback loop closed: `input(h) = open - loop_gain · h`, from
@@ -1201,11 +1293,10 @@ impl PowerAmp {
         let mut iterations = 0;
         loop {
             iterations += 1;
-            let (drive, slope, cut_low) = self.phase_inverter(open - loop_gain * x, presence);
-            let (ga, dga) = self.grid(0, drive[0], grid[0]);
-            let (gb, dgb) = self.grid(1, drive[1], grid[1]);
-            grid = [ga, gb];
-            let dg = [-loop_gain * slope[0] * dga, -loop_gain * slope[1] * dgb];
+            let (swing, cut_low) = self.phase_inverter(open - loop_gain * x, presence);
+            let (g, dg) = self.grids(&swing, grid);
+            grid = g;
+            let dg = dg.map(|d| -loop_gain * d);
             let tube = |i: usize, plate: f64| {
                 if hard {
                     v.tube_at(i, grid[i] - k, plate, screen, vs[i])
@@ -1258,11 +1349,13 @@ impl PowerAmp {
                     tubes[i].ip += rise[i] * step;
                 }
                 let r = self.dt / v.coupling_c;
+                let (b, to) = self.leak();
                 let cap = [0, 1].map(|i| {
                     let g = grid[i];
-                    self.cap[i] + r * ((g - self.grid_supply) / v.bias_r + grid_current(g - k).0)
+                    self.cap[i] + r * (b * (g - to[i]) + grid_current(g - k).0)
                 });
                 return Solved {
+                    swing,
                     grid,
                     cap,
                     half: x,
@@ -1301,6 +1394,7 @@ impl PowerAmp {
         // Start from the output extrapolated (quadratically) from the last three samples.
         let guess = 3.0 * (self.half - self.half_prev) + self.half_prev2;
         let Solved {
+            swing,
             grid,
             cap,
             half,
@@ -1313,8 +1407,13 @@ impl PowerAmp {
         if pi.c_in > 0.0 {
             let u = input(half) - self.pi_cap;
             let scale = 1.0 + self.droop / pi.b_plus;
-            let i = u / pi.r_leak + self.pi.grid_current(u / scale);
-            self.pi_cap += self.dt * i / pi.c_in;
+            // What the coupling capacitors draw from the plates.
+            let load = [0, 1].map(|i| (cap[i] - self.cap[i]) * self.v.coupling_c / self.dt);
+            let [first, second, tail] = self.pi.charge(&swing, self.pi_second / scale, load);
+            let tail = tail * scale;
+            self.pi_cap += self.dt * ((u - tail) / pi.r_leak + first) / pi.c_in;
+            let leak = (tail - self.pi_second) / pi.r_second;
+            self.pi_second += self.dt * (leak - second) / pi.c_second;
         }
         self.flux += 0.5 * self.dt * (half + self.half);
         self.half_prev2 = self.half_prev;
@@ -1490,27 +1589,19 @@ mod tests {
     }
 
     #[test]
-    fn loud_notes_block_the_phase_inverter_for_a_moment() {
-        // A loud burst's grid current charges the phase inverter's coupling capacitor: a quiet
-        // tone right after comes out weaker, and back to normal once it has discharged.
+    fn loud_notes_charge_the_phase_inverters_capacitors() {
+        // A loud burst's grid currents charge both grids' capacitors and leave the pair
+        // biased elsewhere until they let go; then the amp is as it was.
         let mut amp = PowerAmp::new(PowerValues::BRITISH_CRUNCH, SR);
-        // The 1 kHz component only: the coupling capacitors' recovery also moves the output.
-        let quiet = |amp: &mut PowerAmp| {
-            let x = &sine(amp, 0.5, 1_000.0, 0.01, 0.5)[960..];
-            let w = TAU * 1_000.0 / SR;
-            let (c, s) = x.iter().enumerate().fold((0.0, 0.0), |(c, s), (i, v)| {
-                (c + v * (w * i as f64).cos(), s + v * (w * i as f64).sin())
-            });
-            c.hypot(s)
-        };
-        sine(&mut amp, 0.0, 200.0, 0.2, 0.5);
-        let before = quiet(&mut amp);
+        let before = peak(&sine(&mut amp, 0.5, 1_000.0, 0.1, 0.5)[9_600..]);
         sine(&mut amp, 50.0, 200.0, 0.2, 0.5);
-        let just_after = quiet(&mut amp);
-        sine(&mut amp, 0.0, 200.0, 0.3, 0.5);
-        let later = quiet(&mut amp);
-        assert!(just_after < 0.85 * before, "{before} {just_after}");
-        assert!((later / before - 1.0).abs() < 0.05, "{before} {later}");
+        assert!(amp.pi_cap.abs() > 2.0, "{} V", amp.pi_cap);
+        assert!(amp.pi_second < -1.0, "{} V", amp.pi_second);
+        sine(&mut amp, 0.0, 200.0, 5.0, 0.5);
+        assert!(amp.pi_cap.abs() < 0.01, "{} V", amp.pi_cap);
+        assert!(amp.pi_second.abs() < 0.01, "{} V", amp.pi_second);
+        let later = peak(&sine(&mut amp, 0.5, 1_000.0, 0.1, 0.5)[9_600..]);
+        assert!((later / before - 1.0).abs() < 0.01, "{before} {later}");
     }
 
     #[test]
@@ -1541,7 +1632,9 @@ mod tests {
         sine(&mut amp, 20.0, 200.0, 0.1, 0.5);
         let charged = shift(&amp);
         assert!(charged > 1.0, "{charged} V");
-        sine(&mut amp, 0.0, 200.0, 0.3, 0.5);
+        // The phase inverter's second grid takes the longest: its leak returns to a tail that
+        // follows it.
+        sine(&mut amp, 0.0, 200.0, 5.0, 0.5);
         let left = shift(&amp);
         assert!(left < 0.01 * charged, "{left} V");
     }
