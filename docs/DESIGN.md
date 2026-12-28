@@ -513,8 +513,14 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
   (`ToneStack::set_bright`). Checked on NAM captures of a Twin reissue, Bright on and off: at Volume 10
   no change, at 8 about +5 dB at 8 kHz, as ours.
 - **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and,
-  with 22k, the 5150, whose manual gives the high input twice the gain). It also loads the pickup (136k
-  against 1M), which a DI recorded into a high impedance cannot show: left out. The 2203's skips
+  with 22k, the 5150, whose manual gives the high input twice the gain). It also loads the pickup, with
+  136k (44k on the 5150) against the 1M of a high input or of the interface that takes the DI
+  (`amp-core/src/pickup.rs`): the DI goes through the ratio of the two responses of a coil, its
+  cable and its pots, which flattens the pickup's resonance: −5 dB at 3.5 kHz, −11 on the 5150. The pickup is an
+  average one (3.25 H, 630 pF, resonance at 3.5 kHz); for a single coil or a humbucker the
+  dip is as deep but at 4.2 or 3 kHz, up to 3 dB off around it. It acts only when no block that is
+  on comes before the amp (`Rig::guitar_direct`, `Amp::set_guitar_direct`): a pedal's output does
+  not feel the load. The 2203's skips
   the first triode, 24 dB quieter at noon: tried on guitar and dropped, so the Brit 800 has the
   high input only. Express, SLO and Small Box have one input.
 
@@ -1161,6 +1167,14 @@ Modern): there the loudness changes, and Output Auto puts it right.
   like a user gesture: the host records and saves it. A calibration and not continuous
   adaptation, because the input level is part of the sound: a continuous adjustment would
   act as a compressor in front of the amp.
+- **Interface level in dBu**, next to Input Auto (`amp_ui_egui::dbu_field`): the level of the sine
+  that reaches 0 dBFS, from the interface's specifications minus the gain turned up. It is Input in
+  another unit (Input = dBu + 0.79 dB, `INPUT_DB_AT_0_DBU`), not a second setting: nothing new
+  is saved, Auto moves it, and it moves the Input slider. Auto fits the guitar that is played
+  while it listens, so pressing it again on each guitar gives them all the same 1 V peak. A declared
+  level leaves each its own volts. With `amp-cli synth`'s two guitars (0.5 and 1 V peaks), the
+  part of the Twin's output that no linear filter explains is 5% and 9% with the level declared,
+  15% and 9% with Auto pressed on each.
 - **Output Auto**: like Input Auto, a calibration on request and not continuous adaptation.
   The audio listens to the output (after Output and cabinet) for 6 s and measures its
   loudness (BS.1770: K weighting, 400 ms blocks, absolute gate at −70 LUFS and relative at

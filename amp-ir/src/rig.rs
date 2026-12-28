@@ -359,14 +359,53 @@ impl Rig {
         self.plug_cabs();
     }
 
-    /// Load each amp with the simulated cabinet that follows it.
+    /// Load each amp with the simulated cabinet that follows it, and tell it whether the guitar
+    /// comes straight in.
     fn plug_cabs(&mut self) {
         let Some(grid) = &self.active else {
             return;
         };
         let loads = self.loads(grid);
-        for (amp, load) in self.amps.iter_mut().zip(loads) {
+        let direct = self.guitar_direct(grid);
+        for ((amp, load), direct) in self.amps.iter_mut().zip(loads).zip(direct) {
             amp.set_speaker(load);
+            amp.set_guitar_direct(direct);
+        }
+    }
+
+    /// Which amps the guitar reaches with nothing that is on in between, as through a cable. A
+    /// Split is a cable too, and the gate is not on the floor: neither counts.
+    fn guitar_direct(&self, grid: &Grid) -> [bool; AMPS] {
+        let mut amps = [false; AMPS];
+        let mut rows = [true; MAX_ROWS];
+        grid.for_each_step(|step| match step {
+            Step::Split { row, .. } => rows[row] = rows[0],
+            Step::Merge { .. } => rows[0] = false,
+            Step::Block { row, id } => {
+                if id.kind == BlockKind::Amp {
+                    amps[usize::from(id.copy)] = rows[row];
+                }
+                rows[row] &= !self.is_on(id);
+            }
+        });
+        amps
+    }
+
+    fn is_on(&self, id: BlockId) -> bool {
+        let copy = usize::from(id.copy);
+        match id.kind {
+            BlockKind::Overdrive => self.pedals[copy].is_on(),
+            BlockKind::Amp => self.amps[copy].controls().amp_on,
+            BlockKind::Cab => self.cabs_on[copy],
+            BlockKind::SimCab => self.cabs_on[CABS + copy],
+            BlockKind::Nam => self.nam_controls[copy].on,
+            BlockKind::Reverb => self.reverbs[copy].controls().on,
+            BlockKind::Delay => self.delays[copy][0].controls().on,
+            BlockKind::Modulation => self.modulations[copy][0].controls().on,
+            BlockKind::Eq => self.eqs[copy][0].controls().on,
+            BlockKind::Tone => self.tones[copy][0].controls().on,
+            BlockKind::FiveBand => self.five_bands[copy][0].controls().on,
+            BlockKind::Split => false,
         }
     }
 
@@ -771,6 +810,23 @@ mod tests {
         assert_eq!(loads(&c, "g1;3;io;a0,s0,s1"), [Some(closed), None]);
         c.amps[1].amp_on = false;
         assert_eq!(loads(&c, "g1;3;io;a0,a1,s1"), [Some(closed), None]);
+    }
+
+    #[test]
+    fn the_guitar_is_direct_until_a_block_that_is_on() {
+        let mut c = RigControls::default();
+        let direct = |c: &RigControls, grid: &str| {
+            let mut rig = Rig::new(48_000.0);
+            rig.set_controls(c);
+            rig.guitar_direct(&Grid::decode(grid).unwrap())
+        };
+        c.pedals[0].on = false;
+        assert_eq!(direct(&c, "g1;3;io;o0,a0,s0"), [true, false]);
+        assert_eq!(direct(&c, "g1;3;io;a0,a1,s0"), [true, false]);
+        assert_eq!(direct(&c, "g1;3;io;a0,-,s1;0-1:a1,-"), [true; 2]);
+        c.pedals[0].on = true;
+        assert_eq!(direct(&c, "g1;3;io;o0,a0,s0"), [false; 2]);
+        assert_eq!(direct(&c, "g1;3;io;a0,o0,s0"), [true, false]);
     }
 
     /// Moving a block while playing must not click: no sample step beyond what the steady

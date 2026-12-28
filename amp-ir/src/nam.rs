@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use amp_core::nam::{Activation, ArrayShape, LayerShape};
-use amp_core::{FilterControls, Loudness, Nam, NamControls, OutFilters, WaveNet};
+use amp_core::{
+    FilterControls, INPUT_DB_AT_0_DBU, Loudness, Nam, NamControls, OutFilters, WaveNet,
+};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -199,8 +201,7 @@ pub fn load(path: &Path, sample_rate: u32) -> Result<(Capture, String), String> 
     let declared = about["input_level_dbu"].as_f64();
     let declared = declared.filter(|dbu| (-40.0..=60.0).contains(dbu));
     let dbu = declared.unwrap_or(USUAL_DBU);
-    // 0 dBu is 0.775 V RMS; full scale is a sine's peak.
-    let full_scale = 0.6f64.sqrt() * 10f64.powf(dbu / 20.0) * std::f64::consts::SQRT_2;
+    let full_scale = 10f64.powf((dbu + INPUT_DB_AT_0_DBU) / 20.0);
     let from_volts = (1.0 / full_scale) as f32;
     let pedal = about["gear_type"] == "pedal";
 

@@ -844,6 +844,34 @@ pub fn load_meter(ui: &mut Ui, load: f32, size: Vec2) -> Response {
     response
 }
 
+/// The Input gain as the interface's level: what 0 dBFS is at its guitar input, in dBu. The same
+/// setting as Input in dB, so it is saved with it. Gives the new Input when the player changes it.
+pub fn dbu_field(ui: &mut Ui, input_db: f32) -> Option<f32> {
+    let zero = amp_core::INPUT_DB_AT_0_DBU as f32;
+    let (min, max) = amp_core::INPUT_DB_RANGE;
+    let mut dbu = input_db - zero;
+    let changed = ui
+        .add(
+            egui::DragValue::new(&mut dbu)
+                .range(min - zero..=max - zero)
+                .speed(0.1)
+                .fixed_decimals(1)
+                .suffix(" dBu"),
+        )
+        .on_hover_text(
+            "Your interface's level, instead of Auto: the maximum level of its instrument input \
+             (in its specifications, in dBu), minus the gain you turn up on it. Click to type. \
+             Set it once, and a hotter guitar drives the amp harder, as in real life.",
+        )
+        .changed();
+    changed.then(|| input_for_dbu(dbu))
+}
+
+/// The Input gain for an interface level, to the tenth of a dB Input keeps.
+fn input_for_dbu(dbu: f32) -> f32 {
+    ((dbu + amp_core::INPUT_DB_AT_0_DBU as f32) * 10.0).round() / 10.0
+}
+
 pub fn meter(ui: &mut Ui, level_db: f32, size: Vec2) -> Response {
     use amp_ui::theme::meter::{CLIP_DB, FLOOR_DB, fill};
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
@@ -878,4 +906,19 @@ pub fn meter(ui: &mut Ui, level_db: f32, size: Vec2) -> Response {
         text_ink,
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Typing a level must show that level again, though Input keeps a tenth of a dB.
+    #[test]
+    fn a_typed_level_survives_the_rounding() {
+        for tenths in -127..=292 {
+            let dbu = tenths as f32 / 10.0;
+            let back = input_for_dbu(dbu) - amp_core::INPUT_DB_AT_0_DBU as f32;
+            assert_eq!((back * 10.0).round() as i32, tenths);
+        }
+    }
 }

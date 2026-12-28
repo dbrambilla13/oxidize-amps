@@ -42,10 +42,9 @@ pub struct Chain {
     /// The Bright switch: a capacitor it adds to the Gain pot's circuit ([`crate::Volume::set_bright`],
     /// [`crate::ToneStack::set_bright`]), in pF at [`crate::Bright::Mild`] and `Full`.
     pub bright: Option<[f64; 2]>,
-    /// Has a low-sensitivity input: two 68k resistors halve the guitar. shortcut: the pickup's
-    /// extra loading (136k instead of 1M) is left out, the DI was recorded into a high
-    /// impedance; model the pickup to add it.
-    pub low_input: bool,
+    /// Has a low-sensitivity input: two resistors halve the guitar. Their sum, in ohms, is what
+    /// loads the pickup, in place of the high input's 1M.
+    pub low_input: Option<f64>,
     /// How much of the power amp's feedback this channel puts in, where it is not the player's
     /// Vintage switch ([`crate::PowerAmp::set_feedback`]).
     pub feedback: Option<f64>,
@@ -179,7 +178,7 @@ impl Chain {
         volume: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
         bright: Some([120.0, 120.0]),
-        low_input: true,
+        low_input: Some(136e3),
         feedback: None,
         master_bypass: None,
         stack_first: true,
@@ -236,7 +235,7 @@ impl Chain {
         volume: Some(VolumeValues::SUPER_LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
         bright: None,
-        low_input: true,
+        low_input: Some(136e3),
         feedback: None,
         master_bypass: None,
         stack_first: false,
@@ -293,7 +292,7 @@ impl Chain {
         }),
         stack: ToneStackValues::BRITISH_CHIME,
         bright: None,
-        low_input: true,
+        low_input: Some(136e3),
         feedback: None,
         master_bypass: None,
         stack_first: false,
@@ -348,7 +347,7 @@ impl Chain {
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
-        low_input: false,
+        low_input: None,
         feedback: None,
         master_bypass: None,
         stack_first: false,
@@ -400,7 +399,7 @@ impl Chain {
         volume: None,
         stack: ToneStackValues::BOUTIQUE_CRUNCH,
         bright: Some([100.0, 500.0]),
-        low_input: false,
+        low_input: None,
         feedback: None,
         master_bypass: None,
         stack_first: true,
@@ -510,7 +509,7 @@ impl Chain {
         }),
         stack: ToneStackValues::MODERN_HIGH_GAIN,
         bright: None,
-        low_input: true,
+        low_input: Some(44e3),
         feedback: None,
         master_bypass: None,
         stack_first: false,
@@ -578,7 +577,7 @@ impl Chain {
         }),
         stack: ToneStackValues::AMERICAN_LEAD,
         bright: None,
-        low_input: false,
+        low_input: None,
         feedback: None,
         master_bypass: None,
         stack_first: false,
@@ -627,7 +626,7 @@ impl Chain {
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
-        low_input: false,
+        low_input: None,
         feedback: None,
         master_bypass: None,
         stack_first: false,
@@ -730,7 +729,7 @@ impl Chain {
         stack: ToneStackValues::CALIFORNIA_LEAD,
         // Volume 1's Pull Bright.
         bright: Some([180.0, 180.0]),
-        low_input: false,
+        low_input: None,
         feedback: None,
         master_bypass: None,
         stack_first: true,
@@ -796,7 +795,7 @@ impl Chain {
         volume: Some(RECTIFIED_GAIN),
         stack: ToneStackValues::RECTIFIED_LEAD,
         bright: None,
-        low_input: false,
+        low_input: None,
         feedback: None,
         master_bypass: None,
         stack_first: false,
@@ -1097,7 +1096,7 @@ impl Chain {
         stack: ToneStackValues::BAVARIAN_LEAD,
         // Pre EQ.
         bright: Some([470.0, 4_700.0]),
-        low_input: false,
+        low_input: None,
         feedback: None,
         master_bypass: None,
         stack_first: false,
@@ -1299,7 +1298,7 @@ impl Chain {
             ..ToneStackValues::BRITISH_CRUNCH
         },
         bright: None,
-        low_input: false,
+        low_input: None,
         feedback: None,
         master_bypass: None,
         stack_first: false,

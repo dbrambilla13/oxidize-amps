@@ -84,6 +84,10 @@ impl Pedal {
         }
     }
 
+    pub fn is_on(&self) -> bool {
+        self.on
+    }
+
     /// `input_db` is the amp's Input trim. Real-time safe.
     pub fn set_controls(&mut self, controls: OverdriveControls, input_db: f32) {
         let controls = controls.as_built();

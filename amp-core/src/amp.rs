@@ -1,5 +1,6 @@
 use crate::chain::{POWER, TONE};
 use crate::oversample::Doubler;
+use crate::pickup::PickupLoad;
 use crate::{
     AMP_EQ_BANDS, Archetype, Bright, CathodeFollower, Chain, Channel, Controls, Factor, FiveBand,
     FollowerValues, Oversampler, Oversampling, PhaseInverter, PowerAmp, Smoothed, Speaker,
@@ -111,7 +112,12 @@ pub struct Amp {
     /// 0 on the high input, 1 on the low one.
     low_input: Smoothed,
     /// The current archetype's [`Chain::low_input`].
-    has_low_input: bool,
+    low_input_ohms: Option<f64>,
+    /// What the low input's load does to the guitar's pickup, and how much of it is in: only
+    /// with nothing between the two ([`Amp::set_guitar_direct`]).
+    pickup_load: PickupLoad,
+    pickup_mix: Smoothed,
+    guitar_direct: bool,
     power: PowerAmp,
     /// Each archetype's phase inverter, built once in [`Amp::new`]: building one is too slow
     /// for the audio thread, where a style change happens.
@@ -203,7 +209,10 @@ impl Amp {
             bright_pf: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
             low_input: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
             bright_switch: None,
-            has_low_input: false,
+            low_input_ohms: None,
+            pickup_load: PickupLoad::default(),
+            pickup_mix: Smoothed::new(0.0, SMOOTHING_MS, sample_rate),
+            guitar_direct: true,
             power: PowerAmp::new(chain.power, sample_rate as f64 * 4.0),
             inverters: Archetype::ALL
                 .map(|a| PhaseInverter::shared(Chain::for_archetype(a).power.inverter)),
@@ -225,6 +234,8 @@ impl Amp {
         self.oversampler.set_factor(Factor::for_rate(sample_rate));
         self.input_gain.set_time(SMOOTHING_MS, sample_rate);
         self.output_gain.set_time(SMOOTHING_MS, sample_rate);
+        self.pickup_mix.set_time(SMOOTHING_MS, sample_rate);
+        self.load_pickup();
         self.configure_internal_rate();
         self.reset();
     }
@@ -403,7 +414,8 @@ impl Amp {
         self.fixed_feedback = chain.feedback;
         self.master_bypass = chain.master_bypass;
         self.bright_switch = chain.bright;
-        self.has_low_input = chain.low_input;
+        self.low_input_ohms = chain.low_input;
+        self.load_pickup();
         self.drive_trim = 10f64.powf(chain.drive_db / 20.0);
         self.level_trim = 10f64.powf(chain.level_db / 20.0);
         self.stack_trim = if self.stack_first {
@@ -428,6 +440,25 @@ impl Amp {
     pub fn set_speaker(&mut self, speaker: Option<Speaker>) {
         self.speaker = speaker;
         self.power.set_speaker(speaker);
+    }
+
+    /// Whether the guitar's own cable reaches this amp, with no block that is on in between: only
+    /// then its low input loads the pickup. On by default. Real-time safe.
+    pub fn set_guitar_direct(&mut self, direct: bool) {
+        self.guitar_direct = direct;
+        self.set_pickup_mix();
+    }
+
+    fn set_pickup_mix(&mut self) {
+        let c = &self.controls;
+        let loaded = c.low_input && self.low_input_ohms.is_some() && self.guitar_direct && c.amp_on;
+        self.pickup_mix.set_target(if loaded { 1.0 } else { 0.0 });
+    }
+
+    fn load_pickup(&mut self) {
+        if let Some(ohms) = self.low_input_ohms {
+            self.pickup_load.set(ohms, self.sample_rate as f64);
+        }
     }
 
     pub fn controls(&self) -> Controls {
@@ -501,8 +532,9 @@ impl Amp {
             Bright::Full => full,
         };
         self.bright_pf.set_target(pf as f32);
-        let low = self.controls.low_input && self.has_low_input;
+        let low = self.controls.low_input && self.low_input_ohms.is_some();
         self.low_input.set_target(if low { 1.0 } else { 0.0 });
+        self.set_pickup_mix();
         let vintage = if self.controls.vintage { 1.0 } else { 0.0 };
         self.feedback
             .set_target(self.fixed_feedback.unwrap_or(vintage) as f32);
@@ -559,6 +591,8 @@ impl Amp {
         self.resonance.snap();
         self.bright_pf.snap();
         self.low_input.snap();
+        self.pickup_mix.snap();
+        self.pickup_load.reset();
         self.power.set_resonance(self.resonance.target() as f64);
         self.feedback.snap();
         self.power.set_feedback(self.feedback.target() as f64);
@@ -577,6 +611,9 @@ impl Amp {
         let dry_scale = 1.0 / (FULL_SCALE_VOLTS * self.input_gain.target() as f64);
         for sample in block.iter_mut() {
             *sample *= self.input_gain.next_value();
+            // It always runs, so switching it in finds it settled.
+            let loaded = self.pickup_load.process(*sample as f64) as f32;
+            *sample += self.pickup_mix.next_value() * (loaded - *sample);
         }
         let Self {
             oversampler,
@@ -1576,8 +1613,9 @@ mod tests {
     #[test]
     fn added_controls_belong_to_their_amps() {
         use Archetype::*;
-        let run = |c: Controls| {
+        let run_after = |direct: bool, c: Controls| {
             let mut amp = Amp::new(48_000.0);
+            amp.set_guitar_direct(direct);
             amp.set_controls(c);
             amp.reset();
             let mut out: Vec<f32> = (0..4_800)
@@ -1589,6 +1627,7 @@ mod tests {
             amp.process(&mut out);
             out
         };
+        let run = |c| run_after(true, c);
         for archetype in Archetype::ALL {
             let base = Controls {
                 archetype,
@@ -1685,22 +1724,24 @@ mod tests {
                 assert_eq!(run(changed) != plain, has, "{archetype:?} {changed:?}");
             }
         }
-        // Where two 68k resistors halve the guitar, the low input is the high one 6 dB down.
+        // After a pedal, the low input is the high one 6 dB down. With the guitar straight in, it
+        // also loads the pickup: never the same signal.
         let twin = Controls {
             archetype: AmericanClean,
             ..Controls::default()
         };
-        let low = run(Controls {
+        let low = Controls {
             low_input: true,
             ..twin
-        });
+        };
         let halved = run(Controls {
             input_db: -20.0 * 2f32.log10(),
             ..twin
         });
-        for (a, b) in low.iter().zip(&halved) {
+        for (a, b) in run_after(false, low).iter().zip(&halved) {
             assert!((a - b).abs() < 1e-5, "{a} {b}");
         }
+        assert_ne!(run(low), halved);
     }
 
     #[test]

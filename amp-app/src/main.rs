@@ -32,6 +32,8 @@ const BAR_H: f32 = 48.0;
 const STATUS_H: f32 = 30.0;
 const MARGIN: f32 = 16.0;
 const SLIDER_WIDTH: f32 = 180.0;
+/// The Input's, shorter: the top bar is full at the window's first size.
+const INPUT_SLIDER_WIDTH: f32 = 90.0;
 /// How long the calibration's result stays on screen.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
 /// Pause after stopping audio streams before reopening them, so CoreAudio/drivers settle.
@@ -908,8 +910,14 @@ fn caption(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).small().color(GREY));
 }
 
-fn db_slider(ui: &mut egui::Ui, value: &mut f32, range: RangeInclusive<f32>, default: f32) {
-    ui.spacing_mut().slider_width = SLIDER_WIDTH;
+fn db_slider(
+    ui: &mut egui::Ui,
+    width: f32,
+    value: &mut f32,
+    range: RangeInclusive<f32>,
+    default: f32,
+) {
+    ui.spacing_mut().slider_width = width;
     let response = ui
         .add(
             egui::Slider::new(value, range)
@@ -1005,10 +1013,14 @@ impl eframe::App for App {
                     caption(ui, "INPUT");
                     db_slider(
                         ui,
+                        INPUT_SLIDER_WIDTH,
                         &mut self.settings.amp.input_db,
                         -12.0..=30.0,
                         DEFAULT_INPUT_DB,
                     );
+                    if let Some(db) = amp_ui_egui::dbu_field(ui, self.settings.amp.input_db) {
+                        self.settings.amp.input_db = db;
+                    }
                     auto_button(
                         ui,
                         in_state,
@@ -1084,6 +1096,7 @@ impl eframe::App for App {
                     let output_db = &mut self.settings.amp.model_mut(amp).knobs_mut().output_db;
                     db_slider(
                         ui,
+                        SLIDER_WIDTH,
                         output_db,
                         amp_core::OUTPUT_DB_RANGE.0..=amp_core::OUTPUT_DB_RANGE.1,
                         0.0,

@@ -669,6 +669,11 @@ impl NiceEguiApp for App {
                     ui.add(
                         ParamSlider::for_param(&params.input_db, setter).with_width(SLIDER_WIDTH),
                     );
+                    if let Some(db) = amp_ui_egui::dbu_field(ui, params.input_db.value()) {
+                        setter.begin_set_parameter(&params.input_db);
+                        setter.set_parameter(&params.input_db, db);
+                        setter.end_set_parameter(&params.input_db);
+                    }
                     match listening {
                         Some(progress) => {
                             let left = amp_core::CALIBRATION_SECONDS * (1.0 - progress);

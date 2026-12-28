@@ -444,7 +444,7 @@ impl AmpKnobs {
             bright = bright.hide();
         }
         let mut low_input = BoolParam::new(name("Low input"), false);
-        if !chain.low_input {
+        if chain.low_input.is_none() {
             low_input = low_input.hide();
         }
         Self {

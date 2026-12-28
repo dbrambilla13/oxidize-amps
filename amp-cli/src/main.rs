@@ -1034,6 +1034,7 @@ fn render(args: Args) -> Result<()> {
         ..Controls::default()
     };
     amp.set_controls(controls);
+    amp.set_guitar_direct(!args.od);
     amp.reset();
     let mut pedal = Pedal::new(sample_rate as f32);
     pedal.set_oversampling(amp.oversampling());

@@ -2105,7 +2105,7 @@ mod tests {
                 second.bright.is_some(),
                 "{archetype:?}"
             );
-            assert_eq!(drawn(Binding::LowInput), chain.low_input);
+            assert_eq!(drawn(Binding::LowInput), chain.low_input.is_some());
             assert_eq!(drawn(Binding::Vintage), chain.power.feedback_switch);
             assert_eq!(
                 drawn(Binding::TubeRectifier),

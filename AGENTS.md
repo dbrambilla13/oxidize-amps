@@ -11,7 +11,7 @@ Crates: `amp-core` (all the sound), `amp-ir` (cabinet IR loading), `amp-ui` (blo
 Where things are (`amp-core/src/` file → `docs/DESIGN.md` section):
 `triode`, `pentode`, `inverter`, `follower` → Triode stage, Cathode follower; `tonestack` → Tone stack;
 `power`, `levels` → Power amp, Power supply and speaker, Automatic levels; `protect` → Output protection; `amp`, `archetype`,
-`chain`, `controls` → Preamp chain, Settings per style, Calibration at noon; `overdrive`, `pedal` →
+`chain`, `controls` → Preamp chain, Settings per style, Calibration at noon; `pickup` → Bright switches and low inputs; `overdrive`, `pedal` →
 Overdrive pedal; `delay`, `reverb` → Delay, Reverb; `cab` → Cabinet; `oversample` → Oversampling;
 `nam`, `resample` (and `amp-ir/src/nam.rs`) → NAM captures.
 Interface (`amp-ui`, `amp-ui-egui`) → Interface; packaging and CI → Releases and website.

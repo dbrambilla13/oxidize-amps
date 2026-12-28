@@ -11,6 +11,10 @@ pub const CALIBRATION_SECONDS: f32 = 6.0;
 pub const CALIBRATION_TARGET_VOLTS: f64 = 1.0;
 /// Range of the Input gain the calibration may choose, in dB (the plugin's parameter range).
 pub const INPUT_DB_RANGE: (f32, f32) = (-12.0, 30.0);
+/// The Input gain, in dB, for an interface that reaches full scale with a sine of 0 dBu (0.775 V
+/// RMS, 1.095 V peak): 10·log10(1.2). Input = this + the interface's level in dBu, which puts the
+/// guitar's own volts into the amp.
+pub const INPUT_DB_AT_0_DBU: f64 = 0.791_812_460_476_248_3;
 /// Below this peak (about −60 dBFS) the calibration heard nothing.
 const SILENT_PEAK: f32 = 1e-3;
 

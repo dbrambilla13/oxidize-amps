@@ -29,6 +29,7 @@ mod overdrive;
 mod oversample;
 mod pedal;
 mod pentode;
+mod pickup;
 mod power;
 mod protect;
 mod resample;
@@ -57,9 +58,9 @@ pub use follower::{CathodeFollower, FollowerValues};
 pub use gate::{GateControls, NoiseGate};
 pub use inverter::{InverterValues, PhaseInverter};
 pub use levels::{
-    CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_RANGE, InputCalibrator,
-    Loudness, OUTPUT_DB_RANGE, OUTPUT_TARGET_LUFS, OutputCalibrator, calibration_for_peak,
-    output_change_for,
+    CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_AT_0_DBU, INPUT_DB_RANGE,
+    InputCalibrator, Loudness, OUTPUT_DB_RANGE, OUTPUT_TARGET_LUFS, OutputCalibrator,
+    calibration_for_peak, output_change_for,
 };
 pub use mix::{Fader, PathControls};
 pub use modulation::{Modulation, ModulationControls, ModulationKind};
