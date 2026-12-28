@@ -13,7 +13,7 @@
 
 use std::fmt::Write as _;
 
-use amp_core::{Amp, Archetype, Bias, Chain, Controls, Factor, OverdriveControls};
+use amp_core::{Amp, Archetype, Bias, Bright, Chain, Channel, Controls, Factor, OverdriveControls};
 
 use crate::probe::{self, Profile};
 
@@ -32,6 +32,8 @@ pub enum Param {
     Lead,
     /// A slider of the amp's own equalizer, in dB.
     Eq(u8),
+    /// The power amp's low-end control (Resonance, Depth, Thump).
+    Depth,
     /// Input gain in dB: where the reference's input level sits against ours.
     Input,
     /// [`Chain::drive_db`]: how hard the power amp is driven.
@@ -57,7 +59,7 @@ pub enum Param {
 }
 
 impl Param {
-    pub const ALL: [Param; 23] = [
+    pub const ALL: [Param; 24] = [
         Param::Gain,
         Param::Bass,
         Param::Mid,
@@ -70,6 +72,7 @@ impl Param {
         Param::Eq(2),
         Param::Eq(3),
         Param::Eq(4),
+        Param::Depth,
         Param::Input,
         Param::Drive,
         Param::Feedback,
@@ -93,6 +96,7 @@ impl Param {
             Param::Master => "master",
             Param::Lead => "lead-drive",
             Param::Eq(i) => ["eq80", "eq240", "eq750", "eq2200", "eq6600"][i as usize],
+            Param::Depth => "depth",
             Param::Input => "input",
             Param::Drive => "drive",
             Param::Feedback => "feedback",
@@ -163,6 +167,7 @@ impl Param {
                 | Param::Master
                 | Param::Lead
                 | Param::Eq(_)
+                | Param::Depth
                 | Param::Input
         )
     }
@@ -209,8 +214,12 @@ impl Param {
 #[derive(Debug, Clone, Copy)]
 pub struct Setup {
     pub archetype: Archetype,
+    pub channel: Channel,
     pub jumped: bool,
     pub vintage: bool,
+    pub bright: Bright,
+    pub structure: bool,
+    pub boost: bool,
     pub speaker_load: bool,
     pub oversampling: Factor,
 }
@@ -221,14 +230,14 @@ pub struct Values(pub Vec<(Param, f64)>);
 
 impl Values {
     /// The archetype's own circuit values and noon knobs, the input at 0 dB.
-    pub fn defaults(archetype: Archetype) -> Self {
-        let chain = Chain::for_archetype(archetype);
+    pub fn defaults(archetype: Archetype, channel: Channel) -> Self {
+        let chain = Chain::for_channel(archetype, channel);
         Values(
             Param::ALL
                 .into_iter()
                 .map(|p| {
                     let v = match p {
-                        Param::Input | Param::Eq(_) => 0.0,
+                        Param::Input | Param::Eq(_) | Param::Depth => 0.0,
                         p if p.is_control() => 5.0,
                         p => p.of_chain(&chain).unwrap_or(0.0),
                     };
@@ -256,7 +265,7 @@ impl Values {
     /// code change).
     pub fn describe(&self, setup: &Setup) -> String {
         let mut s = String::new();
-        let chain = Chain::for_archetype(setup.archetype);
+        let chain = Chain::for_channel(setup.archetype, setup.channel);
         for (p, v) in &self.0 {
             match p {
                 Param::Lead if chain.lead_drive.is_none() => {}
@@ -280,6 +289,23 @@ impl Values {
         if setup.vintage {
             s.push_str(" --vintage");
         }
+        match setup.bright {
+            Bright::Off => {}
+            Bright::Mild => s.push_str(" --bright mild"),
+            Bright::Full => s.push_str(" --bright full"),
+        }
+        if setup.structure {
+            s.push_str(" --structure");
+        }
+        if setup.boost {
+            s.push_str(" --boost");
+        }
+        match setup.channel {
+            Channel::Main => {}
+            Channel::Second => s.push_str(" --channel second"),
+            Channel::SecondClean => s.push_str(" --channel second-clean"),
+            Channel::Third => s.push_str(" --channel third"),
+        }
         if !setup.speaker_load {
             s.push_str(" --no-speaker-load");
         }
@@ -298,21 +324,16 @@ impl Values {
 pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f32> {
     let mut amp = Amp::new(rate as f32);
     amp.set_oversampling(setup.oversampling);
-    let mut chain = Chain::for_archetype(setup.archetype);
-    for &(p, v) in &values.0 {
-        if p.of_chain(&chain).is_some() {
-            p.apply(&mut chain, v);
-        }
-    }
-    amp.set_tuning(setup.archetype, Some(chain));
     let knob = |p| (values.get(p) / 10.0) as f32;
-    amp.set_controls(Controls {
+    let controls = Controls {
         archetype: setup.archetype,
+        channel: setup.channel,
         gain: knob(Param::Gain),
         bass: knob(Param::Bass),
         mid: knob(Param::Mid),
         treble: knob(Param::Treble),
         presence: knob(Param::Presence),
+        resonance: knob(Param::Depth),
         master: knob(Param::Master),
         lead_drive: knob(Param::Lead),
         eq_db: std::array::from_fn(|i| values.get(Param::Eq(i as u8)) as f32),
@@ -322,8 +343,19 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
         jumped: setup.jumped,
         vintage: setup.vintage,
         overdrive: OverdriveControls::default(),
+        bright: setup.bright,
+        structure: setup.structure,
+        boost: setup.boost,
         ..Controls::default()
-    });
+    };
+    let mut chain = Chain::for_controls(&controls);
+    for &(p, v) in &values.0 {
+        if p.of_chain(&chain).is_some() {
+            p.apply(&mut chain, v);
+        }
+    }
+    amp.set_tuning(setup.archetype, Some(chain));
+    amp.set_controls(controls);
     amp.reset();
     let mut out = input.to_vec();
     for block in out.chunks_mut(BLOCK) {

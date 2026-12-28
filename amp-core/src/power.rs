@@ -40,10 +40,14 @@ const TOL: f64 = 1e-3;
 /// The feedback loop is solved to `LOOP_TOL_ABS + LOOP_TOL_REL · |output|` volts: tight near
 /// rest, where a fixed error would hum as a faint noise floor, and loose on big swings, where a
 /// millivolt on hundreds of volts is nothing.
-const LOOP_TOL_ABS: f64 = 1e-5;
-const LOOP_TOL_REL: f64 = 1e-4;
+const LOOP_TOL_ABS: f64 = 1e-4;
+const LOOP_TOL_REL: f64 = 1e-3;
 /// Most samples settle in two evaluations; a tube cutting off can take a few bisections.
-const LOOP_ITER: usize = 40;
+const LOOP_ITER: usize = 60;
+/// The longest step of the output, in volts: the tubes' slopes say nothing further away.
+const MAX_STEP: f64 = 100.0;
+/// The screens have settled when a step moves them less than this, in volts.
+const SCREEN_TOL: f64 = 1e-2;
 /// Split between low and high band for presence and cut.
 const PRESENCE_HZ: f64 = 2_000.0;
 /// Grid–cathode conductance of a power tube once its grid passes the cathode.
@@ -265,6 +269,14 @@ pub enum Presence {
     Feedback,
     /// Opens a treble cut on the phase inverter's output (an inverted Cut control).
     Cut,
+    /// The network itself: `c` and the pot (as a rheostat, full at 0) in series from the
+    /// feedback's return point to ground. `source` is what the point sees: the feedback resistor
+    /// against the one to ground.
+    Shunt {
+        c: f64,
+        pot: (f64, Taper),
+        source: f64,
+    },
 }
 
 /// Component values of a power amp, in volts, ohms, farads and amperes.
@@ -331,6 +343,15 @@ impl Depth {
         pot: (1e6, Taper::Log),
         c: 4.7e-9,
         feedback_db: 7.0,
+    };
+
+    /// Reference: the Ecstasy's Excursion switch: 470 pF with nothing across it but a short (Tight),
+    /// 220k and 1M (Medium) or the 1M alone (Loose). The curve puts 180k in the middle.
+    pub const EXCURSION: Self = Self {
+        r_fb: 100e3,
+        pot: (1e6, Taper::Curve(20.7)),
+        c: 470e-12,
+        feedback_db: 10.0,
     };
 
     /// [`PowerValues::resonance`] with the knob at `knob`, in an amp with `feedback_db`. The
@@ -435,17 +456,46 @@ impl PowerValues {
         speaker: Speaker::OPEN_BACK,
     };
 
-    /// Reference: Peavey 5150. Four 6L6GCs in fixed bias with feedback and presence, a solid-state
-    /// rectifier and a stiff supply, into a closed 4x12. Typical values.
+    /// Reference: Peavey 5150 (1992), from the factory drawing. Not on it: B+ (496 V measured on
+    /// one), the output transformer's impedance, the idle current and the supply's resistance.
     pub const MODERN_HIGH_GAIN: Self = Self {
-        b_plus: 480.0,
-        screen: 470.0,
-        inverter: InverterValues::AB763,
-        coupling_c: 22e-9,
-        feedback_db: 10.0,
-        depth: Some(Depth::SOLDANO),
-        speaker: Speaker::CLOSED_4X12,
-        ..Self::AMERICAN_CLEAN
+        tube: Pentode::L6GC,
+        b_plus: 496.0,
+        screen: 490.0,
+        // 100 ohms on each tube's screen.
+        screen_r: 50.0,
+        mismatch: 0.0,
+        raa: 2_000.0,
+        bias: Bias::Fixed { idle: 0.0185 },
+        inverter: InverterValues::MODERN_HIGH_GAIN,
+        coupling_c: 47e-9,
+        feedback_db: 8.6,
+        presence: Presence::Shunt {
+            c: 133e-9,
+            pot: (10e3, Taper::Log),
+            source: 4.2e3,
+        },
+        depth: Some(Depth {
+            r_fb: 43.7e3,
+            pot: (1e6, Taper::Log),
+            c: 6.8e-9,
+            feedback_db: 8.6,
+        }),
+        supply: Supply {
+            source_r: 45.0,
+            // Two 330 uF in series.
+            reservoir_c: 165e-6,
+            // 400 ohms into two 100 uF in series: no choke, so an inductance too small to matter.
+            choke: Some(Choke {
+                henries: 0.1,
+                ohms: 400.0,
+                screen_c: 50e-6,
+            }),
+            preamp_tau: 0.4,
+        },
+        // As heavy as the Twin's.
+        transformer: Self::AMERICAN_CLEAN.transformer,
+        ..Self::BRITISH_CRUNCH
     };
 
     /// Reference: Trainwreck Express. A pair of EL34s into a 3.4k load, with little global
@@ -531,6 +581,38 @@ impl PowerValues {
         ..Self::BRITISH_CRUNCH
     };
 
+    /// Reference: Bogner Ecstasy 101B: four EL34s, 1k on each screen, 100k of feedback into 4.75k.
+    /// Owners measure 525 to 540 V on the plates and about 33 mA a tube. Not known: the output
+    /// transformer's impedance (a typical 100 W one here) and its feedback tap (8 ohms here: the
+    /// 2203's feedback from a tap 3 dB higher).
+    pub const BAVARIAN_LEAD: Self = Self {
+        b_plus: 530.0,
+        screen: 525.0,
+        // Two of 1k, each on its own tube.
+        screen_r: 500.0,
+        mismatch: 0.0,
+        raa: 2_000.0,
+        bias: Bias::Fixed { idle: 0.033 },
+        inverter: InverterValues::BAVARIAN_LEAD,
+        coupling_c: 100e-9,
+        feedback_db: 10.0,
+        depth: Some(Depth::EXCURSION),
+        supply: Supply {
+            source_r: 45.0,
+            // Two 270 uF in series, before the choke and after it.
+            reservoir_c: 135e-6,
+            choke: Some(Choke {
+                henries: 3.0,
+                ohms: 70.0,
+                screen_c: 135e-6,
+            }),
+            // 15k into 56 uF, then the preamp's own.
+            preamp_tau: 0.8,
+        },
+        transformer: Self::AMERICAN_CLEAN.transformer,
+        ..Self::BRITISH_CRUNCH
+    };
+
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.
     /// The bypass capacitor is chosen for a 25 ms bias recovery, not copied.
     pub const BRITISH_CHIME: Self = Self {
@@ -602,6 +684,8 @@ struct TubeState {
     ip: f64,
     /// dIp/dVak, the screen following.
     dip: f64,
+    /// dIp/dVgk, the screen following.
+    dig: f64,
     is: f64,
     /// Screen–cathode voltage.
     vs: f64,
@@ -611,6 +695,7 @@ impl TubeState {
     const OFF: Self = Self {
         ip: 0.0,
         dip: 0.0,
+        dig: 0.0,
         is: 0.0,
         vs: 0.0,
     };
@@ -644,6 +729,7 @@ impl PowerValues {
             return TubeState {
                 ip: scale * ip.v,
                 dip: scale * ip.p,
+                dig: scale * ip.g,
                 is: scale * is.v,
                 vs: vsup,
             };
@@ -660,6 +746,8 @@ impl PowerValues {
         TubeState {
             ip: ip.v + ip.s * moved,
             dip: ip.p + ip.s * dvs,
+            // dVs/dVg likewise.
+            dig: ip.g - ip.s * r * is.g / (1.0 + r * is.s),
             is: is.v + is.s * moved,
             vs,
         }
@@ -685,14 +773,16 @@ fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
     0.5 * (lo + hi)
 }
 
-/// What [`PowerAmp::forward`] solves for one sample.
-struct Forward {
+/// What [`PowerAmp::solve_loop`] solves for one sample.
+struct Solved {
     grid: [f64; 2],
     /// Coupling capacitor voltages.
     cap: [f64; 2],
     /// Half-primary voltage.
     half: f64,
     tubes: [TubeState; 2],
+    /// The Cut filter's next state.
+    cut_low: f64,
 }
 
 /// One power amp running sample by sample. Real-time safe.
@@ -709,6 +799,10 @@ pub struct PowerAmp {
     /// The supply's source resistance, with the rectifier in use.
     supply_r: f64,
     band_coeff: f64,
+    /// The Presence knob, what it keeps of the highs' feedback and the band split's coefficient.
+    presence: f64,
+    keep: f64,
+    presence_coeff: f64,
     /// Unloaded supply voltage.
     supply_open: f64,
     speaker_on: bool,
@@ -726,8 +820,6 @@ pub struct PowerAmp {
     half_prev2: f64,
     /// Flux in half the output transformer's primary, in volt-seconds.
     flux: f64,
-    /// Slope of the output against the feedback loop's guess, from the last sample.
-    slope: f64,
     cathode: f64,
     fb_low: f64,
     /// The output low-passed at the Resonance frequency.
@@ -772,6 +864,9 @@ impl PowerAmp {
             beta_on: 0.0,
             supply_r: values.supply.source_r,
             band_coeff: 0.0,
+            presence: f64::NAN,
+            keep: 1.0,
+            presence_coeff: 0.0,
             supply_open: values.b_plus,
             speaker_on: false,
             speaker: SpeakerLoad::default(),
@@ -784,7 +879,6 @@ impl PowerAmp {
             half_prev: 0.0,
             half_prev2: 0.0,
             flux: 0.0,
-            slope: -1.0,
             cathode: 0.0,
             fb_low: 0.0,
             fb_bass: 0.0,
@@ -806,6 +900,7 @@ impl PowerAmp {
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.dt = 1.0 / sample_rate;
         self.band_coeff = 1.0 - (-TAU * PRESENCE_HZ / sample_rate).exp();
+        self.presence = f64::NAN;
         self.set_resonance(0.0);
         self.speaker =
             SpeakerLoad::new(self.v.speaker, self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
@@ -826,8 +921,9 @@ impl PowerAmp {
         self.beta = self.beta_on;
     }
 
-    /// How much of the feedback is in, in `0..=1`: 0 opens the loop
-    /// ([`PowerValues::feedback_switch`]; always all of it without the switch).
+    /// How much of the feedback is in: 0 opens the loop, 1 is all of it, more where a channel
+    /// adds its own ([`crate::Chain::feedback`]). Without a [`PowerValues::feedback_switch`] it is
+    /// always 1.
     pub fn set_feedback(&mut self, amount: f64) {
         if self.v.feedback_switch {
             self.beta = self.beta_on * amount;
@@ -854,6 +950,24 @@ impl PowerAmp {
             .map_or(self.v.resonance, |d| d.at(knob, self.v.feedback_db));
         self.depth = depth;
         self.bass_coeff = 1.0 - (-TAU * hz * self.dt).exp();
+    }
+
+    /// The feedback's band split for the Presence knob, worked out when it moves.
+    #[inline]
+    fn set_presence(&mut self, knob: f64) {
+        if knob == self.presence {
+            return;
+        }
+        self.presence = knob;
+        (self.keep, self.presence_coeff) = match self.v.presence {
+            Presence::Feedback => (1.0 - 0.9 * knob, self.band_coeff),
+            Presence::Cut => (1.0, self.band_coeff),
+            Presence::Shunt { c, pot, source } => {
+                let r = pot.0 * (1.0 - pot.1.fraction(knob));
+                let hz = 1.0 / (TAU * c * (r + source));
+                (r / (r + source), 1.0 - (-TAU * hz * self.dt).exp())
+            }
+        };
     }
 
     /// Load the output transformer with the loudspeaker (`true`) or with a resistor.
@@ -915,7 +1029,6 @@ impl PowerAmp {
         self.half_prev = 0.0;
         self.half_prev2 = 0.0;
         self.flux = self.flux_idle;
-        self.slope = -1.0;
         self.cathode = self.cathode_idle;
         self.fb_low = 0.0;
         self.fb_bass = 0.0;
@@ -1017,68 +1130,146 @@ impl PowerAmp {
         (x, tubes)
     }
 
-    /// Phase inverter (and the Cut filter) for input `u`: the swing of each side and the Cut
-    /// filter's next state. Pure.
+    /// Phase inverter (and the Cut filter) for input `u`: the swing of each side, its slope
+    /// against `u`, and the Cut filter's next state. Pure.
     #[inline]
-    fn phase_inverter(&self, u: f64, presence: f64) -> ([f64; 2], f64) {
+    fn phase_inverter(&self, u: f64, presence: f64) -> ([f64; 2], [f64; 2], f64) {
         // The phase inverter's supply follows the sag: its swing and clipping scale with it.
         let scale = 1.0 + self.droop / self.v.inverter.b_plus;
-        let (non, inv) = self.pi.process((u - self.pi_cap) / scale);
-        let (non, inv) = (non * scale, inv * scale);
+        let (swing, slope) = self.pi.process_slope((u - self.pi_cap) / scale);
+        let [non, inv] = swing.map(|v| v * scale);
         match self.v.presence {
             Presence::Cut => {
                 // The Cut network sits between the two plates: it filters what they do apart.
+                // No feedback there, so nothing needs the slope.
                 let (common, diff) = (0.5 * (non + inv), 0.5 * (non - inv));
                 let low = self.cut_low + self.band_coeff * (diff - self.cut_low);
                 let diff = low + (0.25 + 0.75 * presence) * (diff - low);
-                ([common + diff, common - diff], low)
+                ([common + diff, common - diff], [0.0; 2], low)
             }
-            Presence::Feedback => ([non, inv], self.cut_low),
+            Presence::Feedback | Presence::Shunt { .. } => ([non, inv], slope, self.cut_low),
         }
     }
 
-    /// Grids, coupling capacitors, output and tubes for the phase inverter's swings `a`, from the
-    /// current state; `guess` and `vs` are where the output and the screens start. Pure.
+    /// Side `side`'s grid voltage for the phase inverter's swing `drive`, from `guess`, with its
+    /// slope against `drive`. The coupling capacitor integrates the current it passes. Pure.
     #[inline]
-    fn forward(&self, a: [f64; 2], guess: f64, vs: [f64; 2]) -> Forward {
+    fn grid(&self, side: usize, drive: f64, guess: f64) -> (f64, f64) {
         let v = &self.v;
         let r = v.source_r + self.dt / v.coupling_c;
+        let (k, supply) = (self.cathode, self.grid_supply);
+        // Well below the cathode no grid current flows and the circuit is linear.
+        let leak = 1.0 + r / v.bias_r;
+        let linear = (drive - self.cap[side] + r * supply / v.bias_r) / leak;
+        if linear - k < -1.0 {
+            return (linear, 1.0 / leak);
+        }
+        let mut g = guess;
+        let mut df = leak;
+        for _ in 0..NEWTON_ITER {
+            let (ig, dig) = grid_current(g - k);
+            let f = g - drive + self.cap[side] + r * ((g - supply) / v.bias_r + ig);
+            df = leak + r * dig;
+            let step = (f / df).clamp(-50.0, 50.0);
+            g -= step;
+            if step.abs() < TOL {
+                break;
+            }
+        }
+        (g, 1.0 / df)
+    }
+
+    /// Solve the output with the feedback loop closed: `input(h) = open - loop_gain · h`, from
+    /// `guess`. One Newton iteration carries the loop, the output stage and the screens together.
+    ///
+    /// The residual rises strictly with the output (slope ≥ 1: feedback and plates both pull it
+    /// back), so the root is unique and every true residual tells on which side it lies. Steps
+    /// that leave the range known so far are bisected.
+    #[inline]
+    fn solve_loop(&self, open: f64, loop_gain: f64, presence: f64, guess: f64) -> Solved {
+        let v = &self.v;
         let k = self.cathode;
-        let supply = self.grid_supply;
+        let screen = self.screen - k;
+        let rh = v.tubes_per_side / self.load_g;
+        let offset = self.load_j / self.load_g;
+        let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        // A hard case: from then on the screens are solved fully at each step.
+        let mut hard = false;
+        let mut x = guess;
+        let mut vs = self.screen_v;
         let mut grid = self.grid;
-        let mut cap = self.cap;
-        for (side, drive) in a.into_iter().enumerate() {
-            // Unknown: the grid voltage. The capacitor integrates the current it passes. Well
-            // below the cathode no grid current flows and the circuit is linear: solve it
-            // directly and skip Newton.
-            let linear = (drive - self.cap[side] + r * supply / v.bias_r) / (1.0 + r / v.bias_r);
-            let no_grid_current = linear - k < -1.0;
-            let (mut g, iterations) = if no_grid_current {
-                (linear, 0)
-            } else {
-                (grid[side], NEWTON_ITER)
+        let mut iterations = 0;
+        loop {
+            iterations += 1;
+            let (drive, slope, cut_low) = self.phase_inverter(open - loop_gain * x, presence);
+            let (ga, dga) = self.grid(0, drive[0], grid[0]);
+            let (gb, dgb) = self.grid(1, drive[1], grid[1]);
+            grid = [ga, gb];
+            let dg = [-loop_gain * slope[0] * dga, -loop_gain * slope[1] * dgb];
+            let tube = |i: usize, plate: f64| {
+                if hard {
+                    v.tube_at(i, grid[i] - k, plate, screen, vs[i])
+                } else {
+                    v.tube_linear(i, grid[i] - k, plate, screen, vs[i])
+                }
             };
-            for _ in 0..iterations {
-                let (ig, dig) = grid_current(g - k);
-                let ic = (g - supply) / v.bias_r + ig;
-                let f = g - drive + self.cap[side] + r * ic;
-                let df = 1.0 + r * (1.0 / v.bias_r + dig);
-                let step = (f / df).clamp(-50.0, 50.0);
-                g -= step;
-                if step.abs() < TOL {
-                    break;
+            let mut tubes = [tube(0, self.b_plus - x - k), tube(1, self.b_plus + x - k)];
+            let moved = (tubes[0].vs - vs[0]).abs().max((tubes[1].vs - vs[1]).abs());
+            vs = tubes.map(|t| t.vs);
+            let f = x - offset - rh * (tubes[0].ip - tubes[1].ip);
+            // While the screens still move, f is not yet the true residual.
+            if hard || moved < SCREEN_TOL {
+                if f > 0.0 {
+                    hi = x;
+                } else {
+                    lo = x;
                 }
             }
-            let ic = (g - supply) / v.bias_r + grid_current(g - k).0;
-            cap[side] = self.cap[side] + self.dt * ic / v.coupling_c;
-            grid[side] = g;
-        }
-        let (half, tubes) = self.solve_output(grid, k, guess, vs, (self.load_g, self.load_j));
-        Forward {
-            grid,
-            cap,
-            half,
-            tubes,
+            // What each side's plate current does as the output rises.
+            let rise = [
+                tubes[0].dig * dg[0] - tubes[0].dip,
+                tubes[1].dig * dg[1] + tubes[1].dip,
+            ];
+            let df = 1.0 - rh * (rise[0] - rise[1]);
+            let mut next = x - f / df;
+            let tol = LOOP_TOL_ABS + LOOP_TOL_REL * x.abs();
+            // At the root Newton stays put, on the end of the range that x just became.
+            let stays = (next - x).abs() < tol;
+            if !stays {
+                if iterations > 4 {
+                    hard = true;
+                }
+                if !(next > lo && next < hi) {
+                    hard = true;
+                    if lo.is_finite() && hi.is_finite() {
+                        next = 0.5 * (lo + hi);
+                    }
+                }
+                // Constant bounds: `clamp` panics on NaN ones, and a broken state is for the guard
+                // at the end of `process` to clear.
+                next = x + (next - x).clamp(-MAX_STEP, MAX_STEP);
+            }
+            let step = next - x;
+            x = next;
+            if (stays && moved < SCREEN_TOL) || hi - lo < TOL || iterations >= LOOP_ITER {
+                // Carry the last, small step to what depends on the output.
+                for i in 0..2 {
+                    grid[i] += dg[i] * step;
+                    tubes[i].ip += rise[i] * step;
+                }
+                let r = self.dt / v.coupling_c;
+                let cap = [0, 1].map(|i| {
+                    let g = grid[i];
+                    self.cap[i] + r * ((g - self.grid_supply) / v.bias_r + grid_current(g - k).0)
+                });
+                return Solved {
+                    grid,
+                    cap,
+                    half: x,
+                    tubes,
+                    cut_low,
+                };
+            }
         }
     }
 
@@ -1100,78 +1291,22 @@ impl PowerAmp {
         (self.load_g, self.load_j) = (g + g_m, j - i_m - g_m * self.half);
         // The feedback signal is linear in this sample's output h: fb = alpha·h + gamma (the
         // presence band split is a one-pole filter).
-        let c = self.band_coeff;
-        let w = match self.v.presence {
-            Presence::Feedback => 1.0 - 0.9 * presence,
-            Presence::Cut => 1.0,
-        };
+        self.set_presence(presence);
+        let (c, w) = (self.presence_coeff, self.keep);
         // Resonance: the low band (one pole at its frequency) leaves the feedback by `depth`.
         let (depth, cb) = (self.depth, self.bass_coeff);
         let alpha = c + w * (1.0 - c) - depth * cb;
         let gamma = self.fb_low * (1.0 - c) * (1.0 - w) - depth * (1.0 - cb) * self.fb_bass;
         let input = |h: f64| drive - self.beta * (alpha * h + gamma);
-
-        // Solve h = H(input(h)) with the secant method: no delay in the feedback loop.
-        let eval = |h: f64, vs: [f64; 2]| {
-            let (a, cut_low) = self.phase_inverter(input(h), presence);
-            (self.forward(a, h, vs), cut_low)
-        };
-        // Start from the output extrapolated (quadratically) from the last three samples, and
-        // take the first step with the loop's slope from the last sample: two evaluations
-        // usually settle it.
+        // Start from the output extrapolated (quadratically) from the last three samples.
         let guess = 3.0 * (self.half - self.half_prev) + self.half_prev2;
-        let mut best = eval(guess, self.screen_v);
-        let tol = LOOP_TOL_ABS + LOOP_TOL_REL * guess.abs();
-        if self.beta != 0.0 {
-            // r(h) = H(input(h)) - h falls as h rises (negative feedback), so each evaluation
-            // tells on which side the root lies. Secant steps, kept inside the bracket found so
-            // far (bisecting when a step leaves it): the loop gain jumps where a tube cuts off,
-            // and plain secant steps can then wander off and leave a click.
-            let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
-            let (mut h0, mut r0) = (guess, best.0.half - guess);
-            let mut slope = self.slope;
-            let mut h1 = h0 - r0 / (slope - 1.0);
-            for _ in 0..LOOP_ITER {
-                if r0.abs() < tol {
-                    break;
-                }
-                if r0 > 0.0 {
-                    lo = lo.max(h0);
-                } else {
-                    hi = hi.min(h0);
-                }
-                if !(h1 > lo && h1 < hi) {
-                    h1 = if lo.is_finite() && hi.is_finite() {
-                        0.5 * (lo + hi)
-                    } else if lo.is_finite() {
-                        h0 + r0.abs().max(1.0)
-                    } else {
-                        h0 - r0.abs().max(1.0)
-                    };
-                }
-                best = eval(h1, best.0.tubes.map(|t| t.vs));
-                let r1 = best.0.half - h1;
-                if r1 != r0 && h1 != h0 {
-                    // dH/dh, kept negative: the loop is negative feedback.
-                    slope = (1.0 + (r1 - r0) / (h1 - h0)).min(-1e-3);
-                }
-                if r1.abs() < tol || r1 == r0 {
-                    break;
-                }
-                let h2 = h1 - r1 * (h1 - h0) / (r1 - r0);
-                (h0, r0, h1) = (h1, r1, h2);
-            }
-            self.slope = slope;
-        }
-        let (
-            Forward {
-                grid,
-                cap,
-                half,
-                tubes,
-            },
+        let Solved {
+            grid,
+            cap,
+            half,
+            tubes,
             cut_low,
-        ) = best;
+        } = self.solve_loop(input(0.0), self.beta * alpha, presence, guess);
         // The phase inverter's coupling capacitor passes the grid leak's current and the grid
         // current (forward Euler: its time constants are milliseconds).
         let pi = self.v.inverter;
@@ -1438,6 +1573,18 @@ mod tests {
             let db = 20.0 * (level(1.0) / level(0.0)).log10();
             assert!(db > 3.0, "{values:?}: {db} dB");
         }
+    }
+
+    /// The 5150's Presence network: nothing at 0, the highs' feedback gone at 10, the lows alone.
+    #[test]
+    fn shunt_presence_lifts_the_highs_only() {
+        let level = |knob: f64, hz: f64| {
+            let mut amp = PowerAmp::new(PowerValues::MODERN_HIGH_GAIN, SR);
+            peak(&sine(&mut amp, 0.01, hz, 0.2, knob)[9_600..])
+        };
+        let lift = |hz: f64| 20.0 * (level(1.0, hz) / level(0.0, hz)).log10();
+        let (low, high) = (lift(30.0), lift(4_000.0));
+        assert!(low < 1.0 && (3.0..12.0).contains(&high), "{low} {high} dB");
     }
 
     #[test]

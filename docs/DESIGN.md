@@ -38,11 +38,12 @@ trademarks and appear only as technical references. The shown name changes only 
 | British Crunch | Plexi 59 | Marshall Plexi (1959 Super Lead) | two cascaded 12AX7 triodes (channels jumped), cathode follower | FMV with Marshall values after the cathode follower: high mids | 4× EL34 with feedback and presence | in the preamp and, at high master, in the power amp |
 | British Lead | Brit 800 | Marshall JCM800 2203 | three cascaded 12AX7 triodes, the second a cold clipper; cathode follower | like the Crunch | like the Crunch; Master is the master volume | in the preamp; the power amp joins above Master 5 |
 | Boutique Crunch | Wreck Express | Trainwreck Express | three cascaded 12AX7 triodes, tone stack right after the first, no cathode follower | FMV with Marshall capacitors, 250k Bass and 50k Mid, driven by the plate: Treble and Mid decide how hard the later stages are pushed | 2× EL34 into 3.4k, little feedback (4 dB), presence and master | in the preamp; from clean-crunch country rock to lead |
-| Modern High Gain | Lead 6160 | Peavey 5150 (lead channel) | four cascaded 12AX7 triodes, the second a cold clipper; small capacitors between stages and on the plates; cathode follower | FMV after the cathode follower, 47k slope | 4× 6L6 with feedback and presence; Master is the post gain | all in the preamp |
-| American Lead | Solo 100 | Soldano SLO-100 (Overdrive channel) | four cascaded 12AX7 triodes, the third a 39k cold clipper behind a 470k / 1M divider; cathode follower | like the Lead, 47k slope | 4× 6L6 into 2.2k with strong feedback (14 dB from the schematic, 22 fitted to the NAM captures) and presence | all in the preamp |
-| Boutique Lead | Little Box | Friedman Small Box (channel 2) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback (22 dB, fitted to the NAM captures) and presence | all in the preamp |
-| California Lead | Landmark 2C+ | Mesa/Boogie Mark IIC+ (lead channel) | 12AX7: a Fender-like clean pair, then three more triodes in cascade behind a second gain pot; no cathode follower | FMV with Fender values right after the first triode: it shapes what gets distorted | 4× 6L6 with feedback and presence, after the amp's own five-band equalizer | all in the preamp |
-| Rectified Lead | Double Recto | Mesa/Boogie Dual Rectifier Rev F (red channel) | the American Lead's cascade with other values: four 12AX7 triodes, the third a 39k cold clipper; cathode follower | 680 pF, 20 nF, 20 nF, 47k slope, with the channel's Presence shunting its output | 4× 6L6; feedback out (Modern) or in (Vintage); diodes or two 5U4s | all in the preamp |
+| Modern High Gain | Lead 6160 | Peavey 5150 (lead channel) | seven 12AX7 triodes: five in cascade, the third a 39k cold clipper, a unity buffer, and one more after the Post Gain; no cathode follower | FMV after the buffer, 47k slope | 4× 6L6 with light feedback (8.6 dB from the schematic), presence and resonance; Master is the Post Gain | all in the preamp |
+| American Lead | Solo 100 | Soldano SLO-100 (Overdrive channel; Normal as its second) | four cascaded 12AX7 triodes, the third a 39k cold clipper behind a 470k / 1M divider; cathode follower | like the Lead, 47k slope | 4× 6L6 into 2.2k with strong feedback (14 dB from the schematic, 22 fitted to the NAM captures) and presence | all in the preamp |
+| Boutique Lead | Little Box | Friedman Small Box (channel 2; channel 1 as its second) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback (22 dB, fitted to the NAM captures) and presence | all in the preamp |
+| California Lead | Landmark 2C+ | Mesa/Boogie Mark IIC+ (lead channel; rhythm as its second) | 12AX7: a Fender-like clean pair, then three more triodes in cascade behind a second gain pot; no cathode follower | FMV with Fender values right after the first triode: it shapes what gets distorted | 4× 6L6 with feedback and presence, after the amp's own five-band equalizer | all in the preamp |
+| Rectified Lead | Double Recto | Mesa/Boogie Dual Rectifier Rev F (red channel; orange as its second) | the American Lead's cascade with other values: four 12AX7 triodes, the third a 39k cold clipper; cathode follower | 680 pF, 20 nF, 20 nF, 47k slope, with the channel's Presence shunting its output | 4× 6L6; feedback out (Modern) or in (Vintage); diodes or two 5U4s | all in the preamp |
+| Bavarian Lead | Euphoria 101 | Bogner Ecstasy 101B (blue channel; clean and red as its others) | three cascaded 12AX7 triodes on blue, four on red (the extra one biased cold), with lossy dividers between them; cathode follower. Clean: a Fender's pair round its stack, then a third triode | like the Lead with a 250k Treble; Fender values on clean | 4× EL34 at 530 V with feedback, presence and Excursion | in the preamp |
 
 An archetype is a **configuration** of shared modules (which ones, in what order, with
 what values), not a separate engine. The British Lead was added that way: a new
@@ -116,6 +117,18 @@ Validation: every stage has an ngspice reference simulation of the same circuit.
 compare the tone stacks' frequency responses and the non-linear stages' transfer curves and
 dynamics within a tolerance.
 
+The Crunch is also checked whole, guitar to loudspeaker, on two hard palm mutes
+(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 0.13% of its RMS from
+ngspice's, and under 0.5% on 0.25 s of a DI at Gain 5 and 10, within 0.1 dB in every octave. The
+netlist has the model's own simplifications, so this checks the arithmetic, not the likeness to a
+real amp. With the simplifications taken out, on the same DI:
+
+| Solved as one circuit | Difference at the output | Where |
+| --- | --- | --- |
+| first plate and the volume network | 14% | under 0.5 dB, all below 1 kHz |
+| second plate, follower and tone stack | 23% | 2 dB in the mids after the stack, 0.4 dB after the power amp; 1.2 dB at 80 Hz |
+| phase inverter with its capacitors, plates loaded by the power tubes' grids (typical values) | 29% | 1.7 dB at 80 Hz, 0.9 at 160 Hz |
+
 ## Oversampling
 
 `amp-core/src/oversample.rs`: cascaded 2× stages, each with two chains of first-order
@@ -131,6 +144,53 @@ Measured in the tests, at 48 kHz: response flat within 0.1 dB up to 18 kHz and i
 rejection above 130 dB. On a hard-driven 5 kHz sine the worst alias goes from −17 dB
 (without) to −87 dB (4×). The last value is the residue at 23 kHz, in the transition band
 and inaudible.
+
+**The player's choice** (`Oversampling`, in Settings): 96, 192 (default) or 384 kHz inside, half or
+twice `Factor::for_rate`, or Hybrid. `Rig` changes it behind the same fade as a grid change. It is
+not in presets, since it depends on the computer, and the plugin's parameter cannot be automated.
+
+**Aliasing and stability** (`amp-core/tests/aliasing.rs`): what a steady note leaves below 20 kHz
+away from its harmonics, against the whole signal. Gain and Master at 5, 0.3 V in, 1320 Hz (the top
+of the neck), host at 48 kHz:
+
+| Amp | 96 kHz | 192 kHz | 384 kHz | Hybrid | `Chain::fast` |
+| --- | --- | --- | --- | --- | --- |
+| Top Boost 30 | −53 dB | −79 dB | −101 dB | −79 dB | second triode to power amp |
+| Blackface Twin | −53 dB | −72 dB | −94 dB | −72 dB | power amp |
+| Plexi 59 | −37 dB | −51 dB | −64 dB | −52 dB | power amp |
+| Brit 800 | −49 dB | −67 dB | −83 dB | −67 dB | third triode to power amp |
+| Wreck Express | −44 dB | −64 dB | −73 dB | −64 dB | third triode to power amp |
+| Lead 6160 | −35 dB | −48 dB | −61 dB | −46 dB | fourth to sixth triode |
+| Solo 100 | −35 dB | −55 dB | −76 dB | −55 dB | third triode to tone stack |
+| Little Box | −39 dB | −54 dB | −66 dB | −54 dB | third triode to tone stack |
+| Landmark 2C+ | −69 dB | −100 dB | −104 dB | −92 dB | third triode to tone stack |
+| Double Recto | −38 dB | −56 dB | −72 dB | −53 dB | third triode to tone stack |
+| Euphoria 101 (red, Boost and Structure on) | −45 dB | −64 dB | −76 dB | −52 dB | third triode to tone stack (clean: power amp) |
+
+The test holds every amp to limits on three notes, and at 1320 Hz at every host rate from 44.1 to
+192 kHz with every choice, also with Gain and Master at 10. The limits are the same for all amps: a
+new one that breaks them has a stage to look at. Two causes, told apart by running the stages one
+at a time at 96 kHz with the rest at 384:
+
+- **Folding.** The high-gain amps make it in the last triode before the follower, and the stages
+  around it; with the Master at 5 their power amp adds nothing. The others make it in the power amp.
+- **An unfinished solve**, which leaves the wrong charge in the capacitors: the stage then plays a
+  tone of its own. The Lead 6160 did at 96 kHz (−10 dB). See "Triode stage", Solution.
+
+Pedals pass under the same limits with the drive at 10, the worst at 1320 Hz being −44 dB at 96 kHz
+and −63 dB at 192 (Blue). Effects are not oversampled and need not be: far from the note they leave
+less than −50 dB at every host rate; the worst are the chorus and the detune at 44.1 kHz (−54 dB on a
+4190 Hz note), from reading between samples.
+
+The rebuilt Lead 6160 has more gain before its last clippers than any other amp and was over the
+limits (−28, −40 and −55 dB). `Chain::double_v5` runs its fifth and sixth triodes at twice the rate
+around them with every choice: 23% more CPU for the amp. Its rhythm channel does without.
+
+**Hybrid** runs each amp at 96 kHz and only the stages that alias, `Chain::fast`, at 192: another 2×
+half-band pair around them, sample by sample (`Doubler`), so the power supply's sag still reaches
+the preamp as before. The high-gain amps come within 3 dB of 192 kHz on that note, at about a quarter
+less CPU. Its price: with the Master at 10 the power amp clips too, and there these amps alias as at
+96 kHz (Solo 100: −25 dB against −34). Pedals run at 192.
 
 `Amp` hands each block to the oversampler in 256-sample pieces, and the non-linear stages
 run in the high-rate closure.
@@ -152,7 +212,9 @@ cathode with Rk and Ck.
   from −42 to −51 dB at 2.5 kHz. By ear the difference is small. The follower and the
   inverter do not have them.
 - **Solution**: trapezoidal capacitors, a 3×3 Newton-Raphson on the grid, cathode and plate
-  nodes, with a limited step. The operating point is computed at start-up with the
+  nodes. A step is shortened, all three nodes together, only when it would land the grid more than
+  2 V above the cathode or take the plate past the knee (`limit_step`). Limits in volts per node ran
+  out of iterations on the 100 V swings between high-gain stages. The operating point is computed at start-up with the
   capacitors open.
 
 - **Source impedance**: in series with the grid stopper is the output impedance of whatever
@@ -233,12 +295,12 @@ At ±80 V the top rises by 61 V and the bottom falls by 79 V.
 
 | | American Clean | British Crunch | British Chime | British Lead | Boutique Crunch | Modern High Gain | American Lead | Boutique Lead |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 220k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF, 470 pF on the plate | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
-| Then | tone stack, Gain | Gain | Gain | Gain (mixer before the pot) | tone stack (from the plate), Gain | Gain (mixer before the pot) | Gain (470k ∥ 2 nF mixer before the 500k pot) | Gain (mixer before the pot) |
-| Second triode | 100k, 1.5k ∥ 25 µF | 100k, 820 Ω ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 10k unbypassed (cold clipper) | 100k, 1.5k ∥ 0.68 µF | 100k, 10k unbypassed (cold clipper), 1 nF on the plate | 100k, 1.8k ∥ 1 µF, 470k grid | 100k, 10k ∥ 0.68 µF (cold but bypassed) |
-| Third triode | — | — | — | 100k, 820 Ω unbypassed, 470k leak | 100k, 820 Ω unbypassed, 470k leak | 1 nF input, 1.5k ∥ 1 µF, 470k leak, 1 nF on the plate | 20 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 4.7 nF input, 820 Ω unbypassed, 470k leak |
-| Fourth triode | — | — | — | — | — | 2.2 nF input, 1.5k unbypassed, 470k leak, 2.2 nF on the plate | 20 nF, 220k grid, 220k, 1.8k ∥ 1 µF | — |
-| Then | — | cathode follower, tone stack | cathode follower (150k in series), tone stack | cathode follower, tone stack | — | cathode follower, tone stack | cathode follower, tone stack | cathode follower, tone stack |
+| First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 220k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 220k, 1.82k ∥ 1 µF, B+ 311 V | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
+| Then | tone stack, Gain | Gain | Gain | Gain (mixer before the pot) | tone stack (from the plate), Gain | Gain (470k ∥ 2.2 nF mixer before the pot) | Gain (470k ∥ 2 nF mixer before the 500k pot) | Gain (mixer before the pot) |
+| Second triode | 100k, 1.5k ∥ 25 µF | 100k, 820 Ω ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 10k unbypassed (cold clipper) | 100k, 1.5k ∥ 0.68 µF | 100k, 1.82k ∥ 1 µF, 470k grid | 100k, 1.8k ∥ 1 µF, 470k grid | 100k, 10k ∥ 0.68 µF (cold but bypassed) |
+| Third triode | — | — | — | 100k, 820 Ω unbypassed, 470k leak | 100k, 820 Ω unbypassed, 470k leak | 22 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 20 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 4.7 nF input, 820 Ω unbypassed, 470k leak |
+| Fourth triode | — | — | — | — | — | 220k grid, 220k, 1.82k ∥ 1 µF; then two more stages (below) | 20 nF, 220k grid, 220k, 1.8k ∥ 1 µF | — |
+| Then | — | cathode follower, tone stack | cathode follower (150k in series), tone stack | cathode follower, tone stack | — | tone stack (from the plate), Master, one more triode | cathode follower, tone stack | cathode follower, tone stack |
 
 The first stage takes the guitar without a coupling capacitor.
 
@@ -314,20 +376,28 @@ The first stage takes the guitar without a coupling capacitor.
   power amp (four EL34s, 8 dB) and the Marshall's pots (Bass 1M, Mid 25k) every fit lowered
   the feedback and the Bass and raised the Mid. With a 250k Bass, 50k Mid and the new power
   amp, at the knobs of the Gain 6.2 capture the distance falls from 14.2 to 11.
-- **Modern High Gain**: inspired by the 5150's lead channel. Four cascaded stages, the
-  second a cold clipper as on the 2203. What sets it apart is the filtering: small coupling
-  capacitors (1 and 2.2 nF into 470k) cut the bass before it reaches the saturating stages,
-  and a capacitor across the plate resistor (`StageValues::c_plate`) on almost every stage
-  cuts the treble. The small-signal response of the NAM capture of a 5150 II (lead channel,
-  Gain 5) is a narrow bell around 1.6 kHz: −16 dB at 160 Hz, −35 dB at 12.5 kHz. The first
-  draft without those capacitors had 23 dB more treble; with these values the distance from
-  the reference falls from 40 to 15. The power amp has four 6L6s with feedback and presence;
-  the Master acts as post gain. Fitted to three captures of the lead channel (Gain 3, 5 and
-  10): all wanted the power amp pushed 13–19 dB less (`drive_db` from −10 to −25, with
-  `level_db` +22 for the same loudness as the Crunch at noon) and the preamp more saturated,
-  with Presence at maximum. With those values the distance at Gain 5 falls to 13. It stays
-  more dynamic than the real one (crest factor), and the level the captures were made at is
-  unknown: the rest is in DBR-201.
+- **Modern High Gain**: the 5150's lead channel from the 1992 factory drawing (81501510, sheets 1–3,
+  [el34world](https://el34world.com/charts/Schematics/files/Peavey/5150_evh.pdf)); until December
+  2026 it had typical values. In order:
+  - V1A (220k, 1.82k ∥ 1 µF) through 22 nF and 470k ∥ 2.2 nF into the 1M Pre Gain, with 1 nF and 1M
+    from its top to its wiper and 1M to ground (`VolumeValues::r_top_wiper`, `r_top_ground`);
+  - V1B (100k) behind 470k; V2A, the cold clipper (39k unbypassed), behind 470k / 1M, its plate
+    loaded by 1 nF; V2B (220k) behind 220k;
+  - V5B (220k, 2.2k unbypassed) behind **1M / 100k**, a loss of 21 dB between two saturated stages;
+  - V5A (100k, 2.2k), with 1M from plate to grid (`StageValues::r_feedback`) and 1M in: a buffer of
+    gain about −0.9. There is **no cathode follower**: it drives the stack through 470k into 33k ∥
+    (47k + 10 nF) (`ToneStackValues::input_shunt`);
+  - the stack: 47k, 570 pF, 22 nF, 22 nF, High 250k and Mid 50k linear, Low 1M audio, 47k from the top
+    of Mid to ground. Mid is a three-terminal pot here (`ToneStackValues::mid_top`);
+  - Post Gain, then V3A (68k, 3.3k ∥ 4.7 nF), a gain stage before the inverter (`Chain::recovery`).
+
+  A plate that works into a load has the two in parallel as `ra`, with the `b_plus` that keeps its
+  operating point. The drawing prints no voltages: 456, 328 and 311 V come from its dropping
+  resistors (4k, 22k, 10k) and the tubes' own currents. `drive_db` is not fitted: it undoes the
+  stack's normalisation (−15.8 dB) and adds the 470k / 33k loss (−23.7 dB), so volts are the
+  original's. Our Master curve is steeper than its pot: Master 5 is its Post Gain at about 3.
+  Which channel each relay contact belongs to follows from K1 and K2, whose coils are in series:
+  in the lead channel V2A's 220k to ground and V1B's 22 µF are out. Left out: the effects loop and V3B, the cathode follower that feeds it.
 - **California Lead**: from a public SPICE netlist of the Mark IIC+ (github.com/jamesdunne/mkiicp-experiments,
   `spice/mkiic+-full.net`), which other redraws of the schematic agree with. The first triode and
   a Fender tone stack, Volume 1 with its 180 pF Bright switch and the second triode are the
@@ -339,10 +409,10 @@ The first stage takes the guitar without a coupling capacitor.
   operating point. The fourth cathode has the Lead Bright pull's 0.22 µF in: closer to the
   captures at every gain than without. What the original has after the last triode (Lead Master,
   a recovery stage at millivolts) is linear: the recovery stage is only its cathode's low shelf
-  (−3.9 dB), Lead Master is left out because with one channel Master does its job.
+  (−3.9 dB), and Lead Master (`Controls::lead_master`) a gain on the Master that is 0 dB at noon.
   Then the **equalizer** (`FiveBand` in `eq.rs`), between Master and the power amp as on
   the original: 80, 240, 750, 2200 and 6600 Hz, ±12 dB. Its band width (Q 1) is an estimate.
-  Left out too: the clean channel, the Treble Shift, Bass Shift and Deep pulls, the equalizer's switch
+  Left out too: the Treble Shift, Bass Shift and Deep pulls, the equalizer's switch
   and Simul-Class (the power amp is the 100 W, four 6L6 version). Calibrated on NAM
   captures of a 1984 head (CALIBRATION.md).
 - **Rectified Lead**: from the factory drawing RF-1F (June 1993, Rev F), red channel; the operating
@@ -354,9 +424,64 @@ The first stage takes the guitar without a coupling capacitor.
   **Diodes / Tubes** switch changes the supply's source resistance (`PowerValues::tube_rectifier`,
   45 to 250 Ω, an estimate for two 5U4s): from the same transformer, B+ idles lower and sags more.
   Not on the drawing: the output transformer's impedance (2.2k, the SLO's) and the choke (5 H).
-  Left out: the orange channel, the effects loop, Bold / Spongy, EL34s, the phase inverter's 120 and
+  Left out: the effects loop, Bold / Spongy, EL34s, the phase inverter's 120 and
   75 pF. Vintage is about 9 dB quieter than Modern at noon: the
   loudness rule holds for Modern, the default. Calibrated on NAM captures (CALIBRATION.md).
+- **Rectified Lead, orange channel** (DBR-294, `Chain::RECTIFIED_ORANGE` and `_CLEAN`): the same
+  drawing's switching table says what each mode changes, always from the red channel's values.
+  *Vintage*: a stack with 500 pF and a fixed 22k + 3 nF to ground, its own Gain and Master, the
+  feedback always in, and its Presence in the power amp. *Clean*, on top of that: no cathode
+  bypass on V1a, V2a and V3a, only 2.2M ∥ 82 pF before the Gain pot, 82k round the top of the
+  Master (`Chain::master_bypass`) and twice the feedback (`Chain::feedback`). Left out: the switch
+  on the back that turns Vintage into Modern.
+- **Bavarian Lead** (DBR-277, `Chain::BAVARIAN_BLUE`, `_RED`, `_CLEAN`): no factory drawing is public. The
+  values come from a hand-traced set ([guitar-gear.ru](https://guitar-gear.ru/forum/topic/2890-bogner-ecstasy/)); a
+  second trace with the supply voltages (el34world), owners' lists of stock values and interior photos
+  of a 2002 101B agree with it. *Blue*: V1 (820 Ω ∥ 0.68 µF), 4.7 nF, the 1M Gain pot, 499k ∥ 470 pF into the
+  second grid with 499k to ground, then 2.2 nF, 499k into 499k and the last triode (1k). *Red* puts a cold stage
+  (10k) before the last one, behind 499k and 499k ∥ 470 pF into 499k: that divider is the
+  `Chain::lead_drive` network without a pot. *Clean*: a 220 pF Fender stack on the first plate, a
+  1M Gain, 3.3M ∥ 12 pF into 220k, a third triode and the 50k volume.
+  The switches (`Chain::for_controls`): **Pre EQ** 470 pF or 4.7 nF round the top of Gain (100 or 220 pF on
+  clean); **Structure** High halves the second cathode's 4.75k and bypasses it with 2.2 µF; the **Boost** takes away the
+  100k ∥ 1 nF that loads the second grid (11 dB in the lows, 10 in the highs), on clean it puts 1M across the 3.3M.
+  With the Boost off the lead channels are mild at noon, as the drawing's losses say.
+  The traces disagree in two places: the order of the resistors before the cold stage, and a 470 pF across the last
+  stage's 499k that only one has; the set that shows the switching is followed. Assumed: the output
+  transformer's impedance (2k) and the feedback tap (8 Ω), the supply of the clean stages and the phase inverter (340 V).
+  Red is as before about 2004, when the factory gave it more gain (2.7k + 0.22 µF across the 10k).
+  Left out: the effects loop (bypassed), Plexi mode, Air, Old / New (triode), Class A and half
+  power. No direct captures yet, so nothing is fitted.
+- **American Lead, normal channel** (DBR-294, `Chain::AMERICAN_NORMAL` and `_CLEAN`): from the
+  drawing of March 1996. V1a is shared; then 470k into a 500k volume of its own, V1b with an unbypassed
+  2.2k, a 2.2M ∥ 120 pF / 330k divider (`StageValues::c_divider`) and the last triode, where the
+  overdrive channel comes in too. *Clean* puts another 470k in series and 39k to ground
+  (`VolumeValues::r_shunt`): about 18 dB quieter, made up in `level_db`. The drawing has Bright on
+  two throws of a switch, 470k or 470 pF, which would leave no lows: here the capacitor goes across
+  the resistor. No captures of this channel to check it with.
+- **Boutique Lead, channel 1** (DBR-294, `Chain::BOUTIQUE_PLEXI`): no drawing is public. The
+  shared first triode, a Gain pot, one hot stage (820 Ω) and the follower: three stages with the
+  phase inverter, as the tube count allows. Fitted to five NAM captures (Gain 2 to 10): no
+  mixer resistor, the 820 Ω bypassed (12 dB more gain than the first guess), 2.2 nF into the
+  pot and a pot flatter than the usual audio curve. Bright's 100 and 500 pF are the Express's.
+- **California Lead, rhythm channel** (DBR-294, `Chain::CALIFORNIA_RHYTHM`): the clean pair, then
+  3.3M ∥ 20 pF over 680k ∥ 47 pF into the recovery triode, which here can saturate. Every knob is
+  shared with the lead channel, as on the original.
+- **Modern High Gain, rhythm channel** (`Chain::MODERN_RHYTHM` and `_CLEAN`): the same drawing with
+  its relays at rest. V1A goes through two mixers in series (`VolumeValues::pre_mix`) into the 1M
+  Clean Pre with 180 pF round its top: 470k ∥ 270 pF (*Clean*) or 2.2M ∥ 470 pF (*Crunch*), then 1M
+  with the Bright switch's 470 pF; *Clean* adds 39k from the pot's top to ground. V1B's cathode has 22 µF
+  more, and 220k from V2A's grid to ground takes 8 dB before the cold clipper. The rest is the
+  lead channel's, with a Post of its own. The 0.1 µF under the 39k is left out (0.9 dB at 82 Hz).
+- **Crunch, normal channel** (`Chain::BRITISH_NORMAL`): Volume II with Volume I at zero. The jumped
+  channel's triode and 22 nF into the shared second triode, through 470k with no capacitor. The other
+  channel's 470k ∥ 470 pF to ground takes the highs down from 1.4 kHz: that is its dark voice.
+- **Chime, normal channel** (`Chain::CHIME_NORMAL`): from the Vox drawing AC30/TB
+  ([el34world](https://el34world.com/charts/Schematics/files/vox/Vox_ac30.pdf), sheet 2). One triode
+  (220k from 275 V, its 1.5k shared with the other channel's), 47 nF, a 500k volume and 220k to the
+  phase inverter, loaded by the Top Boost's 220k and tone controls. Nothing else
+  (`Chain::direct`): only the Cut acts on it. `drive_db` is not fitted: it undoes the Master held at
+  noon, so volts at the phase inverter are the original's.
 - **Chime**: the values are typical, not a copy of one schematic. The "bright" capacitor on
   the volume is still missing.
 
@@ -366,17 +491,40 @@ CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
 
 - **Bright** (`Chain::bright`): a capacitor across the top of the 1M Gain pot. At low volume
   the highs skip the attenuation; at 10 it does nothing. Twin (AB763): 120 pF, on or off. Express:
-  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). California Lead: 180 pF, on or off. The 2203, 5150 and SLO have
-  theirs always in, in the volume network. The Small Box's switch belongs to channel 1.
+  off, 100 pF or 500 pF (some drawings say 50 pF for the small one). California Lead: 180 pF, on or off. Bavarian Lead: its Pre EQ. The 2203, 5150 and SLO have
+  theirs always in, in the volume network. On
+  channels with a `Chain::volume` network the capacitor joins the network
+  (`Volume::set_bright`): the Small Box's channel 1 (off, 100 or 500 pF), the SLO's normal channel and the 5150's rhythm one (470 pF).
   Checked on NAM captures of a Twin reissue, Bright on and off: at Volume 10 no change, at 8
   about +5 dB at 8 kHz. Our Twin's Volume is linear (`gain_taper`, fitted to the drive of a 1971
   one), which gave only +1 dB, so the capacitor follows the pot's own audio curve
   (`BrightSwitch::taper`), fitted to the level of the same captures at Volume 4, 6, 8 and 10.
-- **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and
-  the 5150, whose manual gives the high input twice the gain). It also loads the pickup (136k
+- **Low input** (`Chain::low_input`): two 68k resistors halve the guitar (AC30, Twin, 1959, and,
+  with 22k, the 5150, whose manual gives the high input twice the gain). It also loads the pickup (136k
   against 1M), which a DI recorded into a high impedance cannot show: left out. The 2203's skips
   the first triode, 24 dB quieter at noon: tried on guitar and dropped, so the Brit 800 has the
   high input only. Express, SLO and Small Box have one input.
+
+### Channels
+
+An amp whose original has a second channel has a **channel switch** (`Controls::channel`,
+`Archetype::channels`). Main is the channel the archetype is named after: the default, and what
+saved sounds play. `Chain::for_channel` gives each channel, and each mode of it, a chain of its own,
+with its own `level_db`: the loudness rule holds for each, and `amp-cli level` and `bench` list them all.
+`Controls` carries only the knobs of the channel that plays; the hosts keep both sets. Which knobs a
+channel has of its own follows the original: all six on the Rectified Lead, Gain and Master on the
+Modern High Gain, American Lead and Boutique Lead, Gain on the British Chime and British Crunch, none on
+the California Lead. The Bavarian Lead has a third channel (`Channel::Third`), with its own Gain and
+Master; its clean one has all six. Its Structure and Boost switches change values in the chain, through
+the same fade.
+A preset saved on a channel added after its amp was released marks the style (`boutique_lead/2`), so
+an older version shows the block as missing instead of playing the wrong channel.
+Output, the rectifier and everything outside the amp are shared.
+
+A change stays inside `Amp`: its output fades down in 5 ms, the preamp is rebuilt at silence and it
+fades up in 10 ms. An archetype's channels have the same `PowerValues` (tested), so the power amp
+and its supply play on, and the delay and reverb after the amp keep their tails (a change of
+amp, instead, clears the whole rig).
 
 ## Power amp
 
@@ -452,16 +600,21 @@ steeper than the Gain: about −30 dB at noon).
   Chime. There the cathode voltage rises with the mean current and the stage compresses on
   long notes.
 - **Feedback**: the output returns to the inverter's input **in the same sample**, solved
-  with the secant method. One sample of delay makes the loop unstable: I tried. β is
-  computed from the open-loop gain at rest, so the gain reduction is the design's. Starting
-  from the linear prediction and the previous sample's slope almost always closes in two
-  evaluations. The tolerance is 10 µV plus 10⁻⁴ of the output: tight at rest (a fixed 1 mV
-  tolerance left a residue at −113 dBFS in silence), loose on large swings, where it saves
-  evaluations. With the new inverter and this tolerance the Crunch costs 15% less than
-  before.
+  in the output's own Newton ("Real time"). One sample of delay makes the loop unstable: I tried. β is
+  computed from the open-loop gain at rest, so the gain reduction is the design's. The last
+  step's tolerance is 0.1 mV plus 10⁻³ of the output, and the error left is about its square.
 - **Presence**: with feedback it reduces the feedback above 2 kHz (by up to 90%). On the
   Chime, which has no feedback, it opens a treble-cut filter on the difference between the
   inverter's two outputs (the Cut sits between the two plates): it is the Cut in reverse.
+  The 5150's is the drawing's network (`Presence::Shunt`): 0.133 µF and a 10k audio pot from the
+  feedback's return point to ground, so the frequency moves with the knob (84 to 285 Hz) and most of
+  the effect is above 5.
+- **Modern High Gain**: 4× 6L6GC, 496 V (measured on one, not on the drawing), 400 Ω and 50 µF to the
+  screens, 100 Ω on each, 47 nF coupling, 165 µF reservoir. Feedback 8.6 dB, worked out from 39k
+  into 4.7k off the 8 Ω tap and our open-loop gain. Not on the drawing: Raa (2k), idle (18.5 mA, cold
+  as these amps are known to run), the transformer's core (the Twin's). The inverter's Miller
+  capacitance behind its 100k and the 100 pF at the power grids are one 160 pF at V3A's plate:
+  without them the edges at Gain and Master 10 made the output solve three times slower.
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
@@ -485,21 +638,26 @@ CPU: 23 s of audio on the Crunch in 6.4 s, about 3.6 times faster than real time
 core of this machine. The power amp costs about as much as the preamp. With sag and
 speaker: 21 s in 6.7 s.
 
-### Resonance, Depth, Thump
+### Resonance, Depth, Thump, Excursion
 
-One circuit under three names (`power::Depth`): a 1M audio pot with 4.7 nF across it, in series
+One circuit under four names (`power::Depth`): a 1M audio pot with 4.7 nF across it, in series
 with the feedback resistor. The capacitor keeps the highs' feedback; below its corner the pot
 takes the lows' away, so they come up. At 0 the control is not there (the default: nothing
 changes for older projects).
 
 - **Values.** SLO-100: 39k, 4.7 nF, 1M, 10% of it at half travel, loop closed 7 dB below the open
-  one ([ampbooks](https://www.ampbooks.com/mobile/amp-technology/slo-feedback/)). The 5150 has the
-  same 39k and 4.7 nF; its pot's value is assumed equal. The Small Box has no public schematic:
+  one ([ampbooks](https://www.ampbooks.com/mobile/amp-technology/slo-feedback/)). The 5150's drawing
+  has the same 39k and 1M with 6.8 nF, and its loop comes out 8.6 dB. The Small Box has no public schematic:
   forum posts give 4.7 nF and a 1M pot for Thump, the resistor is assumed.
+- **Excursion** (Bavarian Lead) is a three-position switch on the same knob: 100k from the transformer, then a
+  short (Tight), 220k ∥ 1M (Medium) or 1M (Loose) with 470 pF across. Its corner is high, 3.7 kHz, so it lifts
+  lows and mids together and leaves only the top held.
 - **Range.** Our feedback is fitted to captures (22 dB on two of the three amps), far above the
   schematic's: taking it away as the network says would lift the lows by up to 19 dB. The depth is
   scaled so they come up as much as in the original's loop, 6.6 dB at most.
-- **Not verified against captures.** The two SLO captures (Depth 0 and 5) also differ in
+- **Against captures.** The 1993 5150 published at Resonance 6 has far less low end than the drawing's
+  network gives there (about 9 dB less at 125–160 Hz; Resonance 2–3 fits best). Its speaker load is
+  unknown, and the peak where the loop gain is highest depends on it, so the drawing's values stay. The two SLO captures (Depth 0 and 5) also differ in
   their low-cut switch, Gain and Master, which hide it.
 
 ## Power supply and speaker
@@ -804,7 +962,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
 - **Host parameters**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
   `dly_fb`, `dly_tone`, `dly_mix`. There is one Time for the three types: each limits it to
   its range.
-- **Listening**: `amp-cli render in.wav out.wav --cab --delay analog --delay-time 380`.
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`.
 
 ## Modulation
 
@@ -852,19 +1010,17 @@ fixed, read by each type its own way. Off by default.
   input, sample for sample.
 - **Host parameters**: `mod_on`, `mod_type`, `mod_rate` (Hz), `mod_depth`, `mod_tone`,
   `mod_mix`, `mod_switch`, `mod_volume` (Vibe only); copies 2 to 4 are `mod2_mod_on` and so on. Grid code `m`.
-- **Listening**: `amp-cli render in.wav out.wav --cab --modulation chorus --mod-rate 1.2`;
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --modulation chorus --mod-rate 1.2`;
   `--mod-switch` turns on the pedal's switch.
 
 ## Reverb
 
 The reverb block (`amp-core/src/reverb.rs`) sits wherever it is placed in the grid, before
-the Out filters. It goes in mono and comes out stereo when the output has two channels: each
-side reads the reverb from its own decorrelated taps. The dry signal always passes whole; Mix
+the Out filters. In stereo (see "Mono and stereo") each
+side reads the reverb from its own decorrelated taps, fed by the average of the two inputs. The dry signal always passes whole; Mix
 adds the reverb (squared curve: at noon the reverb is at −12 dB). Off by default; in the grid
-it is a pedal 1 wide, up to 4 copies, in any row and column. Only the one at the end of the
-main row comes out stereo, once all branches have merged (`Grid::stereo_reverb`): no mono
-block follows it. The others work in mono, like a reverb pedal in front of the amp or in a
-branch.
+it is a pedal 1 wide, up to 4 copies, in any row and column. In mono it is like a
+reverb pedal in front of the amp or in a branch.
 
 In a reverb the sound comes not from a circuit but from springs, plates or rooms, so the
 approach is hybrid (decided with Daniele on 17/12/2026): the schematic where there is one, a
@@ -896,7 +1052,7 @@ problem as the cabinet.
   and the block computes nothing more (no trails, unlike the delay).
 - **Host parameters**: `rev_on`, `rev_type` (spring, room, plate, hall), `rev_decay`,
   `rev_tone`, `rev_mix`.
-- **Listening**: `amp-cli render in.wav out.wav --cab --reverb spring --rev-mix 5` (stereo
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --reverb spring --rev-mix 5` (stereo
   WAV, with the tail).
 
 ## Settings per style
@@ -981,7 +1137,7 @@ saved in presets. With it off the lamp stays dark.
   that stays put (under the tolerance) has found the root even on an end of the interval: it
   used to count as leaving it, and the whole interval was bisected down to the tolerance, up
   to 30 extra steps on the worst samples. Each
-  Newton starts from the feedback secant's guess, not from the previous sample's output.
+  solve starts from the last three samples' output, extrapolated.
   Below 0 V the plate current is flat and so is its derivative: it used not to be, and
   Newton slowed down at flyback moments.
 - **Protection**: if the power amp's state ever became non-finite, it is reset instead of
@@ -1014,6 +1170,16 @@ saved in presets. With it off the lamp stays dark.
   of the last step). The tubes' currents that load the supply come from the output solve itself:
   they were computed again with the screens one step from the last sample's, which cost two more
   tube evaluations and was off by −66 dB on a Solo 100 with everything at 10.
+- **One Newton for the power amp** (`PowerAmp::solve_loop`): the feedback loop used to be a secant
+  search around the output stage's Newton, itself around the screens'. Now each iteration carries all
+  three, with the phase inverter's and the grids' slopes in the residual's: it still rises strictly
+  with the output, so the bracket and bisection work as before. About a quarter off the whole amp,
+  and closer to the exact solution at noon.
+- **Tangents in the preamp** (`Tangent` in `triode.rs`): a stage's first step reuses the currents and
+  slopes from where its tube was last evaluated, and it stops once it lands close enough to that
+  point. Most samples save one evaluation.
+- **Tried, no gain**: inlined approximations of `exp` and `ln` (the library's are as fast), fewer
+  divisions in the triode's step (1%), AVX2 and FMA code (nothing consistent).
 - **Stress test** (`survives_hard_attacks_flat_out`): loud chords, everything at 10, with the
   speaker, in the three styles: output finite, bounded and never silent. It found two
   divergences, now fixed. `Speaker load` off returns to the resistive load.
@@ -1084,9 +1250,9 @@ Rules of the audio path (`Amp::process` and everything it calls):
   `assert_process_allocs` aborts whoever allocates;
 - buffers are sized in `Amp::new` / `Amp::set_sample_rate`;
 - every control is smoothed (`Smoothed`), so turning a knob does not click;
-- mono processing: on a stereo track (or in the app with a two-input interface) the plugin
-  processes the channel chosen with **Input channel** (Input 1 or Input 2, id `inch`) and
-  copies it to every output. Layouts: 1→1, 2→2 and 1→2.
+- mono input: on a stereo track (or in the app with a two-input interface) the plugin
+  processes the channel chosen with **Input channel** (Input 1 or Input 2, id `inch`). Layouts: 2→2 (the default: hosts
+  label the plugin after it), 1→2 and 1→1.
 
 ## Tuner
 
@@ -1129,8 +1295,8 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 
 | Rule | Why |
 | --- | --- |
-| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs, 2 3-band EQs and 2 5-band EQs | each copy has its own host parameters, which must be fixed |
-| parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; only the reverb at the end of the main row after all branches have merged is stereo, the other blocks are mono |
+| up to 4 pedals, 2 amps, 2 IRs, 2 simulated cabinets, 4 delays, 4 reverbs, 2 graphic EQs, 2 3-band EQs, 2 5-band EQs and 2 Splits | each copy has its own host parameters, which must be fixed |
+| parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; pedals and amps are mono, the others mono or stereo by choice (see "Mono and stereo") |
 | any block can be removed, the amp too | a block outside the grid is bypassed; its parameters remain |
 
 **Two views.** In the **chain** view each block is a simple tile, one unit high and as wide
@@ -1141,8 +1307,8 @@ removes it, the + of an empty cell adds a block and a right click on a block swa
 the same menu (a submenu of models per kind; a new block takes its kind's first free copy,
 switched on); In and Out can be removed and come
 back with "+ IN" / "+ OUT". Under the grid: "−" under an empty column removes it, "+ COLUMN"
-adds one before the Out, "+ BRANCH" adds a branch over every column before the stereo reverb
-(all of them, if there is none). Above each branch, "‹ ›" move where it splits off and where
+adds one before the Out, "+ BRANCH" adds a branch over every column before a reverb
+that ends the main row (all of them, if there is none). Above each branch, "‹ ›" move where it splits off and where
 it merges back; "×" removes an empty branch. Further down, for each path, level
 (−30…+6 dB) and pan, by dragging sideways (double click: default value). If the chain does
 not fit in the window it scrolls along the x axis (wheel or drag). A click on a block grows
@@ -1167,19 +1333,20 @@ so the calibration tools still move them.
 
 | Amp | Original panel | Model only (held at noon) |
 | --- | --- | --- |
-| British Chime | Input Hi/Lo, Volume, Treble, Bass, Cut (Cut is Presence in reverse) | Mid and Master |
+| British Chime | Normal / Top Boost; Input Hi/Lo, Volume, Treble, Bass, Cut (Cut is Presence in reverse); Normal has its own Volume and only the Cut | Mid and Master |
 | American Clean | Input Hi/Lo, Bright, Volume, Treble, Middle, Bass | Presence and Master |
-| British Crunch | Input Hi/Lo, Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
+| British Crunch | Normal / High treble; Input Hi/Lo, Presence, Bass, Middle, Treble, Volume I, Jumper; Normal has Volume II instead of the last two | Master |
 | British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
 | Boutique Crunch | Bright (off, 100 pF, 500 pF), Volume, Treble, Middle, Bass, Presence | Master |
-| Modern High Gain | Input Hi/Lo, Pre Gain, Low, Mid, High, Post Gain, Resonance, Presence | |
-| American Lead | Preamp, Bass, Middle, Treble, Master, Presence, Depth | |
-| Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain, Thump | |
-| California Lead | Bright, Volume 1, Treble, Bass, Middle, Master, Lead Drive ("Drive": the slot is narrow), Presence, five-band equalizer | |
-| Rectified Lead | Modern / Vintage, Gain, Treble, Mid, Bass, Presence, Master; Diodes / Tubes (on the back of the original) | |
+| Modern High Gain | Rhythm / Lead; Input Hi/Lo, Pre Gain, Low, Mid, High, Post Gain, Resonance, Presence; Rhythm has its own Pre Gain and Post Gain, Clean / Crunch and Bright | |
+| American Lead | Normal / Overdrive; Preamp, Bass, Middle, Treble, Master, Presence, Depth; Normal has its own Preamp and Master, Clean / Crunch and Bright | |
+| Boutique Lead | Channel 1 / 2; Presence, Bass, Middle, Treble, Volume, Gain, Thump; channel 1 has its own Volume and Gain, and Bright (off, 100 pF, 500 pF) | |
+| California Lead | Rhythm / Lead; Bright, Volume 1, Treble, Bass, Middle, Presence, Master, five-band equalizer; on Lead also Lead Drive and Lead Master ("Drive", "Lead Vol": the slots are narrow) | |
+| Rectified Lead | Modern / Vintage, Gain, Treble, Mid, Bass, Presence, Master; Diodes / Tubes (on the back of the original); the channel switch on the grille; Orange has the same six knobs of its own, with Vintage / Clean | |
+| Bavarian Lead | Clean / Lead and Blue / Red; Pre EQ (off, 1, 2), Structure (not on clean), Excursion (Tight, Medium, Loose), Boost; Gain, Treble, Middle, Bass, Volume, Presence; red has its own Gain and Volume, clean its own six knobs | |
 
-Not there yet: the 1959's Volume II (two volumes instead of Gain plus Jumper: it touches the
-volume network in the DSP), the Twin's vibrato (out of scope); the reverb is a block of its own.
+Not there yet: the 1959's two volumes set apart with its inputs jumped (the Jumper keeps the normal
+channel at Volume I's setting, as saved sounds have it), the Twin's vibrato (out of scope); the reverb is a block of its own.
 
 **Grid.** The 5-slot rack became a grid of blocks between an **In** block and an **Out**
 block, both removable (the gate lives in In, the filters in Out). The top row is the main
@@ -1192,12 +1359,12 @@ the Out.
 | --- | --- |
 | rows | up to 4: the main one and 3 branches |
 | columns | up to 8, In and Out excluded |
-| block width (height always 1) | In and Out ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
-| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, 5-band EQ 2, each with its own parameters (host parameters must be fixed) |
+| block width (height always 1) | In, Out and Split ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
+| copies per type | pedal 4, amp 2, IR 2, simulated cabinet 2, delay 4, reverb 4, graphic EQ 2, 3-band EQ 2, 5-band EQ 2, Split 2, each with its own parameters (host parameters must be fixed) |
 | block off | always bypass, the amp too: the signal passes clean |
 | branch merge | level and pan per branch |
 
-The grid holds only where the blocks are (`amp_ui::grid`); on/off and the branch mix are
+The grid holds only where the blocks are and which are stereo (`amp_ui::grid`); on/off and the branch mix are
 host parameters, so they can be automated. It is saved in the project as text
 (`persist = "grid"`, `Grid::encode`, which starts with the version `g1`); a project saved
 with the rack (`persist = "rack"`, kept only to open them) opens with
@@ -1208,12 +1375,45 @@ grid itself (it is `Copy`) with `try_lock`, keeping the previous one if the lock
 **Paths** (`amp_ir::rig`, `amp_core::mix`). The plugin and the app run the grid with the
 same `Rig`: the gate, then column by column (`Grid::for_each_step`) the branches starting
 there take a copy of the main row's signal, the row's and branches' blocks run, and the
-branches ending there are added to the main row at their level, in mono. A branch that
+branches ending there are added to the main row at their level; if either is stereo, or the
+branch comes from a Split, with their pan too. A branch that
 reaches the last column goes to the Out next to the main row: there each path also has its
-pan (constant power, the centre at unity gain on each side), and the output is stereo. With
-the reverb, the main row's pan balances the two sides of its stereo signal. On a mono output
-everything is summed. New host parameters: `row0_lvl`…`row3_lvl`, `row0_pan`…`row3_pan`
+pan (constant power, the centre at unity gain on each side), and the output is stereo. The pan of a
+stereo path balances its two sides. On a mono output the two sides are averaged. New host parameters: `row0_lvl`…`row3_lvl`, `row0_pan`…`row3_pan`
 (row 0 the main one).
+
+**Mono and stereo** (DBR-287; decisions by Daniele, 24/12/2026). Pedals and amps are mono. Delay,
+modulation, reverb, the EQs, Cab and IR are mono or stereo, chosen above the block's panel; a
+new one starts mono, even after a stereo one. A stereo block runs the same processing on each
+side with the same settings (only the reverb has two sides of its own): what each effect should
+do in stereo is still open (DBR-292). An IR file with two channels is still averaged.
+
+- **Wires**: a stereo one is drawn double, in amber. Stereo into a mono block is averaged
+  (`(L + R) / 2`, so the same signal on both sides keeps its level), marked Σ.
+- **Ports** (`Ports`): the input and the output of a stereo block each connect both sides, or the
+  left or the right alone. Two dots at each end, L above and R below; a click on that half of the
+  edge turns one on or off, and turning off the last one turns on the other. A mono signal feeds
+  every side that is on; a side that is off gets silence; one side alone goes on as mono.
+- **Split** (`amp_core::split`, only on the main row): the main row goes on as the left path and
+  the branches that start right after it carry the right one, so two different amps can take the
+  two sides. Adding a Split adds its branch, up to the first delay, modulation or reverb. **L / R**
+  sends a mono signal to both paths and takes a stereo one apart; the paths go back to their
+  sides. **Frequency** cuts the average of the input in two bands (Linkwitz-Riley, 24 dB per octave,
+  60 Hz to 6 kHz, 500 Hz by default), lows left and highs right, and both go back to the centre.
+  Each path has a level, before its blocks; the usual level and pan act where it merges. That
+  pan starts from the path's own side and still reaches every place (`mix::pan_from`), and the
+  strip under the grid shows where it ends up. Where a branch merges before Out only the
+  branch's pan counts: the main row keeps its side.
+- **Host parameters**: `split_mode`, `split_hz`, `split_l`, `split_r`; the second's are `split2_…`.
+- **Saved** beside the grid, never in it, so older versions still read the grid: `Grid::encode_wiring`
+  (`w1;d0:br` is delay 1, both in, right out) in the presets' `wiring` and the app's settings; in
+  the plugin's state (`persist = "wiring"`) with the grid it belongs to, because an older version
+  would change the grid and leave it. With no wiring the rule from before blocks could be stereo
+  applies: only a reverb that ends the main row after every branch has merged is stereo
+  (`Grid::last_reverb`). Old projects and presets sound as before.
+- Scenes share the wiring, like the grid.
+- **Cost**: a stereo block costs twice a mono one, except the reverb. With delay and reverb in
+  stereo on two amps it was under one point of a 64-sample block at 96 kHz.
 
 **Changing the grid while playing.** Moving, adding or removing a block changes what every
 block downstream receives, and their states (filters, supply, delay lines) belong to the old
@@ -1318,7 +1518,7 @@ that is not there.
 Lines: 1.5 points for outlines (`line::NORMAL`), 1 for details (`line::FINE`), scaled with
 the face. The **meters** are flat rectangles: empty in `FAINT`, filled in `ACCENT` from
 −60 dBFS to 0, in `ALERT` at full scale, with the level in dB written above
-(`amp_ui_egui::meter`); the peak falls by 1 dB per frame. In the app, next to IN and OUT,
+(`amp_ui_egui::meter`); the peak falls by 1 dB per frame. OUT is two of them, L above R. In the app, next to IN and OUT,
 the **CPU** meter (`amp_ui_egui::load_meter`) shows how much of each buffer's time the audio
 callback spends computing (the maximum between one frame and the next, which then falls by
 1% per frame); from 80% it is in `ALERT`, because at 100% the sound drops out.
@@ -1357,7 +1557,7 @@ of lines would do; the faces stay.
 
 ## Cabinet
 
-After the power amp, if an IR is loaded, `amp_core::Cabinet` convolves it with no latency:
+After the power amp, if an IR is loaded, `amp_core::Cabinet` convolves it with no latency (in stereo, each side with a history of its own):
 the IR's first 128 samples as a direct FIR, the rest in 128-sample partitions convolved in
 frequency (uniform overlap-save, 256-point FFT), each one block later, that is exactly when
 its output is needed. The cost is a couple of FFTs and one complex multiplication per
@@ -1503,30 +1703,23 @@ the other, at the same level. Up to two in a chain; the amps stay the product.
 - **Host ids**: `nam_on`, `nam_in`, `nam_out`; the second copy's are `nam2_nam_on` and so on. Grid
   code `n`.
 
-## IRs for listening tests
+## IRs
 
-The "naked" output of a saturated amplifier sounds harsh. To listen to renders,
-`amp-cli --cab` passes the result through the archetype's IR (offline FFT convolution). The
-IR is resampled if needed and scaled to unity gain, so the cabinets compare at similar
-loudness. `irs/fetch.sh` downloads four IRs (Vox AC30, Fender Twin Reverb, Marshall
-1960AHW, 4x12 with Vintage 30) and checks their hashes. They stay out of git because their
-licence does not allow redistribution: details in `irs/README.md`.
-
-IRs are also chosen for how fast they die away. An IR with reflections smears the notes'
-attack as much as a compressor: on the test DI's palm mutes (Crunch, Gain 6, Master 6), with
-the Allure IR used before the peak of the first 3 ms exceeded the following 7 ms by 0.3 dB,
-with the 1960AHW by 1.0 dB (the DI: 3 dB). In the mids the new IRs deliver 90% of the energy
-within 2–4 ms; the Crunch's Allure 7.6 ms, the Chime's 17 ms (a room echo).
+No IR is in the repository or in the installers (decided 2026-12-27): the Cab block simulates
+the cabinet, and the IR block loads the user's own `.wav` files from `Music/Oxidize Amps/IR`.
+The default chain has a Cab block. A project saved with an IR block keeps it and its file name;
+if the file is missing the block says so. To listen to a render through an IR,
+`amp-cli render … --ir file.wav` convolves it offline (resampled if needed, scaled to unity
+gain); `amp-cli sim-ir` writes the simulated Cab as such a file.
 
 ## Plugin for Mac
 
 `packaging/macos/install.sh` builds plugin and app on the Mac itself from the code of
-`main` (or of a branch with `--branch`, to try a PR before merging) and downloads the IRs.
+`main` (or of a branch with `--branch`, to try a PR before merging).
 The first time it installs Rust with rustup; the code stays in
 `~/Library/Caches/amp-sim/src`, so later runs only rebuild what changed. To download from
 GitHub, git goes through the authenticated GitHub CLI (`gh`) (it was born for a private
-repository), without touching git's global configuration; the IRs come from the public copy
-and their hashes are checked. With `--ci` it instead downloads the latest green build of the
+repository), without touching git's global configuration. With `--ci` it instead downloads the latest green build of the
 macOS workflow; with `--release` it downloads and installs the latest published version,
 with `--bundles DIR` it installs the already built plugin and app it finds in `DIR` (what
 the release package does, see "Releases and website"). CI checks it with `shellcheck`.

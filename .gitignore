@@ -1,9 +1,6 @@
 /target
 /target-*
 # Cabinet IRs are downloaded for listening tests only; most licences forbid redistribution.
-/irs/*
-!/irs/README.md
-!/irs/fetch.sh
 /di/*
 !/di/README.md
 !/di/fetch.sh

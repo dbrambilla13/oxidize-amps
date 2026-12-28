@@ -1,5 +1,5 @@
 //! `render`: a WAV file through the amplifier. The input is mixed to mono; the output is a mono
-//! 32-bit float WAV at the input's rate. With `--ir` or `--cab` the result also goes through a
+//! 32-bit float WAV at the input's rate. With `--ir` the result also goes through a
 //! cabinet IR, for listening only, and with `--delay` through the delay block after it. With
 //! `--reverb` the reverb follows, the file is stereo and runs on until the tail has died.
 //!
@@ -24,7 +24,7 @@ mod synth;
 use std::path::{Path, PathBuf};
 
 use amp_core::{
-    Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
+    Amp, Archetype, Chain, Channel, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
     ReverbControls, ReverbKind, SimCab,
 };
@@ -155,7 +155,7 @@ struct FitArgs {
     #[arg(long)]
     probe_reference: Option<PathBuf>,
     /// Parameters to move, comma-separated: gain, bass, mid, treble, presence, master, lead-drive,
-    /// eq80, eq240, eq750, eq2200, eq6600, input, drive, feedback, resonance, coil, taper, mismatch, idle, screen, pi-leak, sag.
+    /// eq80, eq240, eq750, eq2200, eq6600, depth, input, drive, feedback, resonance, coil, taper, mismatch, idle, screen, pi-leak, sag.
     #[arg(long, default_value = "gain,bass,mid,treble,presence,master,input")]
     free: String,
     /// Starting values, e.g. `--start gain=8 --start input=-1.6`. Others start at noon (knobs),
@@ -166,6 +166,8 @@ struct FitArgs {
     jumped: bool,
     #[arg(long)]
     vintage: bool,
+    #[arg(long, value_enum, default_value = "main")]
+    channel: ChannelArg,
     #[arg(long)]
     no_speaker_load: bool,
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
@@ -216,6 +218,28 @@ impl From<BrightArg> for amp_core::Bright {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum ChannelArg {
+    Main,
+    /// Top Boost 30, Plexi 59: Normal. Lead 6160: Rhythm, Crunch. Little Box: Channel 1. Landmark 2C+: Rhythm. Solo 100: Normal, Crunch. Double Recto: Orange, Vintage. Euphoria 101: Clean.
+    Second,
+    /// Lead 6160: Rhythm, Clean. Solo 100: Normal, Clean. Double Recto: Orange, Clean.
+    SecondClean,
+    /// Euphoria 101: Red.
+    Third,
+}
+
+impl From<ChannelArg> for Channel {
+    fn from(c: ChannelArg) -> Self {
+        match c {
+            ChannelArg::Main => Self::Main,
+            ChannelArg::Second => Self::Second,
+            ChannelArg::SecondClean => Self::SecondClean,
+            ChannelArg::Third => Self::Third,
+        }
+    }
+}
+
 #[derive(clap::Args)]
 struct Args {
     /// Input WAV (dry guitar, ideally a DI recording). A sample of 1.0 is 1 V at the amp input.
@@ -224,6 +248,9 @@ struct Args {
     output: PathBuf,
     #[arg(long, value_enum, default_value_t = Style::Clean)]
     archetype: Style,
+    /// The amp's channel, on amps with more than one.
+    #[arg(long, value_enum, default_value = "main")]
+    channel: ChannelArg,
     /// Knobs go from 0 to 10, as on the amp.
     #[arg(long, default_value_t = 5.0)]
     gain: f32,
@@ -278,6 +305,12 @@ struct Args {
     /// The Bright switch (Blackface Twin: off or full; Wreck Express: all three).
     #[arg(long, value_enum, default_value = "off")]
     bright: BrightArg,
+    /// Euphoria 101's Structure switch on High.
+    #[arg(long)]
+    structure: bool,
+    /// Euphoria 101's gain boost.
+    #[arg(long)]
+    boost: bool,
     /// Plug into the low-sensitivity input, on amps with one.
     #[arg(long)]
     low_input: bool,
@@ -338,13 +371,10 @@ struct Args {
     /// Oversampling of the nonlinear stages: 1, 2, 4 or 8.
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
     oversampling: usize,
-    /// Convolve the result with this cabinet IR (WAV), for listening.
-    #[arg(long, conflicts_with = "cab")]
-    ir: Option<PathBuf>,
-    /// Convolve with the archetype's own cabinet: irs/<chime|clean|crunch|lead>.wav (see
-    /// irs/README.md).
+    /// Convolve the result with this cabinet IR (WAV), for listening. `sim-ir` writes one from
+    /// the simulated Cab.
     #[arg(long)]
-    cab: bool,
+    ir: Option<PathBuf>,
     /// Render a reference circuit (not a style) in place of the archetype's, with the
     /// archetype's knobs: see `Chain::JVM_OD1`.
     #[arg(long, value_enum)]
@@ -521,27 +551,8 @@ enum Style {
     CaliforniaLead,
     /// Double Recto (reference: Dual Rectifier Rev F, red channel).
     RectifiedLead,
-}
-
-impl Style {
-    /// The cabinet IR for this archetype, as `irs/fetch.sh` names it.
-    fn cab_ir(self) -> PathBuf {
-        let name = match self {
-            Style::Chime => "chime",
-            Style::Clean => "clean",
-            Style::Crunch => "crunch",
-            Style::Lead => "lead",
-            Style::Boutique => "crunch",
-            Style::Modern
-            | Style::AmericanLead
-            | Style::BoutiqueLead
-            | Style::CaliforniaLead
-            | Style::RectifiedLead => "lead",
-        };
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../irs")
-            .join(format!("{name}.wav"))
-    }
+    /// Euphoria 101 (reference: Bogner Ecstasy 101B, blue channel).
+    BavarianLead,
 }
 
 impl From<Style> for Archetype {
@@ -557,6 +568,7 @@ impl From<Style> for Archetype {
             Style::BoutiqueLead => Archetype::BoutiqueLead,
             Style::CaliforniaLead => Archetype::CaliforniaLead,
             Style::RectifiedLead => Archetype::RectifiedLead,
+            Style::BavarianLead => Archetype::BavarianLead,
         }
     }
 }
@@ -688,12 +700,13 @@ fn run_fit_set(manifest: &Path, oversampling: usize, rounds: usize) -> Result<()
 fn run_level(di: &Path) -> Result<()> {
     let (x, rate) = read_mono(di)?;
     let target = amp_core::OUTPUT_TARGET_LUFS - synth::CABINET_LOSS_DB;
-    let levels: Vec<(Archetype, f64)> = std::thread::scope(|s| {
+    let levels: Vec<(Archetype, Channel, f64)> = std::thread::scope(|s| {
         let jobs: Vec<_> = Archetype::ALL
             .iter()
-            .map(|&a| {
+            .flat_map(|&a| a.channels().iter().map(move |&c| (a, c)))
+            .map(|(a, c)| {
                 let x = &x;
-                s.spawn(move || (a, synth::noon_loudness(a, x, rate)))
+                s.spawn(move || (a, c, synth::noon_loudness(a, c, x, rate)))
             })
             .collect();
         jobs.into_iter()
@@ -701,21 +714,21 @@ fn run_level(di: &Path) -> Result<()> {
             .collect()
     });
     let mut off = 0;
-    for (a, lufs) in &levels {
+    for (a, c, lufs) in &levels {
         let add = target - lufs;
         if add.abs() > 0.5 {
             off += 1;
         }
         println!(
-            "{:<18} {lufs:6.2} LUFS  level_db {add:+.2} dB",
-            format!("{a:?}")
+            "{:<30} {lufs:6.2} LUFS  level_db {add:+.2} dB",
+            format!("{a:?} {c:?}")
         );
     }
     println!(
         "target {target:.1} LUFS (knobs at noon, Input as Input Auto sets it, filter cabinet)"
     );
     if off > 0 {
-        bail!("{off} archetypes are more than 0.5 dB off the target");
+        bail!("{off} channels are more than 0.5 dB off the target");
     }
     Ok(())
 }
@@ -856,8 +869,12 @@ fn report(
 fn run_fit(args: FitArgs) -> Result<()> {
     let setup = fit::Setup {
         archetype: args.archetype.into(),
+        channel: args.channel.into(),
         jumped: args.jumped,
         vintage: args.vintage,
+        bright: BrightArg::Off.into(),
+        structure: false,
+        boost: false,
         speaker_load: !args.no_speaker_load,
         oversampling: Factor::from_ratio(args.oversampling).expect("validated by clap"),
     };
@@ -895,7 +912,7 @@ fn run_fit(args: FitArgs) -> Result<()> {
         .split(',')
         .map(|n| fit::Param::parse(n.trim()).with_context(|| format!("unknown parameter {n}")))
         .collect::<Result<Vec<_>>>()?;
-    let mut start = fit::Values::defaults(setup.archetype);
+    let mut start = fit::Values::defaults(setup.archetype, setup.channel);
     for entry in &args.start {
         let (name, value) = entry.split_once('=').context("--start takes name=value")?;
         let param = fit::Param::parse(name).with_context(|| format!("unknown parameter {name}"))?;
@@ -934,7 +951,7 @@ fn render(args: Args) -> Result<()> {
     amp.set_oversampling(Factor::from_ratio(args.oversampling).expect("validated by clap"));
     if args.speaker_peak.is_some() || args.speaker_coil.is_some() {
         let archetype = args.archetype.into();
-        let mut chain = Chain::for_archetype(archetype);
+        let mut chain = Chain::for_channel(archetype, args.channel.into());
         if let Some(ohms) = args.speaker_peak {
             chain.power.speaker = chain.power.speaker.with_peak(ohms);
         }
@@ -948,6 +965,7 @@ fn render(args: Args) -> Result<()> {
     }
     let controls = Controls {
         archetype: args.archetype.into(),
+        channel: args.channel.into(),
         gain: args.gain / 10.0,
         bass: args.bass / 10.0,
         mid: args.mid / 10.0,
@@ -962,6 +980,8 @@ fn render(args: Args) -> Result<()> {
         jumped: args.jumped,
         vintage: args.vintage,
         tube_rectifier: args.tube_rectifier,
+        structure: args.structure,
+        boost: args.boost,
         resonance: args.resonance / 10.0,
         bright: args.bright.into(),
         low_input: args.low_input,
@@ -988,17 +1008,7 @@ fn render(args: Args) -> Result<()> {
         amp.process(block);
     }
 
-    let ir_path = args
-        .ir
-        .clone()
-        .or_else(|| args.cab.then(|| args.archetype.cab_ir()));
-    if let Some(path) = &ir_path {
-        if !path.exists() {
-            bail!(
-                "IR not found: {} (run irs/fetch.sh to download the archetypes' cabinets)",
-                path.display()
-            );
-        }
+    if let Some(path) = &args.ir {
         let (ir, ir_rate) = read_mono(path)?;
         let ir = amp_core::prepare_ir(ir, ir_rate, sample_rate)?;
         out = cab::convolve(&out, &ir);
@@ -1054,7 +1064,7 @@ fn render(args: Args) -> Result<()> {
         reverb.reset();
         let tail = (reverb.rt60() as f64 * sample_rate as f64) as usize;
         out.resize(out.len() + tail, 0.0);
-        let mut r = vec![0.0; out.len()];
+        let mut r = out.clone();
         for (l, r) in out.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)) {
             reverb.process_stereo(l, r);
         }

@@ -45,7 +45,7 @@
     <ol>
       <li>Install it (see <a href="./#install">Install</a>) and open the app, or add <b>VST3: Oxidize Amps</b> to a track with your guitar as its input.</li>
       <li>Press <b>Auto</b> next to <b>Input</b> and strum as hard as you play for six seconds: the input is now set for your guitar and interface.</li>
-      <li>Pick an amp with the <b>Model</b> selector on the head, and an impulse response in the IR block (or put a Cab block in its place). Without a cabinet the sound is harsh.</li>
+      <li>Pick an amp with the <b>Model</b> selector on the head. The chain starts with a Cab block, which simulates a cabinet; without a cabinet the sound is harsh. If you own impulse responses, use an IR block instead.</li>
       <li>Every knob starts at noon, which sounds typical of that amp, and all amps play at the same loudness there, so you can switch between them freely.</li>
     </ol>
 
@@ -57,9 +57,12 @@
       <li>The window is a grid of blocks between <b>In</b> and <b>Out</b>; the signal flows left to right.</li>
       <li><b>Click</b> a block to open its panel; click the blurred chain around it to go back.</li>
       <li><b>Drag</b> a block to another cell to change the order. The <b>+</b> of an empty cell adds a block: pick a category, then a model. <b>×</b> takes it out.</li>
-      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, NAM, cab, IR, delay, modulation, reverb) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
+      <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, NAM, cab, IR, delay, modulation, reverb, split) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. Add or remove columns and branches with <b>+</b> and <b>−</b>.</li>
+      <li><b>Mono or stereo</b>: delay, modulation, reverb, EQ, cab and IR blocks can be either; choose above the block's panel. A new block starts mono. Pedals and amps are always mono. For now a stereo block treats both sides alike; only the reverb spreads out by itself.</li>
+      <li><b>Stereo wires</b> are drawn double. When one enters a mono block, left and right are blended into one: the wire closes on a <b>Σ</b>.</li>
+      <li><b>L and R</b>: a stereo block has two dots at each end, left above and right below. Click one to disconnect that side, click again to bring it back.</li>
       <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 NAMs, 2 cabs, 2 IRs, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
       <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default.</li>
     </ul>
@@ -71,6 +74,7 @@
     <ul>
       <li><b>Input</b> brings your interface's level to the level of a real guitar at a real amp's input. It decides how hard the amp is driven, like your picking hand: set it once with <b>Auto</b> and leave it.</li>
       <li><b>Output</b> only changes the volume, never the sound. Its <b>Auto</b> listens for a few seconds and brings the result to a common level.</li>
+      <li>In the app, the <b>OUT</b> meter shows the left (L) and right (R) channels. They match while the chain is mono.</li>
       <li>The <b>IN</b> meter turns red when the signal clips; <b>LIMIT</b>, at the top right, lights up when the output is being held down (see <b>Out</b> below).</li>
       <li><b>Gain</b> (or Volume, Pre-amp, Preamp, depending on the amp) sets the preamp's distortion; <b>Master</b>, on the amps that have one, drives the power amp, where compression and supply sag come from.</li>
     </ul>
@@ -83,7 +87,8 @@
     <div class="card">
       <h3>Top Boost 30 <small>EL84</small></h3>
       <p>A 1960s British combo with EL84 power tubes and no negative feedback: bright, jangly, with a chime that breaks up early and stays articulate. <b>Cut</b> works backwards from Presence: turning it up darkens the power amp's highs.</p>
-      <p class="knobs">Input Hi/Lo · Volume · Treble · Bass · Cut</p>
+      <p>That is <b>Top Boost</b>. The switch next to the name brings in <b>Normal</b>, the plainest channel here: one tube straight into the power amp, warm and full, with its own <b>Volume</b> and only <b>Cut</b> to shape it. Good with pedals.</p>
+      <p class="knobs">Normal / Top Boost · Input Hi/Lo · Volume · Treble and Bass (Top Boost) · Cut</p>
     </div>
     <div class="card">
       <h3>Blackface Twin <small>6L6</small></h3>
@@ -93,7 +98,8 @@
     <div class="card">
       <h3>Plexi 59 <small>EL34</small></h3>
       <p>A late-1960s British 100 W head without a master volume: two cascaded preamp stages and EL34s, the classic rock crunch that grows with your picking. <b>Jumper</b> feeds the guitar to both channels, as with the two inputs linked by a cable: fuller and louder.</p>
-      <p class="knobs">Input Hi/Lo · Presence · Bass · Middle · Treble · Volume I · Jumper</p>
+      <p>That is <b>High treble</b>. The switch next to the name brings in <b>Normal</b>, with <b>Volume II</b>: darker and rounder, for bright pickups and warm cleans.</p>
+      <p class="knobs">Normal / High treble · Input Hi/Lo · Presence · Bass · Middle · Treble · Volume I and Jumper (High treble) · Volume II (Normal)</p>
     </div>
     <div class="card">
       <h3>Brit 800 <small>EL34</small></h3>
@@ -107,28 +113,39 @@
     </div>
     <div class="card">
       <h3>Lead 6160 <small>6L6</small></h3>
-      <p>The lead channel of a 1990s American high-gain head: four cascaded preamp stages and four 6L6s, tight lows and a lot of saturation for modern metal. <b>Pre Gain</b> sets the distortion, <b>Post Gain</b> drives the power amp, <b>Resonance</b> brings up its low end.</p>
-      <p class="knobs">Input Hi/Lo · Pre Gain · Low · Mid · High · Post Gain · Resonance · Presence</p>
+      <p>The lead channel of a 1990s American high-gain head: six preamp stages in a row, one of them a cold clipper, and four 6L6s, with tight lows and a lot of saturation for modern metal. <b>Pre Gain</b> sets the distortion, <b>Post Gain</b> drives the power amp, <b>Resonance</b> brings up its low end.</p>
+      <p>That is <b>Lead</b>. The switch next to the name brings in <b>Rhythm</b>, with its own <b>Pre Gain</b> and <b>Post Gain</b>; the other knobs are shared. <b>Clean</b> starts to break up around the middle, <b>Crunch</b> has far more gain and tighter lows, and <b>Bright</b> adds sparkle.</p>
+      <p class="knobs">Rhythm / Lead · Clean / Crunch and Bright (Rhythm) · Input Hi/Lo · Pre Gain · Low · Mid · High · Post Gain · Resonance · Presence</p>
     </div>
     <div class="card">
       <h3>Solo 100 <small>6L6</small></h3>
       <p>The overdrive channel of a hand-built Californian high-gain head of the 1980s: four preamp stages with a cold clipper and four 6L6s with heavy feedback. A smooth, singing lead sound with a lot of sustain. <b>Depth</b> brings up the power amp's low end.</p>
-      <p class="knobs">Preamp · Bass · Middle · Treble · Master · Presence · Depth</p>
+      <p>That is <b>Overdrive</b>. The switch next to the name brings in <b>Normal</b>, with its own <b>Preamp</b> and <b>Master</b>; the tone knobs are shared. <b>Clean</b> stays clean almost all the way up, <b>Crunch</b> breaks up from about 3, and <b>Bright</b> adds sparkle, most of it at low <b>Preamp</b>.</p>
+      <p class="knobs">Normal / Overdrive · Clean / Crunch and Bright (Normal) · Preamp · Bass · Middle · Treble · Master · Presence · Depth</p>
     </div>
     <div class="card">
       <h3>Little Box <small>EL34</small></h3>
       <p>A modern hot-rodded British 50 W: a tight, aggressive three-stage cascade and two EL34s. The British crunch pushed into modern rock, with more gain and focus. <b>Thump</b> brings up the power amp's low end.</p>
-      <p class="knobs">Presence · Bass · Middle · Treble · Volume · Gain · Thump</p>
+      <p>That is <b>Channel 2</b>. The switch next to the name brings in <b>Channel 1</b>, a classic British head that goes from clean at low <b>Gain</b> to a dynamic crunch. It has its own <b>Gain</b> and <b>Volume</b>; the tone knobs are shared. Its bright switch has three positions: <b>Normal</b>, <b>Bright</b> and <b>Extra</b>, strongest at low Gain.</p>
+      <p class="knobs">Channel 1 / 2 · Bright (Channel 1) · Presence · Bass · Middle · Treble · Volume · Gain · Thump</p>
     </div>
     <div class="card">
       <h3>Landmark 2C+ <small>6L6</small></h3>
       <p>The lead channel of a compact Californian head of the mid-1980s: liquid, vocal leads and tight, scooped metal rhythms from the same amp. The tone controls come before the distortion, so they shape how it breaks up: keep <b>Bass</b> low for tight palm mutes and turn <b>Treble</b> up for more gain. <b>Volume 1</b> and <b>Drive</b> are two gains in a row; Drive sets most of the saturation. The five <b>sliders</b> are the amp's own equalizer, after the distortion: that is where the lows come back and the mids go. Try 80 and 6.6k up and 750 down. Double-click a slider to bring it back to 0 dB.</p>
-      <p class="knobs">Bright · Volume 1 · Treble · Bass · Middle · Master · Drive · Presence · EQ 80 / 240 / 750 / 2.2k / 6.6k</p>
+      <p>That is <b>Lead</b>. The switch next to the name brings in <b>Rhythm</b>, clean and wide, which breaks up when <b>Volume 1</b> is high. The two share every knob, as on the original, so set Volume 1 for the clean first, then <b>Drive</b> for the lead, and balance them with <b>Lead Vol</b>.</p>
+      <p class="knobs">Rhythm / Lead · Bright · Volume 1 · Treble · Bass · Middle · Presence · Master · Drive and Lead Vol (Lead) · EQ 80 / 240 / 750 / 2.2k / 6.6k</p>
     </div>
     <div class="card">
       <h3>Double Recto <small>6L6</small></h3>
       <p>The high-gain channel of a big Californian head of the early 1990s: thick, dark and saturated, the wall of rhythm guitars of 1990s and 2000s heavy music. The first switch sets the power amp. <b>Modern</b> leaves it wide open: louder, with bigger lows and more bite, because the speaker is held less tightly. <b>Vintage</b> holds it back: flatter, more in the mids, and quieter. The second switch picks what feeds the tubes: <b>Diodes</b> are stiff and quick, <b>Tubes</b> give way under hard chords when <b>Master</b> is up. There is a lot of bass in there: for tight riffs keep <b>Bass</b> low, or put an overdrive in front with its drive at zero.</p>
-      <p class="knobs">Modern / Vintage · Diodes / Tubes · Gain · Treble · Mid · Bass · Presence · Master</p>
+      <p>That is the <b>Red</b> channel. The switch next to the name brings in <b>Orange</b>, with six knobs of its own. <b>Vintage</b> is a thick, rounder crunch that goes up to lead with <b>Gain</b>. <b>Clean</b> is open and wide with <b>Gain</b> around 2 or 3, and above that it breaks up into a light crunch. Each channel keeps its settings. Save one scene per channel to go from clean to rhythm to lead with a click: the delay and reverb tails ring on.</p>
+      <p class="knobs">Orange / Red · Modern / Vintage (Red) · Clean / Vintage (Orange) · Diodes / Tubes · Gain · Treble · Mid · Bass · Presence · Master</p>
+    </div>
+    <div class="card">
+      <h3>Euphoria 101 <small>EL34</small></h3>
+      <p>A three-channel boutique head of the 1990s: a very responsive British voice, with the refinements of a custom shop. <b>Lead</b> has two sides. <b>Blue</b> goes from edge of breakup to a classic lead; <b>Red</b> adds one more tube, for singing leads and tight rhythms. Each has its own <b>Gain</b> and <b>Volume</b>, and they share the tone knobs. <b>Clean</b> is wide and glassy, with six knobs of its own.</p>
+      <p>The switches do a lot here. <b>Boost</b> is the big one: with it off, Blue stays close to clean with Gain at noon; turn it on for a full lead sound. <b>Pre EQ</b> adds bite before the distortion, <b>1</b> on the highs and <b>2</b> down into the mids, strongest at low Gain. <b>Structure H</b> gives more gain and more body than <b>L</b>. <b>Excursion</b> sets how the power amp holds the speaker: <b>Tight</b> is firm and controlled, <b>Loose</b> is bigger and louder.</p>
+      <p class="knobs">Clean / Lead · Blue / Red (Lead) · Pre EQ off / 1 / 2 · Structure L / H (Lead) · Excursion Tight / Medium / Loose · Boost · Gain · Treble · Middle · Bass · Volume · Presence</p>
     </div>
     <p>Each amp shows only the controls its original has. <b>Hi</b> and <b>Lo</b>, over the jack of some amps, are the two inputs: <b>Lo</b> halves the guitar, for hot pickups or more clean room. All amps run into a simulated speaker load, so the power amp reacts to the speaker as it would in a real cabinet. Leave <b>Speaker load</b> on (in the app it is in the bottom bar, in the plugin among the host parameters); switch it off only when a real cabinet follows the amp.</p>
 
@@ -186,7 +203,11 @@
     </div>
     <div class="card">
       <h3>Reverb</h3>
-      <p>Four types: <b>Spring</b> (the tube-driven spring tank of a 1960s American amp, with its drip and splash), <b>Room</b>, <b>Plate</b> and <b>Hall</b>. <b>Decay</b>, <b>Tone</b>, <b>Mix</b>. A reverb at the end of the main row, after every branch has merged, is stereo; anywhere else it is mono, like a reverb pedal.</p>
+      <p>Four types: <b>Spring</b> (the tube-driven spring tank of a 1960s American amp, with its drip and splash), <b>Room</b>, <b>Plate</b> and <b>Hall</b>. <b>Decay</b>, <b>Tone</b>, <b>Mix</b>. Set it to <b>Stereo</b> for a wide reverb, at the end of the chain; in <b>Mono</b> it works like a reverb pedal.</p>
+    </div>
+    <div class="card">
+      <h3>Split</h3>
+      <p>Sends the signal down two paths, for example into two different amps, up to two in the chain. Adding one also adds the second path. <b>L / R</b> gives both paths the same mono signal, or takes a stereo one apart into left and right; where the paths meet again, the first is on the left and the second on the right. <b>Frequency</b> sends the lows down one path and the highs down the other, cut at <b>Crossover</b>, and brings both back to the centre. Each path has a level here, before its blocks, and its own <b>level</b> and <b>pan</b> under the chain, where it comes back: the pan moves the second path anywhere between left and right.</p>
     </div>
     <div class="card">
       <h3>Graphic EQ</h3>
@@ -227,6 +248,7 @@
     <h2><span class="n">07</span><span>Standalone app</span></h2>
     <ul>
       <li><b>Settings &gt; Audio</b> (top right) chooses the input and output devices, which input carries the guitar, the outputs, sample rate and buffer size. A smaller buffer means less latency but more CPU.</li>
+      <li><b>Settings &gt; Oversampling</b> (app and plugin) is how fast the amps and pedals run inside. <b>192 kHz</b> is the normal choice. <b>96 kHz</b> takes about half the CPU: clean sounds hardly change, but high notes with a lot of gain can turn harsh. <b>384 kHz</b> is the cleanest and takes about twice the CPU. <b>Hybrid</b> runs only the parts of each amp that need it at 192 kHz: close to <b>192 kHz</b> for less CPU, except with a high-gain amp's Master near 10. You can change it while you play; the sound dips for an instant. It is not part of a preset.</li>
       <li><b>Metronome</b> (top right, in the plugin as well) opens a wind-up metronome with a click you hear over your playing. Slide the weight along the pendulum to set the tempo, as on a real one: up is slower, down is faster, from 30 to 300 bpm. You can also drag or type the number, step it with − and +, or tap the beat. Choose the beats per bar (the first one is higher, and its lamp has a ring) and the volume, then press Start: the pendulum passes the middle on each click. Drag the window out of the way to keep it open while you play; closing it stops the click.</li>
       <li><b>Tuner</b> (top right, in the plugin as well) opens a tuner for the guitar on your input and <b>mutes the output</b> while it is open. Pluck one string: the tuner finds the nearest string of the tuning and shows how many cents it is off; the dot goes green when it is in tune. Choose standard, half or whole step down, drop D, drop C or a custom tuning (drag each string's note; it is remembered), and set A4 between 430 and 450 Hz. Close it to hear the amp again.</li>
       <li>The <b>CPU</b> meter shows how much of each buffer's time the processing takes; above 80% it turns red, close to dropouts: raise the buffer size.</li>

@@ -6,6 +6,20 @@ it for players, in English.
 
 ## 0.5.0-beta.2
 
+- **Stereo in the chain**: delay, modulation, reverb, EQ, cab and IR blocks can be mono or stereo, with
+  left and right ports you can disconnect one by one, and a new **Split** block sends one side along the
+  main row and the other down a branch. A chain with nothing stereo in it costs what it did before.
+  The app shows the output's left and right levels.
+- **Switches** on the amp panels are now rocker switches, with the names beside them.
+- **Lighter amps**: the high-gain amps take about a third less CPU than in the last beta, with the
+  same sound.
+- **Oversampling** in **Settings**: 96, 192 (as before) or 384 kHz inside. Lower takes about half the
+  CPU, higher is cleaner on high notes with a lot of gain. **Hybrid** runs only the parts of each amp
+  that need it at 192. You can change it while you play.
+- **No IRs are supplied any more.** The Mac installer no longer downloads four cabinet IRs, and a new
+  chain starts with the **Cab** block (the simulated cabinet) instead of the IR block. The IR block
+  stays for your own `.wav` files in `Music/Oxidize Amps/IR`. Saved projects and presets keep their
+  blocks, and IRs already in your folder keep working.
 - **Metronome** in the app and the plugin (button at the top right, next to the Tuner): a wind-up
   metronome whose pendulum swings with the click. Slide its weight to set the tempo, from 30 to
   300 bpm, or type it or tap it; 1 to 12 beats per bar with a higher first beat, and its own volume.
@@ -16,6 +30,27 @@ it for players, in English.
 - **New amp: Double Recto**, the high-gain channel of a big Californian head of the early 1990s:
   thick, dark, saturated rhythms. Two switches: **Modern** or **Vintage** (how tightly the power amp
   holds the speaker) and **Diodes** or **Tubes** (how much it gives way under hard chords).
+- **New amp: Euphoria 101**, a three-channel boutique head of the 1990s with four EL34s. **Blue** goes from
+  edge of breakup to classic British lead, **Red** adds a tube for singing leads and tight rhythms, and **Clean** is wide
+  and glassy, with six knobs of its own. Four switches shape it: **Pre EQ** (bite before the
+  distortion), **Structure** (gain and body), **Excursion** (how loosely the power amp holds the speaker)
+  and **Boost**. Start with Boost on if you want gain at noon.
+- **Double Recto: two channels.** The switch next to the name picks **Red**, the high-gain one, or
+  **Orange**, with knobs of its own and two modes: **Vintage**, a thick crunch that goes up to lead, and
+  **Clean**. Changing channel or mode while you play does not cut the delay and reverb tails, and
+  scenes and host automation can do it.
+- **Little Box, Landmark 2C+ and Solo 100: second channels.** The switch next to the name brings in
+  the quieter channel of the original. Little Box **Channel 1** goes from clean to classic British
+  crunch, with a three-position **Bright**. Landmark 2C+ **Rhythm** is clean and wide, and its Lead
+  channel gets **Lead Vol**, to balance the two. Solo 100 **Normal** has **Clean**, which stays clean
+  almost all the way up, **Crunch** and **Bright**. Your sounds still open on the channel they had.
+- **Lead 6160, Plexi 59 and Top Boost 30: second channels** too. Lead 6160 **Rhythm** has its own **Pre Gain**
+  and **Post Gain**, **Clean** or **Crunch** and **Bright**. Plexi 59 **Normal**, with **Volume II**, is the
+  dark, round side of the amp. Top Boost 30 **Normal** is one tube straight into the power amp: plain,
+  warm and full, with only **Cut** to shape it.
+- **Lead 6160** rebuilt from the original's 1992 factory schematic and checked against a capture of a real
+  one: a new tone and feel. **Presence** and **Resonance** now follow the original's circuit. Presets
+  and projects that use this amp will sound different.
 - **5-Band EQ**: the same five sliders as a pedal, with a level, for any amp and any place in the
   chain. Up to two, under **EQ**.
 - **NAM**: a new block that plays Neural Amp Modeler captures (`.nam` files, A1 and A2) in the

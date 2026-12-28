@@ -18,15 +18,16 @@ use nice_plug_egui::{
 };
 
 use crate::{
-    AmpParams, BrightSwitch, DelayType, InputChannel, ModType, PedalType, ReverbType, Style,
+    AmpParams, BrightSwitch, DelayType, InputChannel, InternalRate, ModType, PedalType, ReverbType,
+    SplitType, Style,
 };
-use amp_core::{Archetype, Calibration};
+use amp_core::{Archetype, Calibration, Oversampling};
 use amp_ir::{
     self as cab, CAB_STAGES, CABS, CabShared, CalibrationState, LevelShared, NAMS, NamShared,
 };
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
-use amp_ui_egui::{Dialog, MetronomeWindow, PresetBar, TunerWindow};
+use amp_ui_egui::{Dialog, MetronomeWindow, OVERSAMPLING_HINT, PresetBar, TunerWindow};
 
 const BAR_H: f32 = 48.0;
 const MARGIN: f32 = 16.0;
@@ -64,6 +65,7 @@ struct Selected {
     eq: usize,
     tone: usize,
     five_band: usize,
+    split: usize,
 }
 
 /// The window's own state: the IR and NAM folders and the files found in them.
@@ -109,6 +111,7 @@ fn style_of(archetype: Archetype) -> Style {
         Archetype::BoutiqueLead => Style::BoutiqueLead,
         Archetype::CaliforniaLead => Style::CaliforniaLead,
         Archetype::RectifiedLead => Style::RectifiedLead,
+        Archetype::BavarianLead => Style::BavarianLead,
     }
 }
 
@@ -136,6 +139,8 @@ enum Target<'a> {
     ReverbType(&'a EnumParam<ReverbType>),
     /// The pedal's kind: the binding's steps are its variants.
     PedalType(&'a EnumParam<PedalType>),
+    /// The Split's mode: the binding's steps are its variants.
+    SplitType(&'a EnumParam<SplitType>),
 }
 
 /// How long a style set from the window is trusted over the parameter's value.
@@ -155,7 +160,8 @@ impl PluginHost<'_> {
         let p = self.params;
         let sel = self.gui.selected;
         let amp = p.amp(sel.amp);
-        let k = amp.knobs(self.style());
+        let style = self.style();
+        let k = amp.knobs(style);
         let pedal = p.pedal(sel.pedal);
         let delay = p.delay(sel.delay);
         let reverb = p.reverb(sel.reverb);
@@ -163,6 +169,7 @@ impl PluginHost<'_> {
         let eq = p.eq_params(sel.eq);
         let tone = p.tone_params(sel.tone);
         let five_band = p.five_band_params(sel.five_band);
+        let split = p.split_params(sel.split);
         let sim = p.sim_cab(sel.sim_cab);
         let nam = p.nam(sel.nam);
         match binding {
@@ -178,7 +185,22 @@ impl PluginHost<'_> {
                 AmpControl::Master => &k.master,
                 AmpControl::Resonance => &k.resonance,
                 AmpControl::LeadDrive => &amp.lead_drive,
+                AmpControl::LeadMaster => &amp.lead_master,
             }),
+            Binding::Channel => Target::Switch(amp.channel(style)[0]),
+            Binding::SecondClean => Target::Switch(amp.channel(style)[1]),
+            // A preset sets all of them: one the channels share must not reach the shared knob.
+            Binding::Second(control) => Target::Float(
+                amp.second(style, control)
+                    .unwrap_or_else(|| amp.rectified_ch2.knob(control)),
+            ),
+            Binding::Third => Target::Switch(&amp.bavarian_red),
+            Binding::ThirdKnob(control) => Target::Float(match control {
+                AmpControl::Master => &amp.bavarian_ch3.master,
+                _ => &amp.bavarian_ch3.gain,
+            }),
+            Binding::Structure => Target::Switch(&amp.structure),
+            Binding::Boost => Target::Switch(&amp.boost),
             Binding::AmpEq(i) => Target::Float(amp.eq_band(i)),
             Binding::Output => Target::Float(&k.output_db),
             Binding::SpeakerLoad => Target::Switch(&p.speaker_load),
@@ -245,6 +267,10 @@ impl PluginHost<'_> {
             Binding::ReverbDecay => Target::Float(&reverb.decay),
             Binding::ReverbTone => Target::Float(&reverb.tone),
             Binding::ReverbMix => Target::Float(&reverb.mix),
+            Binding::SplitMode => Target::SplitType(&split.mode),
+            Binding::SplitCrossover => Target::Float(&split.crossover),
+            Binding::SplitLeft => Target::Float(&split.left),
+            Binding::SplitRight => Target::Float(&split.right),
             Binding::PathLevel(row) => Target::Float(match row {
                 0 => &p.row0_level,
                 1 => &p.row1_level,
@@ -280,6 +306,7 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
             Target::Bright(p) => binding.scale().travel(p.value().to_index() as f32),
             Target::PedalType(p) => binding.scale().travel(pedal_step(p.value())),
+            Target::SplitType(p) => binding.scale().travel(p.value().to_index() as f32),
         }
     }
 
@@ -300,6 +327,9 @@ impl Host for PluginHost<'_> {
                 .scale()
                 .travel(p.default_plain_value().to_index() as f32),
             Target::PedalType(p) => binding.scale().travel(pedal_step(p.default_plain_value())),
+            Target::SplitType(p) => binding
+                .scale()
+                .travel(p.default_plain_value().to_index() as f32),
         }
     }
 
@@ -312,6 +342,7 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => self.setter.begin_set_parameter(p),
             Target::Bright(p) => self.setter.begin_set_parameter(p),
             Target::PedalType(p) => self.setter.begin_set_parameter(p),
+            Target::SplitType(p) => self.setter.begin_set_parameter(p),
         }
     }
 
@@ -335,6 +366,10 @@ impl Host for PluginHost<'_> {
                 let i = binding.scale().plain(value) as usize;
                 self.setter.set_parameter(p, PedalType::from_index(i));
             }
+            Target::SplitType(p) => {
+                let i = binding.scale().plain(value) as usize;
+                self.setter.set_parameter(p, SplitType::from_index(i));
+            }
             Target::DelayType(p) => {
                 let kind = face::delay_kind_at(binding.scale().plain(value));
                 self.setter.set_parameter(p, DelayType::from(kind));
@@ -351,6 +386,7 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => self.setter.end_set_parameter(p),
             Target::Bright(p) => self.setter.end_set_parameter(p),
             Target::PedalType(p) => self.setter.end_set_parameter(p),
+            Target::SplitType(p) => self.setter.end_set_parameter(p),
         }
     }
 
@@ -369,6 +405,7 @@ impl Host for PluginHost<'_> {
             BlockKind::Eq => sel.eq = copy,
             BlockKind::Tone => sel.tone = copy,
             BlockKind::FiveBand => sel.five_band = copy,
+            BlockKind::Split => sel.split = copy,
         }
     }
 
@@ -788,6 +825,22 @@ impl NiceEguiApp for App {
                     &params.input_channel,
                     &[(InputChannel::One, "IN 1"), (InputChannel::Two, "IN 2")],
                 );
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                caption(ui, "OVERSAMPLING");
+                choices(
+                    ui,
+                    setter,
+                    &params.oversampling,
+                    &[
+                        (InternalRate::Low, Oversampling::Low.name()),
+                        (InternalRate::Standard, Oversampling::Standard.name()),
+                        (InternalRate::High, Oversampling::High.name()),
+                        (InternalRate::Hybrid, Oversampling::Hybrid.name()),
+                    ],
+                );
+                caption(ui, OVERSAMPLING_HINT);
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {

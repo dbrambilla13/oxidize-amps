@@ -66,7 +66,7 @@ amp-cli fit --archetype crunch \
 ```
 
 It moves the free parameters (knobs, Input and also circuit values: `drive`, `feedback`,
-`resonance`, `coil`, `taper` (Gain pot curve), `mismatch` (weaker second output pair), `idle`
+`depth` (the Resonance knob), `resonance` (the speaker's peak), `coil`, `taper` (Gain pot curve), `mismatch` (weaker second output pair), `idle`
 (idle mA, fixed bias), `screen` (screen grid resistor, Ω), `pi-leak` (inverter grid leak,
 kΩ), `sag` (supply resistance, Ω)) with a coordinate search, in parallel on the cores. The
 score adds up:
@@ -168,6 +168,43 @@ published. With the drawing's values only `drive_db` was fitted: Vintage wants a
 less low end than the drawing gives at its Bass 6, while the three others agree with the
 drawing: it is scored at Bass 1.3. A NAM capture cannot show supply sag, so Diodes / Tubes is unchecked.
 
+December 2026, Bavarian Lead (`bavarianlead-blue.set`, `bavarianlead-red.set`; the keywords `bright`,
+`structure` and `boost` set its switches): one capture per channel of a 1990s 101B head, every dial
+at noon, switches and input level unpublished. With no circuit value fitted, a scan of the switches
+puts both on Pre EQ 2 with Boost or Structure H (the two are too alike to tell apart); scored with Boost
+and Input +12 dB: 13.5 (blue) and 17.5 (red). `drive_db` and feedback gain 0.3 on blue and 1.6 on red,
+in opposite directions, so the drawing's values and the assumed ones stay. Open: on small signals blue
+has 4 to 6 dB too much from 80 to 125 Hz; on a guitar red is 5 dB too bright at 12.8 kHz. The
+clean channel has no capture.
+
+The same amp's orange channel (`rectifiedlead-orange-vintage.set`, `rectifiedlead-orange-clean.set`: the
+`channel second` and `channel second-clean` keywords): one calibrated capture of each mode, knobs
+unknown and fitted, the circuit and `drive_db` left as the red channel's. Scores 9.5 (Vintage) and
+14.0 (Clean). A Gain series of its Modern mode, which the model leaves out, with its published knobs
+(Bass 1.3 again) and that mode's switching put in by hand, scores 12.3 with nothing fitted: tone within
+0.8–1.2 dB. Only `level_db` was set, by `amp-cli level`.
+
+December 2026, the other added channels. Boutique Lead's channel 1 (`boutiquelead-ch1.set`): five
+uncalibrated captures (Gain 2 to 10, other knobs unknown, Input 9 dB for all), the circuit fitted by
+hand on small-signal level and response: mean 21.5 at Gain 2, 6 and 10, with 5 to 8 dB too much at
+50 Hz. California Lead's rhythm channel (`californialead-rhythm.set`): three calibrated captures of the
+1984 head, two clean and one at the edge, knobs and equalizer partly fitted: mean 20.0. Its `drive_db`
+hardly matters there (−6.5 or −3.5 within 0.3), so it stays the lead channel's. American Lead's normal
+channel has no captures: it is the drawing's values, unchecked.
+
+Modern High Gain's rhythm channel: two block letter captures without knobs (`grnHG`, `grnLG`, taken
+as Crunch and Clean) made through something that cuts the highs, so not a set to score. The difference
+between them cancels that, and is the drawing's Crunch against Clean within 0.6 dB from 80 Hz to 2 kHz
+(Bright off), at 10 dB less because of the unknown Pre Gains. British Crunch's and British
+Chime's normal channels have no captures: the drawings' values, unchecked.
+
+December 2026, Modern High Gain from the factory drawing (`modern-block.set`): one calibrated capture
+of a 1993 5150 with its knobs published (9.5 dBu → Input +10.29 dB; its Post 2 is our Master 4.2).
+Nothing fitted. `compare` distance on the test signal, before → after: 17.9 → 17.0 at its Resonance
+6, 17.2 → 11.7 at 3 (`docs/DESIGN.md`, "Resonance, Depth, Thump, Excursion"). Harmonics gain the most (11 → 5 dB);
+our small-signal highs above 2.5 kHz stay 6–13 dB too strong. `modern.set` is a 5150 II, another
+circuit, with inputs tuned on the old model: its score goes from 18.8 to 22.3.
+
 The captures, their renders, the DI and the manifests live in the project files (`nam/`),
 outside the repository. Alongside the numbers, a few renders to listen to always help.
 
@@ -254,7 +291,7 @@ the RMS difference in dB over 23 third-octave bands from 63 Hz to 10 kHz, level 
 and the room are not in it.
 
 The sets, all outside the repository, are four free TONE3000 packs that say where the microphone
-was (45023, 45022, 5645, 5827: 160 IRs of four cabinets) and the four IRs of `irs/fetch.sh`, which
+was (45023, 45022, 5645, 5827: 160 IRs of four cabinets) and four IRs from another source, which
 do not. The speakers, microphones and the cone's geometry were fitted together on the packs, with
 few numbers for many IRs; the four others were left out of the fit and are the check.
 

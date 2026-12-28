@@ -63,6 +63,7 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("master", Binding::Amp(Master)),
             ("resonance", Binding::Amp(Resonance)),
             ("lead_drive", Binding::Amp(LeadDrive)),
+            ("lead_master", Binding::Amp(LeadMaster)),
             ("eq80", Binding::AmpEq(0)),
             ("eq240", Binding::AmpEq(1)),
             ("eq750", Binding::AmpEq(2)),
@@ -72,6 +73,19 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("low_input", Binding::LowInput),
             ("vintage", Binding::Vintage),
             ("tube_rectifier", Binding::TubeRectifier),
+            ("channel", Binding::Channel),
+            ("ch2_clean", Binding::SecondClean),
+            ("ch2_gain", Binding::Second(Gain)),
+            ("ch2_bass", Binding::Second(Bass)),
+            ("ch2_mid", Binding::Second(Mid)),
+            ("ch2_treble", Binding::Second(Treble)),
+            ("ch2_presence", Binding::Second(Presence)),
+            ("ch2_master", Binding::Second(Master)),
+            ("channel3", Binding::Third),
+            ("ch3_gain", Binding::ThirdKnob(Gain)),
+            ("ch3_master", Binding::ThirdKnob(Master)),
+            ("structure", Binding::Structure),
+            ("boost", Binding::Boost),
             ("output", Binding::Output),
         ],
         BlockKind::Cab => &[
@@ -152,6 +166,12 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("band5", Binding::EqBand(5)),
             ("band6", Binding::EqBand(6)),
             ("level", Binding::EqLevel),
+        ],
+        BlockKind::Split => &[
+            ("mode", Binding::SplitMode),
+            ("crossover", Binding::SplitCrossover),
+            ("left", Binding::SplitLeft),
+            ("right", Binding::SplitRight),
         ],
         BlockKind::Modulation => &[
             ("on", Binding::ModOn),
@@ -241,6 +261,7 @@ fn kind_name(kind: BlockKind) -> &'static str {
         BlockKind::Eq => "eq",
         BlockKind::Tone => "tone",
         BlockKind::FiveBand => "five_band",
+        BlockKind::Split => "split",
     }
 }
 
@@ -263,7 +284,33 @@ fn archetype_name(a: Archetype) -> &'static str {
         Archetype::BoutiqueLead => "boutique_lead",
         Archetype::CaliforniaLead => "california_lead",
         Archetype::RectifiedLead => "rectified_lead",
+        Archetype::BavarianLead => "bavarian_lead",
     }
+}
+
+/// Marks the style of an amp on its second channel, where the amp was released before the
+/// channel: a version without it shows the block as missing, instead of playing the wrong channel.
+const SECOND_CHANNEL: &str = "/2";
+
+fn style_name(a: Archetype, second: bool) -> String {
+    let newer = second
+        && matches!(
+            a,
+            Archetype::BritishChime
+                | Archetype::BritishCrunch
+                | Archetype::ModernHighGain
+                | Archetype::AmericanLead
+                | Archetype::BoutiqueLead
+        );
+    let mark = if newer { SECOND_CHANNEL } else { "" };
+    format!("{}{mark}", archetype_name(a))
+}
+
+fn archetype_of(style: &str) -> Option<Archetype> {
+    let name = style.strip_suffix(SECOND_CHANNEL).unwrap_or(style);
+    Archetype::ALL
+        .into_iter()
+        .find(|a| archetype_name(*a) == name)
 }
 
 /// One block's part of a preset.
@@ -290,6 +337,9 @@ pub struct Preset {
     pub name: String,
     /// [`Grid::encode`].
     pub grid: String,
+    /// [`Grid::encode_wiring`]; files from before blocks could be stereo have none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub wiring: String,
     #[serde(default)]
     pub blocks: Vec<BlockState>,
     #[serde(default)]
@@ -387,7 +437,7 @@ impl BlockState {
         };
         let style = self.style.as_deref();
         self.copy < kind.copies()
-            && style.is_none_or(|s| Archetype::ALL.into_iter().any(|a| archetype_name(a) == s))
+            && style.is_none_or(|s| archetype_of(s).is_some())
             && bindings(kind).iter().all(|(key, b)| {
                 !matches!(b.scale(), Scale::Steps(_))
                     || self
@@ -443,7 +493,7 @@ impl Snapshot {
                     block: kind_name(kind).into(),
                     copy,
                     style: (kind == BlockKind::Amp)
-                        .then(|| archetype_name(host.archetype()).to_string()),
+                        .then(|| style_name(host.archetype(), host.value(Binding::Channel) > 0.5)),
                     ir: (with_ir && matches!(kind, BlockKind::Cab | BlockKind::Nam))
                         .then(|| host.file(kind)),
                     values: bindings(kind)
@@ -483,10 +533,7 @@ impl Snapshot {
             }
             host.select(BlockId::new(kind, state.copy));
             // The style first: an amp's knobs belong to the chosen style.
-            if let Some(a) = Archetype::ALL
-                .into_iter()
-                .find(|a| Some(archetype_name(*a)) == state.style.as_deref())
-            {
+            if let Some(a) = state.style.as_deref().and_then(archetype_of) {
                 host.set_archetype(a);
             }
             if let Some(ir) = state.ir.as_ref().filter(|n| is_file_name(n)) {
@@ -515,7 +562,7 @@ impl Snapshot {
 impl Preset {
     /// The host's current sound, as scene 1.
     pub fn capture(host: &mut dyn Host, name: &str) -> Self {
-        let grid = grid_text(&host.grid());
+        let chain = host.grid();
         let Snapshot {
             blocks,
             globals,
@@ -524,7 +571,8 @@ impl Preset {
         Self {
             version: VERSION,
             name: name.to_string(),
-            grid,
+            grid: grid_text(&chain),
+            wiring: chain.encode_wiring(),
             blocks,
             globals,
             scenes: BTreeMap::new(),
@@ -542,7 +590,7 @@ impl Preset {
     /// The grid, with every block this version cannot play as missing: also one that only a
     /// scene sets to an unknown style or type, so that no scene is lost. `None` if unreadable.
     pub fn chain(&self) -> Option<Grid> {
-        let mut grid = Grid::decode(&self.grid)?;
+        let mut grid = Grid::decode_wired(&self.grid, &self.wiring)?;
         let scenes = self.scenes.values().flat_map(|s| &s.blocks);
         for b in self.blocks.iter().chain(scenes) {
             if let Some(id) = b.id().filter(|_| !b.playable()) {
@@ -591,6 +639,7 @@ impl Preset {
     pub fn same(&self, other: &Self) -> bool {
         self.name == other.name
             && self.grid == other.grid
+            && self.full_wiring() == other.full_wiring()
             && self.base().same(&other.base())
             && self.scenes.len() == other.scenes.len()
             && self
@@ -599,11 +648,17 @@ impl Preset {
                 .all(|(n, s)| other.scenes.get(n).is_some_and(|o| s.same(o)))
     }
 
+    /// The wiring with what a file from before it means spelled out.
+    fn full_wiring(&self) -> Option<String> {
+        self.chain().map(|g| g.encode_wiring())
+    }
+
     /// Write the host's sound (`live`, with its `grid`) into scene `n`. The chain and the
     /// cabinets belong to the whole preset: a block or an IR changed while in scene `n` reaches
     /// every scene.
     pub fn track(&mut self, n: usize, live: &Snapshot, grid: &Grid) {
         self.grid = grid_text(grid);
+        self.wiring = grid.encode_wiring();
         // A missing block taken out of the chain leaves every scene.
         let scenes = self.scenes.values_mut().map(|s| &mut s.blocks);
         for blocks in scenes.chain([&mut self.blocks]) {
@@ -944,6 +999,7 @@ mod tests {
         m.irs.insert(0, "cab.wav".into());
         m.selected.insert(BlockKind::Amp, 0);
         m.selected.insert(BlockKind::Cab, 0);
+        assert!(m.grid.place(BlockId::new(BlockKind::Cab, 0), 0, 3));
         m.values
             .insert((BlockKind::Amp, 0, Binding::Amp(AmpControl::Gain)), 0.8);
         m.values.insert((BlockKind::Amp, 0, Binding::Output), 0.25);
@@ -969,6 +1025,46 @@ mod tests {
         assert_eq!(b.values[&(BlockKind::Amp, 0, Binding::Output)], 0.25);
         assert_eq!(b.values[&(BlockKind::Amp, 0, Binding::GateOn)], 1.0);
         assert_eq!(Preset::capture(&mut b, "Lead"), preset);
+    }
+
+    /// An older version looks a style up by its whole name: it must not find an amp it would play
+    /// on the wrong channel.
+    #[test]
+    fn an_added_channel_is_marked_in_the_style() {
+        let mut m = sample();
+        m.styles.insert(0, Archetype::BoutiqueLead);
+        let style = |m: &mut Mock| {
+            let blocks = Snapshot::capture(m, true).blocks;
+            blocks.into_iter().find_map(|b| b.style).unwrap()
+        };
+        assert_eq!(style(&mut m), "boutique_lead");
+        m.values.insert((BlockKind::Amp, 0, Binding::Channel), 1.0);
+        assert_eq!(style(&mut m), "boutique_lead/2");
+        let preset = Preset::capture(&mut m, "Channel 1");
+        assert!(preset.blocks.iter().all(BlockState::playable));
+        let mut back = Mock::default();
+        preset.apply(&mut back);
+        assert_eq!(back.styles[&0], Archetype::BoutiqueLead);
+        assert_eq!(back.values[&(BlockKind::Amp, 0, Binding::Channel)], 1.0);
+        m.styles.insert(0, Archetype::RectifiedLead);
+        assert_eq!(style(&mut m), "rectified_lead");
+    }
+
+    #[test]
+    fn a_preset_keeps_what_is_stereo_and_an_old_one_opens_unedited() {
+        let mut m = sample();
+        m.grid = Grid::decode_wired("g1;4;io;y0,d0,-,r0;1-1:-", "w1;d0:bb").unwrap();
+        let preset = Preset::capture(&mut m, "Wide");
+        assert_eq!(preset.chain(), Some(m.grid));
+        // From before: its last reverb is stereo, and tracking the host does not edit it.
+        let mut old = preset.clone();
+        old.wiring = String::new();
+        old.apply(&mut m);
+        assert_eq!(m.grid.encode_wiring(), "w1;r0:bb");
+        let mut live = old.clone();
+        live.track(0, &Snapshot::capture(&mut m, true), &m.grid);
+        assert!(live.same(&old) && !live.same(&preset));
+        assert!(!serde_json::to_string(&old).unwrap().contains("wiring"));
     }
 
     #[test]

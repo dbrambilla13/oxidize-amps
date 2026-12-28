@@ -367,16 +367,22 @@ mod tests {
     }
 }
 
-/// Loudness (LUFS) of `di` through `archetype` as the level rule measures it: Input as Input
+/// Loudness (LUFS) of `di` through `archetype`'s `channel` as the level rule measures it: Input as Input
 /// Auto sets it (the hardest peak at 1 V), every knob at noon, Output at 0 dB, 2x oversampling,
 /// then [`cabinet`]. Every archetype should read [`amp_core::OUTPUT_TARGET_LUFS`] − 9 here.
-pub fn noon_loudness(archetype: amp_core::Archetype, di: &[f32], sr: u32) -> f64 {
+pub fn noon_loudness(
+    archetype: amp_core::Archetype,
+    channel: amp_core::Channel,
+    di: &[f32],
+    sr: u32,
+) -> f64 {
     use amp_core::{Amp, Controls, Factor, Loudness};
     let peak = di.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     let mut amp = Amp::new(sr as f32);
     amp.set_oversampling(Factor::X2);
     amp.set_controls(Controls {
         archetype,
+        channel,
         input_db: -20.0 * peak.log10(),
         ..Controls::default()
     });
@@ -427,7 +433,7 @@ pub fn cabinet(x: &mut [f32], sr: f64) {
 #[cfg(test)]
 mod level_tests {
     use super::*;
-    use amp_core::{Archetype, OUTPUT_TARGET_LUFS};
+    use amp_core::{Archetype, Channel, OUTPUT_TARGET_LUFS};
 
     /// With the knobs at noon, Output at 0 dB and the Input set as the automatic Input sets it
     /// (the hardest peak at 1 V), the archetypes come out around the common target through a
@@ -441,25 +447,13 @@ mod level_tests {
             render(Pickup::SingleCoil, Position::Neck, sr),
             render(Pickup::Humbucker, Position::Bridge, sr),
         ];
-        let archetypes = [
-            Archetype::AmericanClean,
-            Archetype::BritishChime,
-            Archetype::BritishCrunch,
-            Archetype::BritishLead,
-            Archetype::BoutiqueCrunch,
-            Archetype::ModernHighGain,
-            Archetype::AmericanLead,
-            Archetype::BoutiqueLead,
-            Archetype::CaliforniaLead,
-            Archetype::RectifiedLead,
-        ];
-        let loudness =
-            |archetype: Archetype, di: &[f32]| (archetype, noon_loudness(archetype, di, sr));
-        let levels: Vec<(Archetype, f64)> = std::thread::scope(|s| {
-            let jobs: Vec<_> = archetypes
-                .iter()
-                .flat_map(|&a| guitars.iter().map(move |di| (a, di)))
-                .map(|(a, di)| s.spawn(move || loudness(a, di)))
+        let channels = Archetype::ALL
+            .into_iter()
+            .flat_map(|a| a.channels().iter().map(move |&c| (a, c)));
+        let levels: Vec<((Archetype, Channel), f64)> = std::thread::scope(|s| {
+            let jobs: Vec<_> = channels
+                .flat_map(|c| guitars.iter().map(move |di| (c, di)))
+                .map(|((a, c), di)| s.spawn(move || ((a, c), noon_loudness(a, c, di, sr))))
                 .collect();
             jobs.into_iter().map(|j| j.join().unwrap()).collect()
         });

@@ -28,11 +28,15 @@ Interface (`amp-ui`, `amp-ui-egui`) → Interface; packaging and CI → Releases
 - User-facing amp names evoke the original's nickname or model number without the brand (Plexi 59,
   Top Boost 30…; table in `docs/DESIGN.md`). Vox, Fender, Marshall and the other makers are
   trademarks: reference circuits only, in comments and docs.
+- A new amp, pedal or effect (or a change to a circuit) must pass `amp-core/tests/aliasing.rs`: aliasing under
+  the limits with every Oversampling, and no tone of its own at any host rate from 44.1 to 192 kHz.
+  Never raise a limit to pass: find the stage (`DESIGN.md`, "Oversampling"). Choose an
+  amp's `Chain::fast` for Hybrid and add its row to the table there.
 - Types share a pedal (one face with a menu) only if they are in the same category and have exactly
   the same controls as their originals; otherwise each is a pedal of its own (`DESIGN.md`,
   "Overdrive pedal").
 - Plugin parameter ids (`#[id = …]`) are saved in hosts' projects: never rename them.
-- Cabinet IRs never enter git (`irs/` is ignored); note source and licence in `irs/README.md`.
+- No cabinet IR enters the repository (the Cab block simulates one; the IR block is for the user's own files).
 - Everything in the repository is in English: code, comments, identifiers, tests, docs, the
   website, release packages' readmes, `CHANGELOG.md`, script messages, commit messages and pull
   requests. No translations: the project is international.
@@ -56,4 +60,4 @@ Tools (run with `cargo run --release -p amp-cli --`; all need a DI wav, see `di/
 - `bench <di>`: worst-block CPU time against the buffer budget (`docs/DESIGN.md`, "Real time").
 - Plugin bundle: `cargo xtask bundle amp-plugin --release --features vst3`.
 
-Never commit audio captures, NAM files or DIs (`nam/`, `di/`, `irs/`, `renders/`): licences differ.
+Never commit audio captures, NAM files or DIs (`nam/`, `di/`, `renders/`): licences differ.

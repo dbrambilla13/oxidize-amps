@@ -128,12 +128,26 @@ fn resample(x: &[f32], from: u32, to: u32) -> Vec<f32> {
 }
 
 /// Zero-latency convolution with one IR. Build it off the audio thread (it allocates), then
-/// hand it over; `process` and `reset` are real-time safe.
+/// hand it over; `process` and `reset` are real-time safe. It can run two signals, the two sides
+/// of a stereo one, each with its own history.
 pub struct Cabinet {
     /// The IR's first `PART` taps, reversed, for the direct FIR.
     head_rev: Vec<f32>,
     /// Spectra of the following partitions, scaled for the unnormalized inverse FFT.
     parts: Vec<Vec<Complex<f32>>>,
+    left: History,
+    right: History,
+    fft: Arc<dyn RealToComplex<f32>>,
+    ifft: Arc<dyn ComplexToReal<f32>>,
+    time: Vec<f32>,
+    acc: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+    len: usize,
+}
+
+/// What one side has played.
+#[derive(Clone)]
+struct History {
     /// The previous input block, then the current one as it fills.
     input: Vec<f32>,
     /// Position in the current block.
@@ -143,14 +157,21 @@ pub struct Cabinet {
     fdl_pos: usize,
     /// The tail's output for the current block.
     tail: Vec<f32>,
-    fft: Arc<dyn RealToComplex<f32>>,
-    ifft: Arc<dyn ComplexToReal<f32>>,
-    time: Vec<f32>,
-    acc: Vec<Complex<f32>>,
-    scratch: Vec<Complex<f32>>,
-    len: usize,
     /// The simulated speaker being pushed, before the linear part.
     cone: Option<Cone>,
+}
+
+impl History {
+    fn reset(&mut self) {
+        self.input.fill(0.0);
+        self.tail.fill(0.0);
+        self.fdl.iter_mut().for_each(|s| s.fill(Complex::default()));
+        self.pos = 0;
+        self.fdl_pos = 0;
+        if let Some(cone) = &mut self.cone {
+            cone.reset();
+        }
+    }
 }
 
 impl Cabinet {
@@ -182,28 +203,32 @@ impl Cabinet {
                 spec
             })
             .collect();
-        let fdl = vec![vec![Complex::default(); bins]; parts.len()];
+        let history = History {
+            input: vec![0.0; n],
+            pos: 0,
+            fdl: vec![vec![Complex::default(); bins]; parts.len()],
+            fdl_pos: 0,
+            tail: vec![0.0; PART],
+            cone: None,
+        };
 
         Self {
             head_rev,
             parts,
-            input: vec![0.0; n],
-            pos: 0,
-            fdl,
-            fdl_pos: 0,
-            tail: vec![0.0; PART],
+            left: history.clone(),
+            right: history,
             fft,
             ifft,
             time: vec![0.0; n],
             acc: vec![Complex::default(); bins],
             scratch,
             len: ir.len(),
-            cone: None,
         }
     }
 
     pub(crate) fn with_cone(mut self, cone: Option<Cone>) -> Self {
-        self.cone = cone;
+        self.left.cone = cone.clone();
+        self.right.cone = cone;
         self
     }
 
@@ -218,31 +243,38 @@ impl Cabinet {
 
     /// Clear the history: silence in, silence out.
     pub fn reset(&mut self) {
-        self.input.fill(0.0);
-        self.tail.fill(0.0);
-        self.fdl.iter_mut().for_each(|s| s.fill(Complex::default()));
-        self.pos = 0;
-        self.fdl_pos = 0;
-        if let Some(cone) = &mut self.cone {
-            cone.reset();
-        }
+        self.left.reset();
+        self.right.reset();
     }
 
-    /// Convolve `block` in place. Any length.
+    /// Convolve `block` in place: a mono signal, or a stereo one's left. Any length.
     pub fn process(&mut self, block: &mut [f32]) {
-        if let Some(cone) = &mut self.cone {
+        self.run(block);
+    }
+
+    /// The right side of a stereo signal, through the same cabinet.
+    pub fn process_right(&mut self, block: &mut [f32]) {
+        std::mem::swap(&mut self.left, &mut self.right);
+        self.run(block);
+        std::mem::swap(&mut self.left, &mut self.right);
+    }
+
+    /// Convolve `block` with the history now in `left`.
+    fn run(&mut self, block: &mut [f32]) {
+        if let Some(cone) = &mut self.left.cone {
             cone.process(block);
         }
         let taps = self.head_rev.len();
         for sample in block.iter_mut() {
-            let i = PART + self.pos;
-            self.input[i] = *sample;
-            let window = &self.input[i + 1 - taps..=i];
+            let side = &mut self.left;
+            let i = PART + side.pos;
+            side.input[i] = *sample;
+            let window = &side.input[i + 1 - taps..=i];
             let direct: f32 = window.iter().zip(&self.head_rev).map(|(x, h)| x * h).sum();
-            *sample = direct + self.tail[self.pos];
-            self.pos += 1;
-            if self.pos == PART {
-                self.pos = 0;
+            *sample = direct + side.tail[side.pos];
+            side.pos += 1;
+            if side.pos == PART {
+                side.pos = 0;
                 self.block_done();
             }
         }
@@ -250,24 +282,25 @@ impl Cabinet {
 
     /// A block is complete: store its spectrum, then compute the tail for the next block.
     fn block_done(&mut self) {
+        let side = &mut self.left;
         if self.parts.is_empty() {
-            self.input.copy_within(PART.., 0);
+            side.input.copy_within(PART.., 0);
             return;
         }
         let count = self.parts.len();
-        self.fdl_pos = (self.fdl_pos + 1) % count;
-        self.time.copy_from_slice(&self.input);
+        side.fdl_pos = (side.fdl_pos + 1) % count;
+        self.time.copy_from_slice(&side.input);
         let _ = self.fft.process_with_scratch(
             &mut self.time,
-            &mut self.fdl[self.fdl_pos],
+            &mut side.fdl[side.fdl_pos],
             &mut self.scratch,
         );
-        self.input.copy_within(PART.., 0);
+        side.input.copy_within(PART.., 0);
 
         // Partition k (1-based) meets the input pair that ended k-1 blocks ago.
         self.acc.fill(Complex::default());
         for (k, part) in self.parts.iter().enumerate() {
-            let x = &self.fdl[(self.fdl_pos + count - k) % count];
+            let x = &side.fdl[(side.fdl_pos + count - k) % count];
             for ((a, &xv), &hv) in self.acc.iter_mut().zip(x).zip(part) {
                 *a += xv * hv;
             }
@@ -279,7 +312,7 @@ impl Cabinet {
         let _ = self
             .ifft
             .process_with_scratch(&mut self.acc, &mut self.time, &mut self.scratch);
-        self.tail.copy_from_slice(&self.time[PART..]);
+        side.tail.copy_from_slice(&self.time[PART..]);
     }
 }
 
@@ -327,6 +360,23 @@ mod tests {
         }
         for (i, (a, e)) in y.iter().zip(&expect).enumerate() {
             assert!((a - e).abs() < 1e-4, "ir {ir_len}, sample {i}: {a} vs {e}");
+        }
+    }
+
+    #[test]
+    fn the_right_side_has_its_own_history() {
+        let h: Vec<f32> = noise(500, 7);
+        let (l, r) = (noise(1_000, 1), noise(1_000, 2));
+        let mut cab = Cabinet::new(&h);
+        let (mut yl, mut yr) = (l.clone(), r.clone());
+        for (a, b) in yl.chunks_mut(37).zip(yr.chunks_mut(37)) {
+            cab.process(a);
+            cab.process_right(b);
+        }
+        for (x, y) in [(l, yl), (r, yr)] {
+            let mut alone = x;
+            Cabinet::new(&h).process(&mut alone);
+            assert_eq!(alone, y);
         }
     }
 

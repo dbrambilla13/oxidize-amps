@@ -83,6 +83,24 @@ impl InverterValues {
         ..Self::LEAD
     };
 
+    /// Peavey 5150 (1992): the 1959's pair with 4.7k more in the tail (the feedback's resistor),
+    /// 100k before the first grid on top of the plate that drives it.
+    pub const MODERN_HIGH_GAIN: Self = Self {
+        b_plus: 456.0,
+        r_tail: 14.7e3,
+        r_source: 140e3,
+        r_leak: 1e6,
+        ..Self::SUPER_LEAD
+    };
+
+    /// Bogner Ecstasy 101B: the 1959's pair with 4.75k more in the tail (the feedback's resistor)
+    /// and 1M to the first grid.
+    pub const BAVARIAN_LEAD: Self = Self {
+        r_tail: 14.75e3,
+        r_leak: 1e6,
+        ..Self::SUPER_LEAD
+    };
+
     /// Fender AB763: a higher supply and a longer tail. Typical values.
     pub const AB763: Self = Self {
         b_plus: 420.0,
@@ -174,6 +192,27 @@ impl PhaseInverter {
     #[inline]
     pub fn process(&self, u: f64) -> (f64, f64) {
         (self.lookup(u, 0), self.lookup(u, 1))
+    }
+
+    /// [`PhaseInverter::process`] with each swing's slope against `u`, from one table position.
+    #[inline]
+    pub(crate) fn process_slope(&self, u: f64) -> ([f64; 2], [f64; 2]) {
+        let v = u / U0;
+        let pos = v.asinh() / STEP + (POINTS / 2) as f64;
+        let inside = pos.clamp(0.0, (POINTS - 1) as f64);
+        let i = (inside as usize).min(POINTS - 2);
+        let f = inside - i as f64;
+        let slope = if inside == pos {
+            1.0 / (STEP * U0 * (v * v + 1.0).sqrt())
+        } else {
+            0.0
+        };
+        let (a, b) = (self.table[i], self.table[i + 1]);
+        let rise = [0, 1].map(|c| (b[c] - a[c]) as f64);
+        (
+            [a[0] as f64 + f * rise[0], a[1] as f64 + f * rise[1]],
+            rise.map(|r| r * slope),
+        )
     }
 
     /// The first grid's current above its current at rest, for input `u`: what charges the

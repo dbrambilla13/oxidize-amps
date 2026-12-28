@@ -6,12 +6,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Controls, DelayControls,
-    DelayKind, EqControls, FilterControls, GateControls, ModulationControls, ModulationKind,
-    NamControls, OverdriveControls, OverdriveKind, PathControls, ReverbControls, ReverbKind,
-    SimCab, SimControl, ToneEqControls, delay, eq, filters, gate, mix, modulation,
+    AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Channel, Controls,
+    DelayControls, DelayKind, EqControls, FilterControls, GateControls, ModulationControls,
+    ModulationKind, NamControls, OverdriveControls, OverdriveKind, Oversampling, PathControls,
+    ReverbControls, ReverbKind, SimCab, SimControl, SplitControls, SplitMode, ToneEqControls,
+    delay, eq, filters, gate, mix, modulation, split,
 };
-use amp_ui::{Binding, BlockId, BlockKind, Grid};
+use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 use nice_plug::prelude::*;
 
 mod editor;
@@ -72,6 +73,9 @@ enum Style {
     #[id = "rectified_lead"]
     #[name = "Double Recto"]
     RectifiedLead,
+    #[id = "bavarian_lead"]
+    #[name = "Euphoria 101"]
+    BavarianLead,
 }
 
 /// The delay block's kind. Ids are stored in hosts' projects: never rename them.
@@ -204,6 +208,34 @@ enum InputChannel {
     Two,
 }
 
+/// [`Oversampling`] as the host shows it. Ids are saved in hosts' projects.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+pub(crate) enum InternalRate {
+    #[id = "low"]
+    #[name = "96 kHz"]
+    Low,
+    #[id = "standard"]
+    #[name = "192 kHz"]
+    Standard,
+    #[id = "high"]
+    #[name = "384 kHz"]
+    High,
+    #[id = "hybrid"]
+    #[name = "Hybrid"]
+    Hybrid,
+}
+
+impl From<InternalRate> for Oversampling {
+    fn from(rate: InternalRate) -> Self {
+        match rate {
+            InternalRate::Low => Self::Low,
+            InternalRate::Standard => Self::Standard,
+            InternalRate::High => Self::High,
+            InternalRate::Hybrid => Self::Hybrid,
+        }
+    }
+}
+
 /// The overdrive pedal's kinds, as the host shows them. Ids are saved in hosts' projects.
 #[derive(Enum, Debug, Clone, Copy, PartialEq)]
 pub(crate) enum PedalType {
@@ -307,6 +339,26 @@ impl From<ReverbType> for ReverbKind {
     }
 }
 
+/// How a Split takes the signal apart, as the host shows it. Ids are saved in hosts' projects.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+pub(crate) enum SplitType {
+    #[id = "sides"]
+    #[name = "L / R"]
+    Sides,
+    #[id = "frequency"]
+    #[name = "Frequency"]
+    Frequency,
+}
+
+impl From<SplitType> for SplitMode {
+    fn from(t: SplitType) -> Self {
+        match t {
+            SplitType::Sides => SplitMode::Sides,
+            SplitType::Frequency => SplitMode::Frequency,
+        }
+    }
+}
+
 /// The Bright switch, as the host shows it. Ids are saved in hosts' projects.
 #[derive(Enum, Debug, Clone, Copy, PartialEq)]
 pub(crate) enum BrightSwitch {
@@ -344,6 +396,7 @@ impl From<Style> for Archetype {
             Style::BoutiqueLead => Archetype::BoutiqueLead,
             Style::CaliforniaLead => Archetype::CaliforniaLead,
             Style::RectifiedLead => Archetype::RectifiedLead,
+            Style::BavarianLead => Archetype::BavarianLead,
         }
     }
 }
@@ -381,12 +434,13 @@ impl AmpKnobs {
     fn new(prefix: &str, style: Style) -> Self {
         let name = |n: &str| format!("{prefix}{n}");
         let chain = Chain::for_archetype(style.into());
+        let second = Chain::for_channel(style.into(), Channel::Second);
         let mut resonance = knob_at(&name("Resonance"), 0.0);
         if chain.power.depth.is_none() {
             resonance = resonance.hide();
         }
         let mut bright = EnumParam::new(name("Bright"), BrightSwitch::Off);
-        if chain.bright.is_none() {
+        if chain.bright.is_none() && second.bright.is_none() {
             bright = bright.hide();
         }
         let mut low_input = BoolParam::new(name("Low input"), false);
@@ -418,6 +472,78 @@ impl AmpKnobs {
     }
 }
 
+/// The knobs an amp's second channel has of its own.
+#[derive(Params)]
+struct ChannelKnobs {
+    #[id = "gain"]
+    gain: FloatParam,
+    #[id = "bass"]
+    bass: FloatParam,
+    #[id = "mid"]
+    mid: FloatParam,
+    #[id = "treble"]
+    treble: FloatParam,
+    #[id = "presence"]
+    presence: FloatParam,
+    #[id = "master"]
+    master: FloatParam,
+}
+
+impl ChannelKnobs {
+    fn new(name: &str) -> Self {
+        let own = |n: &str| knob(&format!("{name} {n}"));
+        Self {
+            gain: own("Gain"),
+            bass: own("Bass"),
+            mid: own("Mid"),
+            treble: own("Treble"),
+            presence: own("Presence"),
+            master: own("Master"),
+        }
+    }
+
+    /// The knob of `control`: no face binds one that is not here.
+    fn knob(&self, control: AmpControl) -> &FloatParam {
+        match control {
+            AmpControl::Bass => &self.bass,
+            AmpControl::Mid => &self.mid,
+            AmpControl::Treble => &self.treble,
+            AmpControl::Presence => &self.presence,
+            AmpControl::Master => &self.master,
+            AmpControl::Gain
+            | AmpControl::Resonance
+            | AmpControl::LeadDrive
+            | AmpControl::LeadMaster => &self.gain,
+        }
+    }
+}
+
+/// The same where the two channels share the tone controls.
+#[derive(Params)]
+struct GainAndMaster {
+    #[id = "gain"]
+    gain: FloatParam,
+    #[id = "master"]
+    master: FloatParam,
+}
+
+impl GainAndMaster {
+    fn new(name: &str) -> Self {
+        Self {
+            gain: knob(&format!("{name} Gain")),
+            master: knob(&format!("{name} Master")),
+        }
+    }
+
+    fn knob(&self, control: AmpControl) -> Option<&FloatParam> {
+        match control {
+            AmpControl::Gain => Some(&self.gain),
+            AmpControl::Master => Some(&self.master),
+            _ => None,
+        }
+    }
+}
+
 /// Output level every style starts from, in dB: each archetype's own output level
 /// ([`amp_core::Chain::level_db`]) already brings it to [`amp_core::OUTPUT_TARGET_LUFS`] at noon.
 const DEFAULT_OUTPUT_DB: f32 = 0.0;
@@ -445,11 +571,44 @@ struct AmpBlock {
     american_lead: AmpKnobs,
     #[nested(id_prefix = "boutique_lead", group = "Little Box")]
     boutique_lead: AmpKnobs,
+    /// Top Boost 30's and Plexi 59's channel switches, and their normal channels' volumes.
+    #[id = "chime_channel"]
+    chime_channel: BoolParam,
+    #[id = "chime_ch2_gain"]
+    chime_volume: FloatParam,
+    #[id = "crunch_channel"]
+    crunch_channel: BoolParam,
+    #[id = "crunch_ch2_gain"]
+    crunch_volume: FloatParam,
+    /// Lead 6160's channel switch, and its rhythm channel's knobs and Clean switch.
+    #[id = "modern_channel"]
+    modern_channel: BoolParam,
+    #[nested(id_prefix = "modern_ch2", group = "Lead 6160 Rhythm")]
+    modern_ch2: GainAndMaster,
+    #[id = "modern_ch2_clean"]
+    modern_clean: BoolParam,
+    /// Solo 100's channel switch, and its normal channel's knobs and Clean switch.
+    #[id = "american_lead_channel"]
+    american_channel: BoolParam,
+    #[nested(id_prefix = "american_lead_ch2", group = "Solo 100 Normal")]
+    american_ch2: GainAndMaster,
+    #[id = "american_lead_ch2_clean"]
+    american_clean: BoolParam,
+    /// Little Box's channel switch, and its channel 1's knobs.
+    #[id = "boutique_lead_channel"]
+    boutique_channel: BoolParam,
+    #[nested(id_prefix = "boutique_lead_ch2", group = "Little Box Channel 1")]
+    boutique_ch2: GainAndMaster,
     #[nested(id_prefix = "california_lead", group = "Landmark 2C+")]
     california_lead: AmpKnobs,
-    /// Landmark 2C+'s second gain pot and its five-band equalizer.
+    /// Landmark 2C+'s channel switch, the lead circuit's two knobs and the five-band equalizer.
+    #[id = "california_lead_channel"]
+    california_channel: BoolParam,
     #[id = "lead_drive"]
     lead_drive: FloatParam,
+    /// Not `lead_master`: that is Brit 800's Master.
+    #[id = "california_lead_volume"]
+    lead_master: FloatParam,
     #[id = "amp_eq80"]
     eq80: FloatParam,
     #[id = "amp_eq240"]
@@ -467,6 +626,29 @@ struct AmpBlock {
     vintage: BoolParam,
     #[id = "tube_rectifier"]
     tube_rectifier: BoolParam,
+    /// Double Recto's channel switch, and its orange channel's knobs and Clean switch.
+    #[id = "rectified_lead_channel"]
+    rectified_channel: BoolParam,
+    #[nested(id_prefix = "rectified_lead_ch2", group = "Double Recto Orange")]
+    rectified_ch2: ChannelKnobs,
+    #[id = "rectified_lead_ch2_clean"]
+    rectified_clean: BoolParam,
+    #[nested(id_prefix = "bavarian_lead", group = "Euphoria 101")]
+    bavarian_lead: AmpKnobs,
+    /// Euphoria 101's channel switches (clean instead of lead, red instead of blue), the clean
+    /// and red channels' knobs, and its Structure and Boost switches.
+    #[id = "bavarian_lead_channel"]
+    bavarian_channel: BoolParam,
+    #[id = "bavarian_lead_channel3"]
+    bavarian_red: BoolParam,
+    #[nested(id_prefix = "bavarian_lead_ch2", group = "Euphoria 101 Clean")]
+    bavarian_ch2: ChannelKnobs,
+    #[nested(id_prefix = "bavarian_lead_ch3", group = "Euphoria 101 Red")]
+    bavarian_ch3: GainAndMaster,
+    #[id = "bavarian_lead_structure"]
+    structure: BoolParam,
+    #[id = "bavarian_lead_boost"]
+    boost: BoolParam,
     #[id = "jumped"]
     jumped: BoolParam,
     /// The amp block on, or bypassed (the guitar passes clean).
@@ -488,8 +670,22 @@ impl AmpBlock {
             modern: AmpKnobs::new(prefix, Style::Modern),
             american_lead: AmpKnobs::new(prefix, Style::AmericanLead),
             boutique_lead: AmpKnobs::new(prefix, Style::BoutiqueLead),
+            chime_channel: BoolParam::new(name("Top Boost 30 Normal channel"), false),
+            chime_volume: knob(&name("Top Boost 30 Normal Volume")),
+            crunch_channel: BoolParam::new(name("Plexi 59 Normal channel"), false),
+            crunch_volume: knob(&name("Plexi 59 Volume II")),
+            modern_channel: BoolParam::new(name("Lead 6160 Rhythm channel"), false),
+            modern_ch2: GainAndMaster::new(&name("Lead 6160 Rhythm")),
+            modern_clean: BoolParam::new(name("Lead 6160 Rhythm clean"), false),
+            american_channel: BoolParam::new(name("Normal channel"), false),
+            american_ch2: GainAndMaster::new(&name("Normal")),
+            american_clean: BoolParam::new(name("Normal clean"), false),
+            boutique_channel: BoolParam::new(name("Channel 1"), false),
+            boutique_ch2: GainAndMaster::new(&name("Channel 1")),
             california_lead: AmpKnobs::new(prefix, Style::CaliforniaLead),
+            california_channel: BoolParam::new(name("Rhythm channel"), false),
             lead_drive: knob(&name("Lead Drive")),
+            lead_master: knob(&name("Lead Master")),
             eq80: band(0),
             eq240: band(1),
             eq750: band(2),
@@ -498,6 +694,16 @@ impl AmpBlock {
             rectified_lead: AmpKnobs::new(prefix, Style::RectifiedLead),
             vintage: BoolParam::new(name("Vintage"), false),
             tube_rectifier: BoolParam::new(name("Tube rectifier"), false),
+            rectified_channel: BoolParam::new(name("Orange channel"), false),
+            rectified_ch2: ChannelKnobs::new(&name("Orange")),
+            rectified_clean: BoolParam::new(name("Orange clean"), false),
+            bavarian_lead: AmpKnobs::new(prefix, Style::BavarianLead),
+            bavarian_channel: BoolParam::new(name("Euphoria 101 Clean channel"), false),
+            bavarian_red: BoolParam::new(name("Euphoria 101 Red channel"), false),
+            bavarian_ch2: ChannelKnobs::new(&name("Euphoria 101 Clean")),
+            bavarian_ch3: GainAndMaster::new(&name("Euphoria 101 Red")),
+            structure: BoolParam::new(name("Structure high"), false),
+            boost: BoolParam::new(name("Boost"), false),
             jumped: BoolParam::new(name("Jumped inputs"), false),
             amp_on: BoolParam::new(name("Amp"), true),
         }
@@ -516,6 +722,36 @@ impl AmpBlock {
             Style::BoutiqueLead => &self.boutique_lead,
             Style::CaliforniaLead => &self.california_lead,
             Style::RectifiedLead => &self.rectified_lead,
+            Style::BavarianLead => &self.bavarian_lead,
+        }
+    }
+
+    /// `style`'s second channel on, and its Clean switch. An amp with one channel, or without the
+    /// switch, ignores the Double Recto's ([`Chain::for_channel`]).
+    fn channel(&self, style: Style) -> [&BoolParam; 2] {
+        match style {
+            Style::Chime => [&self.chime_channel, &self.rectified_clean],
+            Style::Crunch => [&self.crunch_channel, &self.rectified_clean],
+            Style::Modern => [&self.modern_channel, &self.modern_clean],
+            Style::AmericanLead => [&self.american_channel, &self.american_clean],
+            Style::BoutiqueLead => [&self.boutique_channel, &self.rectified_clean],
+            Style::CaliforniaLead => [&self.california_channel, &self.rectified_clean],
+            Style::BavarianLead => [&self.bavarian_channel, &self.rectified_clean],
+            _ => [&self.rectified_channel, &self.rectified_clean],
+        }
+    }
+
+    /// The second channel's own knob; `None` where the two channels share it.
+    fn second(&self, style: Style, control: AmpControl) -> Option<&FloatParam> {
+        match style {
+            Style::Chime => (control == AmpControl::Gain).then_some(&self.chime_volume),
+            Style::Crunch => (control == AmpControl::Gain).then_some(&self.crunch_volume),
+            Style::Modern => self.modern_ch2.knob(control),
+            Style::AmericanLead => self.american_ch2.knob(control),
+            Style::BoutiqueLead => self.boutique_ch2.knob(control),
+            Style::RectifiedLead => Some(self.rectified_ch2.knob(control)),
+            Style::BavarianLead => Some(self.bavarian_ch2.knob(control)),
+            _ => None,
         }
     }
 
@@ -1096,6 +1332,35 @@ impl ReverbParams {
     }
 }
 
+/// One Split.
+#[derive(Params)]
+struct SplitParams {
+    #[id = "split_mode"]
+    mode: EnumParam<SplitType>,
+    #[id = "split_hz"]
+    crossover: FloatParam,
+    #[id = "split_l"]
+    left: FloatParam,
+    #[id = "split_r"]
+    right: FloatParam,
+}
+
+impl SplitParams {
+    /// `name` is the copy's: "Split", "Split 2".
+    fn new(name: &str) -> Self {
+        Self {
+            mode: EnumParam::new(format!("{name} mode"), SplitType::Sides),
+            crossover: frequency(
+                &format!("{name} crossover"),
+                split::DEFAULT_CROSSOVER_HZ,
+                split::CROSSOVER_HZ_RANGE,
+            ),
+            left: path_level(&format!("{name} level L")),
+            right: path_level(&format!("{name} level R")),
+        }
+    }
+}
+
 /// Parameter ids are stored in hosts' projects: never rename them. The first copy of each
 /// block keeps its ids from before there were copies; later copies are prefixed.
 #[derive(Params)]
@@ -1113,6 +1378,8 @@ struct AmpParams {
     /// Holds the output under full scale and tames sudden jumps ([`amp_core::OutputGuard`]).
     #[id = "protect"]
     protect: BoolParam,
+    #[id = "oversampling"]
+    oversampling: EnumParam<InternalRate>,
     #[nested]
     pedal: PedalParams,
     #[nested(id_prefix = "od2", group = "Overdrive 2")]
@@ -1176,6 +1443,10 @@ struct AmpParams {
     five_band: FiveBandParams,
     #[nested(id_prefix = "five2", group = "5-Band EQ 2")]
     five_band2: FiveBandParams,
+    #[nested(group = "Split")]
+    split: SplitParams,
+    #[nested(id_prefix = "split2", group = "Split 2")]
+    split2: SplitParams,
     #[nested]
     modulation: ModParams,
     #[nested(id_prefix = "mod2", group = "Modulation 2")]
@@ -1228,6 +1499,10 @@ struct AmpParams {
     /// the rack.
     #[persist = "grid"]
     grid: Arc<RwLock<String>>,
+    /// Which of the grid's blocks are stereo: the grid, `|` and [`Grid::encode_wiring`]. A
+    /// project from before leaves it as it was, about another grid: then it does not count.
+    #[persist = "wiring"]
+    wiring: Arc<RwLock<String>>,
     /// Which blocks are in the grid ([`Blocks`]), for the audio thread: set with the grid and
     /// in `activate`, after a project loads.
     blocks: Arc<AtomicU64>,
@@ -1362,6 +1637,8 @@ impl Default for AmpParams {
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             speaker_load: BoolParam::new("Speaker load", true),
             protect: BoolParam::new("Output protection", true),
+            // Each change fades the output out and in: not something to automate.
+            oversampling: EnumParam::new("Oversampling", InternalRate::Standard).non_automatable(),
             pedal: PedalParams::new("Overdrive"),
             pedal2: PedalParams::new("Overdrive 2"),
             pedal3: PedalParams::new("Overdrive 3"),
@@ -1420,6 +1697,8 @@ impl Default for AmpParams {
             eq2: EqParams::new("EQ 2"),
             five_band: FiveBandParams::new("5-Band EQ"),
             five_band2: FiveBandParams::new("5-Band EQ 2"),
+            split: SplitParams::new("Split"),
+            split2: SplitParams::new("Split 2"),
             modulation: ModParams::new("Modulation"),
             modulation2: ModParams::new("Modulation 2"),
             modulation3: ModParams::new("Modulation 3"),
@@ -1434,6 +1713,7 @@ impl Default for AmpParams {
             nam2_file: Arc::new(RwLock::new(String::new())),
             rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
             grid: Arc::new(RwLock::new(String::new())),
+            wiring: Arc::new(RwLock::new(String::new())),
             blocks: Arc::new(AtomicU64::new(Blocks::of(&Grid::default()))),
             route: Arc::new(Mutex::new(Grid::default())),
             row0_level: path_level("Main level"),
@@ -1542,12 +1822,17 @@ impl AmpParams {
     /// thread: it reads [`AmpParams::blocks`].
     fn grid(&self) -> Grid {
         let text = self.grid.read().unwrap_or_else(|e| e.into_inner());
-        Grid::decode(&text)
+        let wiring = self.wiring.read().unwrap_or_else(|e| e.into_inner());
+        let wiring = wiring.split_once('|').filter(|(grid, _)| *grid == *text);
+        Grid::decode_wired(&text, wiring.map_or("", |(_, wiring)| wiring))
             .unwrap_or_else(|| Grid::from_rack_bits(self.rack.load(Ordering::Relaxed)))
     }
 
     fn set_grid(&self, grid: Grid) {
-        *self.grid.write().unwrap_or_else(|e| e.into_inner()) = grid.encode();
+        let text = grid.encode();
+        let wiring = format!("{text}|{}", grid.encode_wiring());
+        *self.grid.write().unwrap_or_else(|e| e.into_inner()) = text;
+        *self.wiring.write().unwrap_or_else(|e| e.into_inner()) = wiring;
         self.blocks.store(Blocks::of(&grid), Ordering::Relaxed);
         *self.route.lock().unwrap_or_else(|e| e.into_inner()) = grid;
     }
@@ -1566,7 +1851,7 @@ impl AmpParams {
         let style = amp.style.value();
         let k = amp.knobs(style);
         let knob = |param: &FloatParam| param.value() / 10.0;
-        Controls {
+        let controls = Controls {
             archetype: style.into(),
             gain: knob(&k.gain),
             bass: knob(&k.bass),
@@ -1580,16 +1865,46 @@ impl AmpParams {
             jumped: amp.jumped.value(),
             vintage: amp.vintage.value(),
             tube_rectifier: amp.tube_rectifier.value(),
+            structure: amp.structure.value(),
+            boost: amp.boost.value(),
             resonance: knob(&k.resonance),
             lead_drive: knob(&amp.lead_drive),
+            lead_master: knob(&amp.lead_master),
             eq_db: amp.eq_bands().map(|p| p.value()),
             bright: k.bright.value().into(),
             low_input: k.low_input.value(),
             overdrive: OverdriveControls::default(),
             amp_on: amp.amp_on.value() && self.has_block(BlockKind::Amp, copy),
             gate: self.gate(),
+            channel: Channel::Main,
         }
-        .without_absent_knobs()
+        .without_absent_knobs();
+        let [second, clean] = amp.channel(style).map(BoolParam::value);
+        let channel = controls
+            .archetype
+            .channel(second, clean, amp.bavarian_red.value());
+        if channel == Channel::Main {
+            return controls;
+        }
+        if channel == Channel::Third {
+            return Controls {
+                channel,
+                gain: knob(&amp.bavarian_ch3.gain),
+                master: knob(&amp.bavarian_ch3.master),
+                ..controls
+            };
+        }
+        let own = |control, shared| amp.second(style, control).map_or(shared, knob);
+        Controls {
+            channel,
+            gain: own(AmpControl::Gain, controls.gain),
+            bass: own(AmpControl::Bass, controls.bass),
+            mid: own(AmpControl::Mid, controls.mid),
+            treble: own(AmpControl::Treble, controls.treble),
+            presence: own(AmpControl::Presence, controls.presence),
+            master: own(AmpControl::Master, controls.master),
+            ..controls
+        }
     }
 
     fn pedal_controls(&self, copy: usize) -> OverdriveControls {
@@ -1737,6 +2052,23 @@ impl AmpParams {
         }
     }
 
+    fn split_params(&self, copy: usize) -> &SplitParams {
+        match copy {
+            0 => &self.split,
+            _ => &self.split2,
+        }
+    }
+
+    fn split_controls(&self, copy: usize) -> SplitControls {
+        let s = self.split_params(copy);
+        SplitControls {
+            mode: s.mode.value().into(),
+            crossover_hz: s.crossover.value(),
+            left_db: s.left.value(),
+            right_db: s.right.value(),
+        }
+    }
+
     /// For one of the rig's convolvers ([`CAB_STAGES`]).
     fn cab_filter_controls(&self, stage: usize) -> FilterControls {
         let f = match stage.checked_sub(CABS) {
@@ -1769,6 +2101,7 @@ impl AmpParams {
         RigControls {
             gate: self.gate(),
             input_db: self.input_db.value(),
+            oversampling: self.oversampling.value().into(),
             pedals: std::array::from_fn(|i| self.pedal_controls(i)),
             amps: std::array::from_fn(|i| self.amp_controls(i)),
             cabs_on: std::array::from_fn(|i| match i.checked_sub(CABS) {
@@ -1790,6 +2123,7 @@ impl AmpParams {
             eqs: std::array::from_fn(|i| self.eq_block_controls(i)),
             tones: std::array::from_fn(|i| self.tone_controls(i)),
             five_bands: std::array::from_fn(|i| self.five_band_controls(i)),
+            splits: std::array::from_fn(|i| self.split_controls(i)),
             eq: self.eq(),
             filters: self.filters(),
             paths: [
@@ -1827,13 +2161,9 @@ impl Plugin for AmpPlugin {
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
     // A guitar is mono. On a stereo track (or the app on a two-input interface) one channel,
-    // chosen with Input channel, is processed and copied to every output.
+    // chosen with Input channel, is processed. The first layout is the default: hosts name the
+    // plugin after it (Reaper adds "(mono)"), so it is the stereo one.
     const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[
-        AudioIOLayout {
-            main_input_channels: NonZeroU32::new(1),
-            main_output_channels: NonZeroU32::new(1),
-            ..AudioIOLayout::const_default()
-        },
         AudioIOLayout {
             main_input_channels: NonZeroU32::new(2),
             main_output_channels: NonZeroU32::new(2),
@@ -1843,6 +2173,11 @@ impl Plugin for AmpPlugin {
         AudioIOLayout {
             main_input_channels: NonZeroU32::new(1),
             main_output_channels: NonZeroU32::new(2),
+            ..AudioIOLayout::const_default()
+        },
+        AudioIOLayout {
+            main_input_channels: NonZeroU32::new(1),
+            main_output_channels: NonZeroU32::new(1),
             ..AudioIOLayout::const_default()
         },
     ];
@@ -2032,6 +2367,27 @@ mod tests {
     use amp_ir::{AMPS, DELAYS, PEDALS, REVERBS};
 
     #[test]
+    fn hosts_see_a_stereo_plugin_that_also_runs_in_mono() {
+        let layouts = AmpPlugin::AUDIO_IO_LAYOUTS.iter().map(|l| {
+            let count = |n: Option<NonZeroU32>| n.map_or(0, NonZeroU32::get);
+            (count(l.main_input_channels), count(l.main_output_channels))
+        });
+        assert_eq!(layouts.collect::<Vec<_>>(), [(2, 2), (1, 2), (1, 1)]);
+    }
+
+    #[test]
+    fn the_wiring_counts_only_for_the_grid_it_was_saved_with() {
+        let p = AmpParams::default();
+        let grid = Grid::decode_wired("g1;3;io;y0,d0,r0;1-1:m0", "w1;d0:br").unwrap();
+        p.set_grid(grid);
+        assert_eq!(p.grid(), grid);
+        // An older version edits the project: it saves its grid and leaves the wiring.
+        *p.grid.write().unwrap() = "g1;2;io;d0,r0".into();
+        assert_eq!(p.grid(), Grid::decode("g1;2;io;d0,r0").unwrap());
+        assert_eq!(p.grid().encode_wiring(), "w1;r0:bb");
+    }
+
+    #[test]
     fn the_modulation_type_list_has_its_final_length_and_reserved_slots_play_safely() {
         assert_eq!(ModType::variants().len(), 16);
         let reserved = ModType::from_index(15);
@@ -2101,6 +2457,7 @@ mod tests {
             &p.amp.boutique_lead,
             &p.amp.california_lead,
             &p.amp.rectified_lead,
+            &p.amp.bavarian_lead,
         ] {
             assert_eq!(k.output_db.value(), 0.0);
         }
@@ -2137,7 +2494,37 @@ mod tests {
             "rectified_lead_gain",
             "vintage",
             "amp2_tube_rectifier",
+            "bavarian_lead_gain",
+            "bavarian_lead_resonance",
+            "bavarian_lead_channel",
+            "bavarian_lead_channel3",
+            "bavarian_lead_ch2_presence",
+            "amp2_bavarian_lead_ch3_master",
+            "bavarian_lead_structure",
+            "bavarian_lead_boost",
+            "rectified_lead_channel",
+            "rectified_lead_ch2_gain",
+            "rectified_lead_ch2_clean",
+            "amp2_rectified_lead_ch2_master",
             "lead_drive",
+            "lead_master",
+            "california_lead_volume",
+            "chime_channel",
+            "amp2_chime_ch2_gain",
+            "crunch_channel",
+            "crunch_ch2_gain",
+            "modern_channel",
+            "modern_ch2_gain",
+            "amp2_modern_ch2_master",
+            "modern_ch2_clean",
+            "american_lead_channel",
+            "american_lead_ch2_gain",
+            "american_lead_ch2_master",
+            "american_lead_ch2_clean",
+            "boutique_lead_channel",
+            "boutique_lead_ch2_gain",
+            "amp2_boutique_lead_ch2_master",
+            "california_lead_channel",
             "amp_eq80",
             "amp2_amp_eq6600",
             "boutique_bright",
@@ -2232,6 +2619,7 @@ mod tests {
             "five2_five_on",
             "mod4_mod_mix",
             "protect",
+            "oversampling",
             "nam_on",
             "nam_in",
             "nam2_nam_out",

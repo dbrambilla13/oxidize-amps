@@ -28,6 +28,7 @@ const HEAT: f32 = 0.5;
 const HEAT_SECONDS: f32 = 0.7;
 
 /// The driven speaker. Built off the audio thread; `process` and `reset` are real-time safe.
+#[derive(Clone)]
 pub struct Cone {
     push: f32,
     makeup: f32,

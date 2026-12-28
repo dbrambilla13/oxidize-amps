@@ -17,9 +17,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use amp_core::{Archetype, Calibration, SimCab};
+use amp_core::{Archetype, Calibration, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
+use amp_ui_egui::OVERSAMPLING_HINT;
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use eframe::egui::{self, RichText};
 
@@ -87,8 +88,8 @@ struct App {
     metronome: amp_ui_egui::MetronomeWindow,
     /// When to reopen the audio streams after stopping them on a settings change.
     pending_restart: Option<Instant>,
-    /// Meter readings in dBFS, falling slowly.
-    meters: (f32, f32),
+    /// Meter readings in dBFS, falling slowly: the input, then the output's left and right.
+    meters: (f32, [f32; 2]),
     /// The audio callback's CPU load, falling slowly after a peak.
     cpu: f32,
     /// Which copy of each block bindings refer to.
@@ -113,6 +114,7 @@ struct Selected {
     eq: usize,
     tone: usize,
     five_band: usize,
+    split: usize,
 }
 
 impl App {
@@ -138,7 +140,7 @@ impl App {
             tuner: amp_ui_egui::TunerWindow::default(),
             metronome: amp_ui_egui::MetronomeWindow::default(),
             pending_restart: None,
-            meters: (-90.0, -90.0),
+            meters: (-90.0, [-90.0; 2]),
             cpu: 0.0,
             selected: Selected::default(),
             presets: Some(amp_ui_egui::PresetBar::new(amp_ir::preset_dir())),
@@ -281,7 +283,9 @@ impl App {
         // Peak hold with a fall of about 20 dB a second at 20 frames a second.
         let fall = amp_ui::theme::meter::FALL_DB;
         self.meters.0 = db(inp).max(self.meters.0 - fall);
-        self.meters.1 = db(out).max(self.meters.1 - fall);
+        for (level, peak) in self.meters.1.iter_mut().zip(out) {
+            *level = db(peak).max(*level - fall);
+        }
         let load = self.shared.take_load();
         self.cpu = load.max(self.cpu - amp_ui::theme::meter::LOAD_FALL);
     }
@@ -457,6 +461,14 @@ impl App {
                     });
                 ui.end_row();
             });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            caption(ui, "OVERSAMPLING");
+            for (i, rate) in (0..).zip(Oversampling::ALL) {
+                ui.selectable_value(&mut self.settings.amp.oversampling, i, rate.name());
+            }
+            caption(ui, OVERSAMPLING_HINT);
+        });
         // A device with fewer channels than the saved choice: fall back to the first.
         if a.input_channel >= in_channels {
             a.input_channel = 0;
@@ -532,16 +544,16 @@ impl Host for App {
         let modulation = amp.modulation(sel.modulation);
         let sim = &amp.sim_cabs[sel.sim_cab];
         match binding {
-            Binding::Amp(control) => match control {
-                AmpControl::Gain => k.gain / 10.0,
-                AmpControl::Bass => k.bass / 10.0,
-                AmpControl::Mid => k.mid / 10.0,
-                AmpControl::Treble => k.treble / 10.0,
-                AmpControl::Presence => k.presence / 10.0,
-                AmpControl::Master => k.master / 10.0,
-                AmpControl::Resonance => k.resonance / 10.0,
-                AmpControl::LeadDrive => model.lead_drive / 10.0,
-            },
+            Binding::Amp(AmpControl::LeadDrive) => model.lead_drive / 10.0,
+            Binding::Amp(AmpControl::LeadMaster) => model.lead_master / 10.0,
+            Binding::Amp(control) => k.knob(control) / 10.0,
+            Binding::Channel => f32::from(u8::from(model.second().on)),
+            Binding::SecondClean => f32::from(u8::from(model.second().clean)),
+            Binding::Second(control) => model.second().knobs.knob(control) / 10.0,
+            Binding::Third => f32::from(u8::from(model.bavarian_lead_ch3.on)),
+            Binding::ThirdKnob(control) => model.bavarian_lead_ch3.knobs.knob(control) / 10.0,
+            Binding::Structure => f32::from(u8::from(model.structure)),
+            Binding::Boost => f32::from(u8::from(model.boost)),
             Binding::AmpEq(i) => binding.scale().travel(model.eq_db[amp_eq_band(i)]),
             Binding::Output => binding.scale().travel(k.output_db),
             Binding::SpeakerLoad => f32::from(u8::from(amp.speaker_load)),
@@ -621,6 +633,10 @@ impl Host for App {
             Binding::ReverbDecay => reverb.decay / 10.0,
             Binding::ReverbTone => reverb.tone / 10.0,
             Binding::ReverbMix => reverb.mix / 10.0,
+            Binding::SplitMode => f32::from(u8::from(amp.splits[sel.split].frequency)),
+            Binding::SplitCrossover => binding.scale().travel(amp.splits[sel.split].crossover_hz),
+            Binding::SplitLeft => binding.scale().travel(amp.splits[sel.split].left_db),
+            Binding::SplitRight => binding.scale().travel(amp.splits[sel.split].right_db),
             Binding::PathLevel(row) => amp
                 .paths
                 .get(row as usize)
@@ -644,21 +660,27 @@ impl Host for App {
         let knob = (value * 10.0).clamp(0.0, 10.0);
         let on = value > 0.5;
         match binding {
+            Binding::Amp(AmpControl::LeadDrive) => amp.model_mut(sel.amp).lead_drive = knob,
+            Binding::Amp(AmpControl::LeadMaster) => amp.model_mut(sel.amp).lead_master = knob,
             Binding::Amp(control) => {
-                let model = amp.model_mut(sel.amp);
-                if control == AmpControl::LeadDrive {
-                    model.lead_drive = knob;
+                if let Some(k) = amp.model_mut(sel.amp).knobs_mut().knob_mut(control) {
+                    *k = knob;
                 }
-                let k = model.knobs_mut();
-                match control {
-                    AmpControl::Gain => k.gain = knob,
-                    AmpControl::Bass => k.bass = knob,
-                    AmpControl::Mid => k.mid = knob,
-                    AmpControl::Treble => k.treble = knob,
-                    AmpControl::Presence => k.presence = knob,
-                    AmpControl::Master => k.master = knob,
-                    AmpControl::Resonance => k.resonance = knob,
-                    AmpControl::LeadDrive => {}
+            }
+            Binding::Channel => amp.model_mut(sel.amp).second_mut().on = on,
+            Binding::SecondClean => amp.model_mut(sel.amp).second_mut().clean = on,
+            Binding::Third => amp.model_mut(sel.amp).bavarian_lead_ch3.on = on,
+            Binding::ThirdKnob(control) => {
+                let third = &mut amp.model_mut(sel.amp).bavarian_lead_ch3;
+                if let Some(k) = third.knobs.knob_mut(control) {
+                    *k = knob;
+                }
+            }
+            Binding::Structure => amp.model_mut(sel.amp).structure = on,
+            Binding::Boost => amp.model_mut(sel.amp).boost = on,
+            Binding::Second(control) => {
+                if let Some(k) = amp.model_mut(sel.amp).second_mut().knobs.knob_mut(control) {
+                    *k = knob;
                 }
             }
             Binding::AmpEq(i) => {
@@ -767,6 +789,12 @@ impl Host for App {
             Binding::ReverbDecay => amp.reverb_mut(sel.reverb).decay = knob,
             Binding::ReverbTone => amp.reverb_mut(sel.reverb).tone = knob,
             Binding::ReverbMix => amp.reverb_mut(sel.reverb).mix = knob,
+            Binding::SplitMode => amp.splits[sel.split].frequency = on,
+            Binding::SplitCrossover => {
+                amp.splits[sel.split].crossover_hz = binding.scale().plain(value)
+            }
+            Binding::SplitLeft => amp.splits[sel.split].left_db = binding.scale().plain(value),
+            Binding::SplitRight => amp.splits[sel.split].right_db = binding.scale().plain(value),
             Binding::PathLevel(row) => {
                 if let Some(p) = amp.paths.get_mut(row as usize) {
                     p.level_db = binding.scale().plain(value);
@@ -795,6 +823,7 @@ impl Host for App {
             BlockKind::Eq => self.selected.eq = copy,
             BlockKind::Tone => self.selected.tone = copy,
             BlockKind::FiveBand => self.selected.five_band = copy,
+            BlockKind::Split => self.selected.split = copy,
             BlockKind::Reverb => self.selected.reverb = copy,
         }
     }
@@ -923,6 +952,20 @@ fn meter(ui: &mut egui::Ui, label: &str, level: f32) {
     caption(ui, label);
 }
 
+/// The output's two sides, left above right, in the space of one meter.
+fn stereo_meter(ui: &mut egui::Ui, label: &str, levels: [f32; 2]) {
+    let size = egui::vec2(112.0, 31.0);
+    ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Max), |ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 3.0);
+        for (side, level) in ["L", "R"].into_iter().zip(levels) {
+            let row = egui::vec2(size.x, 14.0);
+            let layout = egui::Layout::right_to_left(egui::Align::Center);
+            ui.allocate_ui_with_layout(row, layout, |ui| meter(ui, side, level));
+        }
+    });
+    caption(ui, label);
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -1008,7 +1051,7 @@ impl eframe::App for App {
                         }
                         ui.add_space(12.0);
                         amp_ui_egui::limit_lamp(ui, self.shared.levels.take_held());
-                        meter(ui, "OUT", self.meters.1);
+                        stereo_meter(ui, "OUT", self.meters.1);
                         ui.add_space(8.0);
                         meter(ui, "IN", self.meters.0);
                         ui.add_space(12.0);
@@ -1119,7 +1162,7 @@ mod tests {
             tuner: amp_ui_egui::TunerWindow::default(),
             metronome: amp_ui_egui::MetronomeWindow::default(),
             pending_restart: None,
-            meters: (-90.0, -90.0),
+            meters: (-90.0, [-90.0; 2]),
             cpu: 0.0,
             selected: Selected::default(),
             presets: None,
