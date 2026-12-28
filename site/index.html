@@ -46,6 +46,7 @@
     <div class="version" id="version">
       <span>Free download · <a href="https://github.com/dbrambilla13/oxidize-amps/releases">all versions</a></span>
     </div>
+    <p class="follow" id="follow" role="status"><strong hidden>Your download is starting.</strong> <span>New versions and fixes are announced on Reddit: <a href="https://www.reddit.com/r/oxidizeamps/" target="_blank" rel="noopener">follow r/oxidizeamps</a></span></p>
     <figure class="shot">
       <img src="rack.png" width="1624" height="344" alt="Oxidize Amps window: overdrive, amp, cabinet, delay and reverb blocks between In and Out">
       <figcaption>The plugin window: the chain of blocks between In and Out.</figcaption>
@@ -134,6 +135,14 @@
   const first = document.getElementById(win ? "dl-win" : "dl-mac");
   first.classList.add("primary");
   first.parentNode.prepend(first);
+
+  // After a download click, bring the Reddit invitation forward.
+  first.parentNode.addEventListener("click", (e) => {
+    if (!e.target.closest(".btn")) return;
+    const follow = document.getElementById("follow");
+    follow.classList.add("on");
+    follow.querySelector("strong").hidden = false;
+  });
 
   // The latest release: version, date and notes. Without it (offline, no release yet) the page
   // keeps its static links.

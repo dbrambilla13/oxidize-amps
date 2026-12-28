@@ -37,6 +37,9 @@ header.top { display: flex; justify-content: space-between; align-items: center;
 .btn.primary:hover { background: var(--amber); color: var(--bg); }
 .version { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-top: 14px; }
 .version a { color: var(--muted); }
+.follow { font-size: 15px; color: #c4c4c4; margin: 18px 0 0; }
+.follow.on { max-width: 560px; border: 1px solid var(--amber); border-radius: 12px; background: var(--panel); padding: 16px 20px; }
+.follow.on strong { display: block; color: var(--text); font-size: 17px; }
 
 figure.shot { margin: 48px 0 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #000; }
 figure.shot img { display: block; width: 100%; height: auto; }
