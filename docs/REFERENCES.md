@@ -52,14 +52,20 @@ Valve Wizard, DC cathode follower ([dccf](https://valvewizard.co.uk/dccf.html)):
 
 ## Power pentodes
 
-Koren, from LiveSPICE `Tubes.xml`, compared with ours:
+The 6L6GC and EL84 are fitted to the curves of their datasheets (`DESIGN.md`, "Power amp"), all on
+drtube.com: [JJ 6L6GC](https://www.drtube.com/datasheets/6l6gc-jj2003.pdf),
+[JJ EL84](https://www.drtube.com/datasheets/el84-jj2003.pdf), [Philips EL84, 1969](https://www.drtube.com/datasheets/el84-philips1969.pdf),
+[Tung-Sol 5881, 1962](https://www.drtube.com/datasheets/5881-tungsol1962.pdf) and
+[Svetlana SV6L6GC](https://www.drtube.com/datasheets/6l6gc-sed1996.pdf).
+
+Koren, from LiveSPICE `Tubes.xml`, compared with what we used until December 2026:
 
 | Tube | mu | ex | kg1 | kp | kvb | Note |
 | --- | --- | --- | --- | --- | --- | --- |
-| 6L6GC (ours, original Koren) | 8.7 | 1.35 | 1460 | 48 | 12 | |
-| 6L6GC-JJ | 13.94 | 1.063 | 320.2 | 33.2 | 29.6 | to try |
-| EL84 (ours) | 19.0 | 1.35 | 600 | 200 | 30 | |
-| EL84-JJ | 19.56 | 1.35 | 593 | 131.34 | 17.5 | to try |
+| 6L6GC (ours before, original Koren) | 8.7 | 1.35 | 1460 | 48 | 12 | |
+| 6L6GC-JJ | 13.94 | 1.063 | 320.2 | 33.2 | 29.6 | |
+| EL84 (ours before) | 19.0 | 1.35 | 600 | 200 | 30 | |
+| EL84-JJ | 19.56 | 1.35 | 593 | 131.34 | 17.5 | |
 | EL34-JJ | 11.55 | 1.35 | 650.2 | 51.85 | 25.4 | we use Ayumi |
 | 6V6GTA | 10.7 | 1.31 | 1672 | 41.16 | 12.7 | |
 | 6550 | 7.9 | 1.35 | 890 | 60 | 24 | |
@@ -139,7 +145,7 @@ plugin), Neural DSP's Matchless DC-30 (not published), papers using only plugins
 
 1. **DBR-202: source impedance at the grid.** It concerns every amp. The quick test improves the 5150, JCM800 and TW and moves the asymmetry towards the NAMs.
 2. **DBR-203: calibration tests** against the Ampbooks and Valve Wizard values. Includes checking the cathode follower's grid current.
-3. **DBR-204: Koren JJ sets** for 6L6GC and EL84, on the Clean and the Chime.
+3. **DBR-204: 6L6GC and EL84.** Done: fitted to the datasheets' curves instead of Koren's JJ sets.
 4. **DBR-193: Clean, Chime and Lead fitted to the NAMs.** The fits are under way: 27.7 → 15.9, 49.5 → 15.7 and 32.8 → 11.5.
 5. **DBR-177: soft cutoff** (island effect). Koren cuts at −4.4 V, real data go beyond −4 V with a rounded knee.
 6. **DBR-198, DBR-305: inverter with memory.** Done: both grids' capacitors and the load of the power tubes (`DESIGN.md`, "Power amp"). After Macak and Schimmel (DAFx-11; EURASIP 2011, doi 10.1155/2011/629309), who keep the next stage as a block's load, and Aiken, *The Long Tail Pair*, on the second grid's capacitor.

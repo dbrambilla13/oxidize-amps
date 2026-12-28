@@ -14,9 +14,9 @@
 //!   capacitors of its two grids charge on loud notes and move its bias.
 //! - Each side's coupling capacitor charges when its power grids draw current, which shifts the
 //!   bias after a loud passage (blocking) and recovers through the bias resistor.
-//! - The pentodes are in `pentode.rs` (Ayumi's model for the EL34). Their plates swing against the load reflected through an
-//!   ideal centre-tapped transformer, `Raa / 4` per half; when a plate falls to the knee the
-//!   current stops growing and the output flattens.
+//! - The pentodes are in `pentode.rs`, fitted to their datasheets' curves. Their plates swing
+//!   against the load reflected through an ideal centre-tapped transformer, `Raa / 4` per half;
+//!   when a plate falls to the knee the current stops growing and the output flattens.
 //! - Fixed bias holds a set idle current; cathode bias lets the shared cathode voltage rise with
 //!   the average current, so the stage compresses on long loud notes.
 //! - Feedback takes the output back to the phase inverter in the same sample, solved with the
@@ -1605,6 +1605,33 @@ mod tests {
     }
 
     #[test]
+    fn fitted_tubes_match_ngspice_static_transfer() {
+        // `ngspice -b spice/push_pull_fitted.cir`: the Clean's 6L6GCs and the Chime's EL84s.
+        for (values, bias, points) in [
+            (
+                PowerValues::AMERICAN_CLEAN,
+                -57.33499389004375,
+                [4.4529, 7.2093, 18.7004, 34.8053, 203.1887],
+            ),
+            (
+                PowerValues::BRITISH_CHIME,
+                -10.61185794701952,
+                [0.0000, 40.2032, 189.3946, 285.1908, 299.3562],
+            ),
+        ] {
+            let amp = PowerAmp::new(values, SR);
+            let (supply, k) = values.idle();
+            assert!((supply - k - bias).abs() < 1e-6, "{supply} {k}");
+            for (a, want) in [0.0, 1.0, 5.0, 10.0, 40.0].into_iter().zip(points) {
+                let load = (4.0 / values.raa, 0.0);
+                let grids = [supply + a, supply - a];
+                let (got, _) = amp.solve_output(grids, k, 0.0, amp.screen_v, load);
+                assert!((got - want).abs() < 0.01, "a = {a}: {got} vs {want}");
+            }
+        }
+    }
+
+    #[test]
     fn feedback_lowers_the_gain_by_its_design_value() {
         for values in [PowerValues::BRITISH_CRUNCH, PowerValues::AMERICAN_CLEAN] {
             let mut with = PowerAmp::new(values, SR);
@@ -1903,7 +1930,7 @@ mod tests {
                 "{}",
                 amp.b_plus()
             );
-            sine(&mut amp, 5.0, 100.0, 0.2, 0.5);
+            sine(&mut amp, 10.0, 100.0, 0.2, 0.5);
             let sag = values.b_plus - amp.b_plus();
             assert!((3.0..60.0).contains(&sag), "{values:?}: {sag} V");
             sine(&mut amp, 0.0, 100.0, 0.3, 0.5);

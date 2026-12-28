@@ -1,0 +1,33 @@
+* Static push-pull output stages with the fitted 6L6GC and EL84 of amp-core/src/pentode.rs
+* (the American Clean's and the British Chime's, PowerValues), as push_pull.cir does for the EL34:
+* two tubes per side, grids at the idle bias +/- a, plates on an ideal centre-tapped transformer
+* reflecting Raa/4 per half, screens on their supply (the engine has no screen resistor here).
+* Va, Vb, Vs are from the cathode. The Twin's second pair is 25% weaker (`mismatch`).
+* Run: ngspice -b spice/push_pull_fitted.cir
+
+.func ikl(vg,vp,vs) {pwr(vs/34.14*ln(1+exp(34.14*(1/10.479+(vg+vp/73.701)/vs))),1.4278)/614.98*(1-0.42561*exp(-20.328*vp/vs))}
+.func offl(vg,vp,vs) {ikl(vg,vp,vs)*0.952423*(1-exp(-vp/4.0264))+1e-15}
+.func liml(vp) {0.0041218*vp+1e-15}
+.func ipl(vg,vp,vs) {offl(vg,max(vp,0),vs)*pwr(1+pwr(offl(vg,max(vp,0),vs)/liml(max(vp,0)),8),-0.125)}
+
+.func ike(vg,vp,vs) {pwr(vs/140.8*ln(1+exp(140.8*(1/20.608+(vg+vp/394.13)/vs))),1.3796)/193.36*(1-0.52367*exp(-7.3039*vp/vs))}
+.func offe(vg,vp,vs) {ike(vg,vp,vs)*0.907132*(1-exp(-vp/1.6354))+1e-15}
+.func lime(vp) {0.007472*vp+1e-15}
+.func ipe(vg,vp,vs) {offe(vg,max(vp,0),vs)*pwr(1+pwr(offe(vg,max(vp,0),vs)/lime(max(vp,0)),8),-0.125)}
+
+
+.param bl=-57.33499389004375 be=-10.61185794701952 k=10.61185794701952
+va a 0 dc 0
+bl 0 l i = 2*(ipl(bl+v(a), 460-v(l), 450) - 0.75*ipl(bl-v(a), 460+v(l), 450))
+rl l 0 500
+be 0 e i = 2*(ipe(be+v(a), 330-k-v(e), 320-k) - ipe(be-v(a), 330-k+v(e), 320-k))
+re e 0 1000
+
+.control
+foreach a 0 1 5 10 40
+  alter va dc = $a
+  op
+  print v(l) v(e)
+end
+.endc
+.end

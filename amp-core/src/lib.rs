@@ -67,7 +67,7 @@ pub use nam::{Nam, NamControls, WaveNet};
 pub use overdrive::{Overdrive, OverdriveControls, OverdriveKind, OverdriveValues, ToneShape};
 pub use oversample::{Factor, Oversampler, Oversampling};
 pub use pedal::Pedal;
-pub use pentode::{Ayumi, Koren, Pentode};
+pub use pentode::{Ayumi, Fitted, Pentode};
 pub use power::{Bias, Depth, PowerAmp, PowerValues, Presence, Speaker, Transformer};
 pub use protect::{Guarded, OutputGuard};
 pub use resample::Resampler;
