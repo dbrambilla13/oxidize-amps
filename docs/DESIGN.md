@@ -394,7 +394,10 @@ The first stage takes the guitar without a coupling capacitor.
   [el34world](https://el34world.com/charts/Schematics/files/Peavey/5150_evh.pdf)); until December
   2026 it had typical values. In order:
   - V1A (220k, 1.82k ∥ 1 µF) through 22 nF and 470k ∥ 2.2 nF into the 1M Pre Gain, with 1 nF and 1M
-    from its top to its wiper and 1M to ground (`VolumeValues::r_top_wiper`, `r_top_ground`);
+    from its top to its wiper and 1M to ground (`VolumeValues::r_top_wiper`, `r_top_ground`). The drawing
+    says 1M **5%A**, twice as low at noon as the usual audio pot, and so does the rhythm channel's
+    (`Taper::Audio`): a 1992 one captured at Gain 2 to 10 follows that curve, not the 10% one used until
+    December 2026;
   - V1B (100k) behind 470k; V2A, the cold clipper (39k unbypassed), behind 470k / 1M, its plate
     loaded by 1 nF; V2B (220k) behind 220k;
   - V5B (220k, 2.2k unbypassed) behind **1M / 100k**, a loss of 21 dB between two saturated stages;
@@ -406,7 +409,11 @@ The first stage takes the guitar without a coupling capacitor.
   - Post Gain, then V3A (68k, 3.3k ∥ 4.7 nF), a gain stage before the inverter (`Chain::recovery`).
 
   A plate that works into a load has the two in parallel as `ra`, with the `b_plus` that keeps its
-  operating point. The drawing prints no voltages: 456, 328 and 311 V come from its dropping
+  operating point: V2A, a 97k source near cutoff, loses 2.2 dB into 330k. The same load is still missing on
+  other amps (Rectified Lead's cold clipper 2.2 dB, British Lead's 1.5, Boutique Crunch 1.1, the rest
+  under 1): with it the Rectified Lead's Vintage and the Bavarian Lead's red move away from their captures
+  by 7 to 9%, so it waits for what it uncovers there. Left out too: V5A's 22 nF in the feedback loop, which
+  takes 1.5 dB of its swing on hard notes. The drawing prints no voltages: 456, 328 and 311 V come from its dropping
   resistors (4k, 22k, 10k) and the tubes' own currents. `drive_db` is not fitted: it undoes the
   stack's normalisation (−15.8 dB) and adds the 470k / 33k loss (−23.7 dB), so volts are the
   original's. Our Master curve is steeper than its pot: Master 5 is its Post Gain at about 3.
@@ -1247,7 +1254,7 @@ does not click. It runs at the oversampled rate: no bilinear warping in the audi
 | Driven by | first triode's plate (38k) | cathode follower (1k, ideal for now) | cathode follower (1k, ideal for now) |
 | Position | between the two stages | after the two stages | after the two stages |
 
-Log taper: 10% of the resistance at noon. Load: 1M, on the Chime 440k.
+Log taper: 10% of the resistance at noon (`Taper::Audio` for a pot of another curve, given as on a drawing: 5%A). Load: 1M, on the Chime 440k.
 
 The position matters as much as the values. On the American Clean the tone stack's loss
 (−20 to −32 dB at noon, depending on frequency) comes before the second stage, so it stays

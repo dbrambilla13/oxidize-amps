@@ -131,6 +131,8 @@ impl Param {
                         Taper::Linear => 1.0,
                         Taper::Log => 81.0,
                         Taper::Curve(b) => b,
+                        // The curve with the same noon.
+                        Taper::Audio(noon) => (1.0 / noon - 1.0).powi(2),
                     })
             }
             Param::Mismatch => Some(p.mismatch),

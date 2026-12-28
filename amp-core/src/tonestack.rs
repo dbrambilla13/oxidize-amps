@@ -42,6 +42,9 @@ pub enum Taper {
     /// An audio taper with its own curve: `(b^k - 1) / (b - 1)` of the resistance at `k`, where
     /// `Log` is `b` = 81. Flatter for a smaller `b`.
     Curve(f64),
+    /// An audio taper as pots are made, two tracks of ink: this fraction of the resistance at
+    /// noon, reached slowly, then a straight line to the end. A drawing's "5%A" is 0.05.
+    Audio(f64),
 }
 
 impl Taper {
@@ -51,6 +54,8 @@ impl Taper {
             Taper::Linear => k,
             Taper::Log => Taper::Curve(81.0).fraction(k),
             Taper::Curve(b) => (b.powf(k) - 1.0) / (b - 1.0),
+            Taper::Audio(noon) if k < 0.5 => noon * (2.0 * k).powf(1.75),
+            Taper::Audio(noon) => noon + (1.0 - noon) * (2.0 * k - 1.0),
         }
     }
 }
@@ -779,6 +784,10 @@ mod tests {
         // A smaller base is flatter: more of the resistance at noon, the same at the ends.
         assert!(Taper::Curve(8.0).fraction(0.5) > 0.25);
         assert!((Taper::Curve(8.0).fraction(1.0) - 1.0).abs() < 1e-12);
+        // Two tracks: a 5%A pot is at 5% where they meet, and still goes from end to end.
+        let pot = Taper::Audio(0.05);
+        assert_eq!([0.0, 0.5, 1.0].map(|k| pot.fraction(k)), [0.0, 0.05, 1.0]);
+        assert!((pot.fraction(0.4999) - 0.05).abs() < 1e-4);
     }
 
     /// The Presence branch's trapezoidal model against the analog circuit, and the knob's reach.
