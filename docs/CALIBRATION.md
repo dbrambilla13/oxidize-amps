@@ -164,8 +164,9 @@ votes of a channel, of an amp's channels. A channel with no capture has no vote 
 
 The scale is frozen: with other values the votes would not compare with the old ones. Every vote but
 CPU repeats exactly; CPU moves by about 2 points from run to run and depends on the machine, so take both
-runs on the same one. Leave out `modern.set`: it is a 5150 II, not the circuit of the Lead 6160. A full
-run takes about 5 minutes on 4 cores.
+runs on the same one. Use the manifests in `nam/sets-2026-12-28/` of the project files:
+102 captures, every channel but the British Crunch's normal one; `modern.set`, a 5150 II and so not the circuit of
+the Lead 6160, is already left out. A full run takes about 13 minutes on 4 cores.
 
 How far to trust it: given two captures of one amp and two of different amps, tone votes the first
 pair higher 83 % of the time, distortion 73 %, dynamics 67 % (chance is 50 %). Distortion is the least
@@ -208,7 +209,7 @@ puts both on Pre EQ 2 with Boost or Structure H (the two are too alike to tell a
 and Input +12 dB: 13.5 (blue) and 17.5 (red). `drive_db` and feedback gain 0.3 on blue and 1.6 on red,
 in opposite directions, so the drawing's values and the assumed ones stay. Open: on small signals blue
 has 4 to 6 dB too much from 80 to 125 Hz; on a guitar red is 5 dB too bright at 12.8 kHz. The
-clean channel has no capture.
+clean channel had no capture then.
 
 The same amp's orange channel (`rectifiedlead-orange-vintage.set`, `rectifiedlead-orange-clean.set`: the
 `channel second` and `channel second-clean` keywords): one calibrated capture of each mode, knobs
@@ -223,13 +224,13 @@ hand on small-signal level and response: mean 21.5 at Gain 2, 6 and 10, with 5 t
 50 Hz. California Lead's rhythm channel (`californialead-rhythm.set`): three calibrated captures of the
 1984 head, two clean and one at the edge, knobs and equalizer partly fitted: mean 20.0. Its `drive_db`
 hardly matters there (−6.5 or −3.5 within 0.3), so it stays the lead channel's. American Lead's normal
-channel has no captures: it is the drawing's values, unchecked.
+channel had no captures then: it is the drawing's values.
 
 Modern High Gain's rhythm channel: two block letter captures without knobs (`grnHG`, `grnLG`, taken
 as Crunch and Clean) made through something that cuts the highs, so not a set to score. The difference
 between them cancels that, and is the drawing's Crunch against Clean within 0.6 dB from 80 Hz to 2 kHz
 (Bright off), at 10 dB less because of the unknown Pre Gains. British Crunch's and British
-Chime's normal channels have no captures: the drawings' values, unchecked.
+Chime's normal channels had no captures then: the drawings' values, unchecked.
 
 December 2026, Modern High Gain from the factory drawing (`modern-block.set`): one calibrated capture
 of a 1993 5150 with its knobs published (9.5 dBu → Input +10.29 dB; its Post 2 is our Master 4.2).
@@ -237,6 +238,25 @@ Nothing fitted. `compare` distance on the test signal, before → after: 17.9 �
 6, 17.2 → 11.7 at 3 (`docs/DESIGN.md`, "Resonance, Depth, Thump, Excursion"). Harmonics gain the most (11 → 5 dB);
 our small-signal highs above 2.5 kHz stay 6–13 dB too strong. `modern.set` is a 5150 II, another
 circuit, with inputs tuned on the old model: its score goes from 18.8 to 22.3.
+
+28 December 2026, 61 more captures (`sets-2026-12-28/`, where each manifest says its author, amp, load and what is
+estimated). No circuit value was fitted to them; where the knobs are not published they were fitted once and
+frozen, so those tone votes are generous. An input level that is not declared is taken as 12 dBu (Input +12.8 dB), as the NAM
+block does. Votes against the original, on c983fed:
+
+| Channel | Captures added | Vote |
+| --- | --- | --- |
+| Chime, normal | AC30CH, a modern circuit: Volume 2, five Cut positions | 16 |
+| Clean | 1992 Twin reissue at Volume 5 and 8, declared level | 30 and 37 |
+| Crunch | JCM 800 1959, whole amp, Volume 1 to 6; the four older ones, of a preamp only, are out | 12 |
+| Boutique | clone of the Express at Volume 1 and 7, declared level | 38 |
+| Modern High Gain, lead / crunch / clean | 6505 1992 Original (declared level) and a 1992 5150 | 19 / 15 / 5 |
+| American Lead, overdrive / crunch / clean | SLO-100 reissue, declared level, knobs fitted | 42 / 33 / 61 |
+| California Lead, lead / rhythm | two more Mark IIC+ heads, knobs fitted | 23 / 53 |
+| Bavarian Lead, blue / clean / red | a second 101B | 23 / 17 / 37 |
+
+On Modern High Gain's lead channel the two authors agree with each other within 1 to 2 dB from 315 Hz to 6.3 kHz, and
+the model is off from both the same way: about 10 dB too much at 125 to 250 Hz and too bright above 2.5 kHz.
 
 The captures, their renders, the DI and the manifests live in the project files (`nam/`),
 outside the repository. Alongside the numbers, a few renders to listen to always help.
