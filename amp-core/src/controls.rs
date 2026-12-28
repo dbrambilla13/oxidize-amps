@@ -15,6 +15,31 @@ impl Bright {
     pub const ALL: [Self; 3] = [Self::Off, Self::Mild, Self::Full];
 }
 
+/// Which of the amp's channels plays ([`crate::Chain::for_channel`]). On archetypes with only one
+/// it is always the main one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Channel {
+    /// The one the archetype is named after.
+    #[default]
+    Main,
+    Second,
+    /// The second one with its mode switch on Clean, where it has one.
+    SecondClean,
+    /// The Bavarian Lead's red channel.
+    Third,
+}
+
+impl Channel {
+    /// From a panel's two switches: which channel, and the second one's mode.
+    pub fn from_switches(second: bool, clean: bool) -> Self {
+        match (second, clean) {
+            (false, _) => Self::Main,
+            (true, false) => Self::Second,
+            (true, true) => Self::SecondClean,
+        }
+    }
+}
+
 /// The controls every archetype shares.
 ///
 /// Knobs are normalised to `0.0..=1.0` (a real amp's 0–10); each archetype maps them onto its own
@@ -22,6 +47,8 @@ impl Bright {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Controls {
     pub archetype: Archetype,
+    /// The knobs here are this channel's: hosts keep the other's and send them when it changes.
+    pub channel: Channel,
     /// Preamp drive.
     pub gain: f32,
     pub bass: f32,
@@ -46,6 +73,8 @@ pub struct Controls {
     pub resonance: f32,
     /// The second gain pot, on archetypes with one ([`crate::Chain::lead_drive`]).
     pub lead_drive: f32,
+    /// The lead channel's own volume before the Master, on the same archetypes.
+    pub lead_master: f32,
     /// The amp's own five-band equalizer, in dB ([`crate::Chain::eq`]).
     pub eq_db: [f32; crate::AMP_EQ_BANDS],
     /// The switch that puts a capacitor across the Gain pot ([`crate::Chain::bright`]).
@@ -56,6 +85,10 @@ pub struct Controls {
     /// Rectify with tubes instead of diodes, on archetypes with the switch
     /// ([`crate::PowerValues::tube_rectifier`]).
     pub tube_rectifier: bool,
+    /// The Bavarian Lead's Structure switch on High: more gain and lows in the second lead stage.
+    pub structure: bool,
+    /// The Bavarian Lead's gain boost ([`crate::Chain::for_controls`]).
+    pub boost: bool,
     /// Plug into the low-sensitivity input ([`crate::Chain::low_input`]).
     pub low_input: bool,
     /// The overdrive pedal in front of the amp.
@@ -70,6 +103,7 @@ impl Default for Controls {
     fn default() -> Self {
         Self {
             archetype: Archetype::default(),
+            channel: Channel::Main,
             gain: 0.5,
             bass: 0.5,
             mid: 0.5,
@@ -82,10 +116,13 @@ impl Default for Controls {
             jumped: false,
             resonance: 0.0,
             lead_drive: 0.5,
+            lead_master: 0.5,
             eq_db: [0.0; crate::AMP_EQ_BANDS],
             bright: Bright::Off,
             vintage: false,
             tube_rectifier: false,
+            structure: false,
+            boost: false,
             low_input: false,
             overdrive: OverdriveControls::default(),
             amp_on: true,
@@ -114,6 +151,12 @@ impl Controls {
                 master: 0.5,
                 ..self
             },
+            // Their other amp's knobs: the red channel uses the network they turn.
+            Archetype::BavarianLead => Self {
+                lead_drive: 0.5,
+                lead_master: 0.5,
+                ..self
+            },
             _ => self,
         }
     }
@@ -129,6 +172,7 @@ impl Controls {
             presence: knob(self.presence),
             master: knob(self.master),
             lead_drive: knob(self.lead_drive),
+            lead_master: knob(self.lead_master),
             eq_db: self.eq_db.map(|db| {
                 if db.is_nan() {
                     0.0

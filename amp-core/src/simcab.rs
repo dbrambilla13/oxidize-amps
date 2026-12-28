@@ -19,6 +19,7 @@ use realfft::num_complex::Complex;
 
 use crate::cab::{Cabinet, to_unity};
 use crate::cone::Cone;
+use crate::power;
 
 /// Speed of sound, m/s.
 const C: f64 = 343.0;
@@ -177,7 +178,7 @@ struct Speaker {
     /// How that changes with the place, dB more at the edge and less at the centre: the parts of
     /// the cone that move against each other. Empty where no measured cone has told.
     moving: &'static [Bell],
-    /// Rated power (datasheets; those of the Neo 50 and the Silver 50 are estimates).
+    /// Rated power (datasheets; that of the Silver 50 is an estimate).
     watts: f64,
 }
 
@@ -187,17 +188,17 @@ const SPEAKER_NAMES: [&str; 10] = [
     "British 75",
     "Alnico 15",
     "American 50",
-    "Neo 50",
+    "Neo 100",
     "Silver 50",
     "Cream 65",
     "Black 200",
     "Shadow 90",
 ];
 
-/// Reference speakers: Celestion G12M, Vintage 30, G12T-75 and Blue, Jensen C12N, a generic
-/// modern neodymium one, the Oxford 12T6 of early-70s American combos, Celestion G12M-65,
-/// Electro-Voice EVM12L and the Celestion C90 of Californian combos. Fitted to measured IRs,
-/// except the neodymium one (an estimate).
+/// Reference speakers: Celestion G12M, Vintage 30, G12T-75 and Blue, Jensen C12N and
+/// Tornado Special Edition (neodymium), the Oxford 12T6 of early-70s American combos, Celestion G12M-65,
+/// Electro-Voice EVM12L and the Celestion C90 of Californian combos. All
+/// fitted to measured IRs.
 const SPEAKERS: [Speaker; 10] = [
     Speaker {
         fs: 76.0,
@@ -430,21 +431,57 @@ const SPEAKERS: [Speaker; 10] = [
         watts: 50.0,
     },
     Speaker {
-        fs: 80.0,
-        qts: 0.66,
-        vas: 65.0,
+        fs: 85.4,
+        qts: 0.99,
+        vas: 34.7,
         voice: &[
-            (580.0, 3.5, 0.43),
-            (1200.0, 2.0, 0.18),
-            (2250.0, 6.0, 0.25),
-            (3950.0, 4.0, 0.23),
-            (7300.0, -4.5, 0.2),
+            (660.0, 3.0, 0.39),
+            (1180.0, -1.0, 0.33),
+            (2350.0, 9.5, 0.41),
+            (4450.0, 5.0, 0.29),
+            (6700.0, -11.0, 0.23),
         ],
-        top_hz: 9700.0,
-        slope: 1.7,
-        ripple: &BREAKUP,
-        moving: &[],
-        watts: 50.0,
+        top_hz: 10_600.0,
+        slope: 1.5,
+        ripple: &[
+            (890.0, 7.0, 0.03),
+            (990.0, -4.0, 0.055),
+            (1210.0, 1.5, 0.055),
+            (1760.0, -1.5, 0.04),
+            (2125.0, 2.5, 0.022),
+            (2250.0, 1.5, 0.022),
+            (2425.0, -1.5, 0.03),
+            (2600.0, 2.0, 0.022),
+            (2925.0, -2.0, 0.055),
+            (3275.0, 3.5, 0.03),
+            (4000.0, -1.5, 0.022),
+            (4375.0, -2.0, 0.04),
+            (4975.0, 4.0, 0.04),
+            (5575.0, -3.0, 0.03),
+            (6350.0, -2.0, 0.03),
+            (7125.0, 2.5, 0.015),
+            (7550.0, 2.0, 0.075),
+            (8000.0, 2.0, 0.015),
+            (8475.0, -1.5, 0.022),
+            (8725.0, -7.0, 0.03),
+            (9675.0, 3.0, 0.055),
+            (10_850.0, -2.0, 0.022),
+        ],
+        moving: &[
+            (1320.0, -2.0, 0.022),
+            (1610.0, 1.5, 0.055),
+            (1950.0, 3.0, 0.015),
+            (2675.0, -3.5, 0.04),
+            (3000.0, 3.0, 0.055),
+            (3475.0, -3.0, 0.03),
+            (4550.0, -1.5, 0.04),
+            (5350.0, -3.0, 0.022),
+            (5675.0, 3.5, 0.015),
+            (7025.0, 6.0, 0.03),
+            (7775.0, -6.0, 0.04),
+            (8875.0, 6.0, 0.03),
+        ],
+        watts: 100.0,
     },
     Speaker {
         fs: 54.0,
@@ -501,54 +538,54 @@ const SPEAKERS: [Speaker; 10] = [
     },
     Speaker {
         fs: 75.0,
-        qts: 1.04,
-        vas: 75.0,
+        qts: 1.25,
+        vas: 76.0,
         voice: &[
-            (880.0, 5.0, 0.28),
-            (1100.0, -2.5, 0.46),
-            (2650.0, 4.5, 0.32),
-            (5125.0, 9.0, 0.45),
-            (7200.0, -12.5, 0.17),
+            (390.0, -4.5, 0.65),
+            (1470.0, -4.0, 0.27),
+            (2700.0, 4.0, 0.38),
+            (4750.0, 7.5, 0.35),
+            (7250.0, -10.0, 0.17),
         ],
-        top_hz: 7250.0,
-        slope: 1.4,
+        top_hz: 6500.0,
+        slope: 1.5,
         ripple: &[
-            (970.0, 5.0, 0.1),
-            (1080.0, -2.5, 0.015),
-            (1240.0, 3.0, 0.03),
-            (1320.0, -3.0, 0.022),
+            (950.0, 2.0, 0.075),
+            (1080.0, -2.0, 0.015),
+            (1260.0, 3.5, 0.015),
+            (1320.0, -2.0, 0.015),
+            (1340.0, -1.5, 0.015),
             (1380.0, 1.5, 0.015),
-            (1460.0, -5.0, 0.055),
-            (1570.0, 2.0, 0.022),
-            (1680.0, 6.0, 0.04),
-            (2225.0, 4.5, 0.14),
-            (2425.0, -2.0, 0.04),
-            (2675.0, 2.5, 0.03),
-            (2875.0, -1.5, 0.04),
-            (3325.0, 5.0, 0.14),
-            (3575.0, -2.5, 0.022),
+            (1460.0, -3.5, 0.04),
+            (1680.0, 4.5, 0.03),
+            (1890.0, -1.5, 0.055),
+            (2225.0, 1.5, 0.04),
+            (2450.0, -1.0, 0.04),
+            (2675.0, 1.0, 0.022),
+            (2825.0, -2.5, 0.022),
+            (2950.0, -1.0, 0.015),
+            (3275.0, 2.5, 0.04),
             (3950.0, -2.0, 0.015),
-            (4300.0, 2.0, 0.1),
-            (4425.0, -2.0, 0.022),
-            (5275.0, -2.0, 0.055),
-            (5825.0, 1.0, 0.03),
-            (7250.0, -2.0, 0.04),
-            (7900.0, 1.5, 0.055),
-            (9650.0, -2.5, 0.14),
+            (4425.0, -1.5, 0.022),
+            (6550.0, 1.0, 0.022),
+            (7125.0, -1.5, 0.04),
+            (8250.0, 3.0, 0.022),
+            (10_250.0, -2.5, 0.03),
+            (11_500.0, 1.5, 0.04),
         ],
         moving: &[
-            (1060.0, 2.5, 0.022),
-            (1210.0, -6.0, 0.14),
-            (1240.0, 5.0, 0.022),
-            (1480.0, -4.5, 0.04),
-            (1640.0, 5.0, 0.04),
-            (1810.0, -2.0, 0.04),
-            (2125.0, 3.0, 0.075),
-            (2825.0, 2.5, 0.14),
-            (2875.0, 3.0, 0.022),
-            (5350.0, -3.0, 0.14),
-            (6850.0, -2.5, 0.055),
-            (7650.0, 4.0, 0.03),
+            (1060.0, 4.0, 0.03),
+            (1140.0, -4.5, 0.04),
+            (1260.0, 3.0, 0.022),
+            (1320.0, -4.5, 0.015),
+            (1480.0, -5.0, 0.03),
+            (1640.0, 6.0, 0.04),
+            (1810.0, -3.5, 0.04),
+            (2875.0, 5.0, 0.022),
+            (4975.0, -2.5, 0.03),
+            (6825.0, -4.0, 0.04),
+            (7550.0, 4.5, 0.03),
+            (8375.0, 3.5, 0.022),
         ],
         watts: 65.0,
     },
@@ -1018,6 +1055,16 @@ impl SimCab {
         usual * 2f64.powf(f64::from(self.get(SimControl::Volume) - 5.0) / 5.0)
     }
 
+    /// The impedance it loads the power amp with.
+    /// shortcut: two curves, by the back alone; one per speaker and box when their electrical data
+    /// are in (DBR-305, step 5).
+    pub fn load(&self) -> power::Speaker {
+        match self.choice(SimControl::Back) {
+            0 => power::Speaker::CLOSED_4X12,
+            _ => power::Speaker::OPEN_BACK,
+        }
+    }
+
     /// The speaker's resonance in its box, Hz, and its Q.
     fn resonance(&self) -> (f64, f64) {
         let (count, inches, litres, _) = BOXES[self.choice(SimControl::Box)];
@@ -1193,6 +1240,16 @@ mod tests {
             to_db(sum.norm())
         };
         level(hz) - level(300.0)
+    }
+
+    #[test]
+    fn the_back_chooses_the_load() {
+        let mut cab = SimCab::default();
+        assert_eq!(cab.load(), power::Speaker::CLOSED_4X12);
+        for back in [1.0, 2.0] {
+            cab.set(SimControl::Back, back);
+            assert_eq!(cab.load(), power::Speaker::OPEN_BACK);
+        }
     }
 
     #[test]

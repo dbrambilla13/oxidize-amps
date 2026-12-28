@@ -8,7 +8,7 @@ the Mac accept it. There is also a standalone app: see the end.
 The simplest way: download **Oxidize-Amps-macOS.zip** from the website
 (https://oxidizeamps.app/) or from the GitHub releases, open it and double-click
 **Install Oxidize Amps.command**. It installs the already built plugin and app, removes the
-quarantine and downloads the four IRs: no Rust, no account. If the Mac does not open it, in
+quarantine: no Rust, no account. If the Mac does not open it, in
 the Terminal type `bash ` (with the space), drag the file in and press Return.
 
 To update to the latest published version, from the Terminal:
@@ -29,7 +29,7 @@ makes it with `bash packaging/macos/pack.sh` and puts it on Google Drive, for ex
 1. Download the zip and open it: the `amp-sim-…` folder comes out.
 2. Double-click **Install Oxidize Amps.command**. The Terminal opens and does everything:
    the first time it installs Rust and the Xcode tools, then builds plugin and app on your
-   Mac, installs them and downloads the four IRs.
+   Mac and installs them.
 3. If the Mac does not open it ("unidentified developer"): open the Terminal, type `bash `
    (with the space), drag in the file **Install Oxidize Amps.command** and press Return.
 
@@ -37,12 +37,12 @@ To update: download the new package and double-click again. Builds stay in
 `~/Library/Caches/amp-sim/target`, so later runs only rebuild what changed. The folders of
 old packages can be deleted.
 
-An internet connection is needed: Rust, the libraries and the IRs are downloaded from public
+An internet connection is needed: Rust and the libraries are downloaded from public
 addresses, with no sign-in.
 
 ## Installing with the script and GitHub
 
-`packaging/macos/install.sh` installs or updates the plugin, the app and the four free IRs in
+`packaging/macos/install.sh` installs or updates the plugin and the app in
 one go. It builds plugin and app on your Mac from the code of `main`: the first time it
 installs Rust and the Xcode tools and takes a few minutes, later much less. The GitHub builds
 are no longer used by default, because GitHub Actions' macOS minutes ran out and cost money.
@@ -81,7 +81,7 @@ options:
 - `--ci` downloads the latest green build from GitHub Actions instead of building: someone
   must have started the **macOS VST3** workflow by hand (**Run workflow**) in the last 30
   days.
-- `--no-app`, `--no-vst3` and `--no-irs` skip a part.
+- `--no-app` and `--no-vst3` skip a part.
 
 If the first time a window opens for Xcode's command line tools, install them and run the
 script again.
@@ -120,33 +120,18 @@ signed by Apple.
 3. **FX** on the track: add **VST3: Oxidize Amps (Oxidize Amps)**. Its window opens: the
    chain of blocks between In and Out (see the [user guide](https://oxidizeamps.app/guide.html)).
    Reaper's **UI** button switches to the generic view.
-4. The cabinet is in the plugin: pick the IR in the cabinet block (see below). If you use a
-   real cabinet after the plugin, switch the cabinet block off.
+4. The cabinet is in the plugin: the Cab block simulates one (or load your own IR in an IR
+   block, see below). If you use a real cabinet after the plugin, switch the cabinet block off.
 5. **Settings › Device**: a 64 or 128 sample buffer keeps latency low. If you hear clicks,
    go to 128 or 256.
 
-## Cabinet IRs
+## Your own IRs
 
-Without a cabinet the sound is harsh. The plugin and the app read the IRs (`.wav` files) from
-the folder **Music › Oxidize Amps › IR** (`~/Music/Oxidize Amps/IR`), which they create
-themselves: the **Folder** button in the window opens it in the Finder. Put in the IRs you
-like, then press **↻** and pick the file in the menu. The choice is saved with the project;
-the first time the plugin takes the folder's first file. IRs longer than 0.5 s are cut.
-
-`install.sh` downloads four free IRs, one per style (repository `fnpngn/IR`), with names
-that say style and cabinet:
-
-| Style | IR | Cabinet |
-| --- | --- | --- |
-| Top Boost 30 | `Chime - Vox AC30.wav` | Vox AC30 2x12 (DYNAX) |
-| Blackface Twin | `Clean - Fender Twin Reverb.wav` | Fender Twin Reverb 2x12 (DYNAX) |
-| Plexi 59 | `Crunch - Marshall 1960AHW.wav` | Marshall 1960AHW 4x12, Greenback (DYNAX) |
-| Brit 800 | `Lead - 4x12 V30.wav` | British 4x12 with Vintage 30 (SMG) |
-| Wreck Express | `Crunch - Marshall 1960AHW.wav` | the same as the Crunch, until we choose one of its own |
-| Lead 6160 | `Lead - 4x12 V30.wav` | the same as the Lead (4x12 with Vintage 30) |
-
-They die away in a few milliseconds and let the notes' attack through. The Allure IRs
-downloaded by earlier versions stay in the folder: they can be deleted.
+No IR comes with Oxidize Amps: the Cab block simulates a cabinet. To use IRs you own, put them
+in the IR block's folder: **Music › Oxidize Amps › IR** (`~/Music/Oxidize Amps/IR`), which the
+plugin and the app create themselves. The **Folder** button in the window opens it in the
+Finder. Press **Rescan** and pick the file in the menu. IRs longer than 0.5 s are cut. IRs
+that earlier versions downloaded stay in the folder: you can delete them.
 
 The plugin's cabinet adds no latency. You can still use **ReaVerb** after the plugin (with
 the cabinet off): **Add › File**, **Wet** only, **ZL** on.
@@ -199,7 +184,7 @@ loudness shared by all styles (−18 LUFS). It acts only when you press it.
 
 ## Standalone app
 
-To play without Reaper: the amp and the cabinet (see "Cabinet IRs") between the audio
+To play without Reaper: the amp and the cabinet (see "Your own IRs") between the audio
 interface's input and output, with its own audio settings like amp simulator apps. The
 install script installs it together with the plugin; by hand:
 
@@ -231,5 +216,6 @@ At the top of the window the green line says what is open (sample rate, buffer, 
 devices and channels), or in red why the audio does not start. The **In** and **Out** meters
 show the signal: if **In** does not move while you play, the chosen input is not the
 guitar's (or the microphone permission is missing); if **In** moves and you hear nothing,
-check **Outputs** and the interface's volume. **In** should reach about −12 dB on hard
+check **Outputs** and the interface's volume. **Out** shows left (L) and right (R), equal
+while the chain is mono. **In** should reach about −12 dB on hard
 picks: adjust the interface's gain.

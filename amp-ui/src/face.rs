@@ -110,10 +110,12 @@ pub enum AmpControl {
     Resonance,
     /// The second gain pot, on amps with one.
     LeadDrive,
+    /// The lead channel's own volume, on the same amps.
+    LeadMaster,
 }
 
 impl AmpControl {
-    pub const ALL: [AmpControl; 8] = [
+    pub const ALL: [AmpControl; 9] = [
         AmpControl::Gain,
         AmpControl::Bass,
         AmpControl::Mid,
@@ -122,6 +124,7 @@ impl AmpControl {
         AmpControl::Master,
         AmpControl::Resonance,
         AmpControl::LeadDrive,
+        AmpControl::LeadMaster,
     ];
 }
 
@@ -131,6 +134,19 @@ impl AmpControl {
 pub enum Binding {
     /// One of the chosen amp's knobs.
     Amp(AmpControl),
+    /// Which of the amp's two channels plays ([`amp_core::Channel`]).
+    Channel,
+    /// One of the second channel's own knobs, Gain to Master.
+    Second(AmpControl),
+    /// The second channel's mode switch on Clean.
+    SecondClean,
+    /// The third channel instead of the main one ([`amp_core::Channel::Third`]).
+    Third,
+    /// One of the third channel's own knobs, Gain and Master.
+    ThirdKnob(AmpControl),
+    /// The Bavarian Lead's Structure switch on High, and its gain boost.
+    Structure,
+    Boost,
     /// The chosen amp's Output, in dB: its place in the level the amps share.
     Output,
     /// Both channels of a 1959-style amp fed together.
@@ -227,6 +243,11 @@ pub enum Binding {
     ReverbDecay,
     ReverbTone,
     ReverbMix,
+    /// The Split block: by side or by frequency, where it cuts, and each path's level.
+    SplitMode,
+    SplitCrossover,
+    SplitLeft,
+    SplitRight,
     /// A path's level where it merges: row 0 is the main row, at Out.
     PathLevel(u8),
     /// A path's pan, where it reaches Out.
@@ -356,6 +377,11 @@ impl Binding {
             Binding::ModMix => modulation.mix,
             Binding::ModVolume => modulation.volume,
             Binding::Jumped
+            | Binding::Channel
+            | Binding::SecondClean
+            | Binding::Third
+            | Binding::Structure
+            | Binding::Boost
             | Binding::Bright
             | Binding::Vintage
             | Binding::TubeRectifier
@@ -379,7 +405,9 @@ impl Binding {
             | Binding::ToneOn
             | Binding::FiveBandOn
             | Binding::ReverbOn
-            | Binding::ReverbType => 0.0,
+            | Binding::ReverbType
+            | Binding::SplitMode => 0.0,
+            Binding::SplitCrossover => s.travel(amp_core::split::DEFAULT_CROSSOVER_HZ),
             Binding::SimCab(c) => s.travel(c.default_value()),
             Binding::ReverbDecay => amp_core::ReverbControls::default().decay,
             Binding::ReverbTone => amp_core::ReverbControls::default().tone,
@@ -400,6 +428,8 @@ impl Binding {
             | Binding::EqBand(_)
             | Binding::EqLevel => s.travel(0.0),
             Binding::Amp(_)
+            | Binding::Second(_)
+            | Binding::ThirdKnob(_)
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
@@ -408,7 +438,7 @@ impl Binding {
             | Binding::ToneMid
             | Binding::ToneTreble
             | Binding::ToneLevel => 0.5,
-            Binding::PathLevel(_) => s.travel(0.0),
+            Binding::PathLevel(_) | Binding::SplitLeft | Binding::SplitRight => s.travel(0.0),
             Binding::PathPan(_) => 0.5,
         }
     }
@@ -417,6 +447,8 @@ impl Binding {
         use amp_core::{delay, filters, gate};
         match self {
             Binding::Amp(_)
+            | Binding::Second(_)
+            | Binding::ThirdKnob(_)
             | Binding::PedalDrive
             | Binding::PedalTone
             | Binding::PedalBass
@@ -436,6 +468,11 @@ impl Binding {
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
+            Binding::Channel => Scale::Steps(&["Main", "Second"]),
+            Binding::SecondClean => Scale::Steps(&["Drive", "Clean"]),
+            Binding::Third => Scale::Steps(&["Main", "Third"]),
+            Binding::Structure => Scale::Steps(&["Structure L", "Structure H"]),
+            Binding::Boost => Scale::Steps(&["Boost off", "Boost on"]),
             Binding::LowInput => Scale::Steps(&["Hi", "Lo"]),
             Binding::Vintage => Scale::Steps(&["Modern", "Vintage"]),
             Binding::TubeRectifier => Scale::Steps(&["Diodes", "Tubes"]),
@@ -463,6 +500,12 @@ impl Binding {
                 }
             }
             Binding::ReverbType => Scale::Steps(&REVERB_NAMES),
+            Binding::SplitMode => Scale::Steps(&["L / R", "Frequency"]),
+            Binding::SplitCrossover => Scale::Log {
+                min: amp_core::split::CROSSOVER_HZ_RANGE.0,
+                max: amp_core::split::CROSSOVER_HZ_RANGE.1,
+                unit: "Hz",
+            },
             Binding::PedalType => Scale::Steps(&PEDAL_NAMES),
             Binding::DelayKind => Scale::Steps(&DELAY_KINDS),
             Binding::ModKind => Scale::Steps(&MOD_KINDS),
@@ -532,7 +575,7 @@ impl Binding {
                 max: filters::LOW_PASS_HZ_RANGE.1,
                 unit: "Hz",
             },
-            Binding::PathLevel(_) => Scale::Linear {
+            Binding::PathLevel(_) | Binding::SplitLeft | Binding::SplitRight => Scale::Linear {
                 min: amp_core::mix::LEVEL_DB_RANGE.0,
                 max: amp_core::mix::LEVEL_DB_RANGE.1,
                 unit: "dB",
@@ -598,6 +641,10 @@ pub enum ControlKind {
     Toggle,
     /// A row of named positions ([`Scale::Steps`]); a click picks one.
     Choice,
+    /// Two or three named positions ([`Scale::Steps`]) as a rocker switch: a box with a lever on
+    /// the chosen slot, the names stacked beside it, top to bottom. The rect is the box's height
+    /// at ten units a position, from its left edge to the end of the names.
+    Switch,
     /// The same choice as a drop-down menu showing the current name.
     Menu,
     /// A pedal's footswitch: a click flips its binding.
@@ -636,6 +683,10 @@ pub struct Control {
     pub inverted: bool,
     /// The positions of its list a [`ControlKind::Menu`] offers; empty for all.
     pub offers: &'static [usize],
+    /// The names of a [`ControlKind::Choice`] or [`ControlKind::Switch`]'s positions as this amp
+    /// prints them, left to right or top to bottom;
+    /// empty for the binding's own.
+    pub names: &'static [&'static str],
 }
 
 impl Control {
@@ -647,6 +698,7 @@ impl Control {
             binding: Some(binding),
             inverted: false,
             offers: &[],
+            names: &[],
         }
     }
 
@@ -665,6 +717,7 @@ impl Control {
             binding: None,
             inverted: false,
             offers: &[],
+            names: &[],
         }
     }
 
@@ -677,6 +730,19 @@ impl Control {
 
     pub const fn offering(self, offers: &'static [usize]) -> Self {
         Self { offers, ..self }
+    }
+
+    pub const fn named(self, names: &'static [&'static str]) -> Self {
+        Self { names, ..self }
+    }
+
+    /// The scale of its positions: by its own names if it has any, else the binding's.
+    pub fn steps(&self) -> Option<Scale> {
+        if self.names.is_empty() {
+            self.binding.map(Binding::scale)
+        } else {
+            Some(Scale::Steps(self.names))
+        }
     }
 
     /// The value shown on the face, from the binding's value.

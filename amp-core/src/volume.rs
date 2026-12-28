@@ -67,9 +67,18 @@ pub struct VolumeValues {
     /// The other channel's mixer resistor and capacitor, to ground through its volume at zero.
     pub r_other: f64,
     pub c_other: f64,
+    /// From the top of the pot to ground, with `mixer_first`; infinite for none.
+    pub r_shunt: f64,
     /// The mixer sits between the coupling capacitor and the top of the pot (JCM800 2203)
     /// instead of after the wiper; `r_other` and `c_other` then load the wiper.
     pub mixer_first: bool,
+    /// With `mixer_first`: resistors from the top of the pot to its wiper and to ground, infinite
+    /// for none. The first flattens the pot's curve.
+    pub r_top_wiper: f64,
+    pub r_top_ground: f64,
+    /// With `mixer_first`: a second resistor and capacitor, in parallel, before the mixer's.
+    /// Not together with `normal`, whose node it uses.
+    pub pre_mix: Option<(f64, f64)>,
     /// The normal channel, when the inputs are jumped. Its volume follows the same knob.
     pub normal: Option<NormalChannel>,
 }
@@ -89,7 +98,11 @@ impl VolumeValues {
         c_mix: 470e-12,
         r_other: 470e3,
         c_other: 470e-12,
+        r_shunt: f64::INFINITY,
         mixer_first: false,
+        r_top_wiper: f64::INFINITY,
+        r_top_ground: f64::INFINITY,
+        pre_mix: None,
         normal: None,
     };
 
@@ -113,11 +126,31 @@ impl VolumeValues {
         c_mix: 470e-12,
         r_other: 1e6,
         c_other: 20e-12,
+        r_shunt: f64::INFINITY,
         mixer_first: true,
+        r_top_wiper: f64::INFINITY,
+        r_top_ground: f64::INFINITY,
+        pre_mix: None,
         normal: None,
     };
 
-    fn resistors(&self, knob: f64) -> [(usize, Option<usize>, f64); 8] {
+    /// With the Bright switch's capacitor added: across the mixer with `mixer_first`, else round
+    /// the top of the pot.
+    fn with_bright(self, farads: f64) -> Self {
+        if self.mixer_first {
+            Self {
+                c_mix: self.c_mix + farads,
+                ..self
+            }
+        } else {
+            Self {
+                c_bright: self.c_bright + farads,
+                ..self
+            }
+        }
+    }
+
+    fn resistors(&self, knob: f64) -> [(usize, Option<usize>, f64); 11] {
         let bottom = self.pot.0 * self.pot.1.fraction(knob);
         // Where the other channel's mixer resistor ends: its volume wiper when jumped,
         // otherwise ground through its volume at zero.
@@ -138,13 +171,20 @@ impl VolumeValues {
         let [n0, n1, n2] = normal;
         if self.mixer_first {
             // Nodes renamed: P is the coupling capacitor's far side, W the pot's top, G the
-            // wiper.
+            // wiper; P2 the junction of the two mixers.
+            let (mixer, n1) = match self.pre_mix {
+                Some((ohms, _)) => (P2, (P, Some(P2), ohms)),
+                None => (P, n1),
+            };
             return [
                 (S, None, self.source),
-                (P, Some(W), self.r_mix),
+                (mixer, Some(W), self.r_mix),
                 (W, Some(G), self.pot.0 - bottom + POT_END_OHMS),
                 (G, None, bottom + POT_END_OHMS),
                 (G, other, self.r_other),
+                (W, None, self.r_shunt),
+                (W, Some(G), self.r_top_wiper),
+                (W, None, self.r_top_ground),
                 n0,
                 n1,
                 n2,
@@ -156,6 +196,9 @@ impl VolumeValues {
             (W, None, bottom + POT_END_OHMS),
             (W, Some(G), self.r_mix),
             (G, other, self.r_other),
+            (W, None, f64::INFINITY),
+            (W, None, f64::INFINITY),
+            (W, None, f64::INFINITY),
             n0,
             n1,
             n2,
@@ -167,9 +210,13 @@ impl VolumeValues {
         // Unused when not jumped: a capacitor between two grounded nodes.
         let normal = (S2, Some(P2), self.normal.map_or(1e-12, |n| n.c_couple));
         if self.mixer_first {
+            let (mixer, normal) = match self.pre_mix {
+                Some((_, farads)) => (P2, (P, Some(P2), farads)),
+                None => (P, normal),
+            };
             return [
                 (S, Some(P), self.c_couple),
-                (P, Some(W), self.c_mix),
+                (mixer, Some(W), self.c_mix),
                 (W, Some(G), self.c_bright),
                 (G, other, self.c_other),
                 normal,
@@ -232,7 +279,11 @@ impl VolumeValues {
 
 /// The network running sample by sample. Real-time safe.
 pub struct Volume {
+    /// Without the Bright switch's capacitor, and with it.
+    base: VolumeValues,
     values: VolumeValues,
+    bright: f64,
+    sample_rate: f64,
     knob: f64,
     /// [`VolumeValues::output_impedance`] at the current knob, at 1 kHz.
     output_impedance: f64,
@@ -244,7 +295,10 @@ pub struct Volume {
 impl Volume {
     pub fn new(values: VolumeValues, knob: f64, sample_rate: f64) -> Self {
         let mut volume = Self {
+            base: values,
             values,
+            bright: 0.0,
+            sample_rate,
             knob,
             output_impedance: 0.0,
             inverse: [[0.0; NODES]; NODES],
@@ -256,11 +310,32 @@ impl Volume {
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        self.sample_rate = sample_rate;
+        self.set_capacitors();
+        self.reset();
+    }
+
+    fn set_capacitors(&mut self) {
         for (gc, (_, _, farads)) in self.gc.iter_mut().zip(self.values.capacitors()) {
-            *gc = 2.0 * farads * sample_rate;
+            *gc = 2.0 * farads * self.sample_rate;
         }
         self.rebuild();
-        self.reset();
+    }
+
+    /// The Bright switch's capacitor, zero for none. Ramp it: a jump clicks.
+    pub fn set_bright(&mut self, farads: f64) {
+        if farads != self.bright {
+            self.bright = farads;
+            self.values = self.base.with_bright(farads);
+            let before = self.gc;
+            self.set_capacitors();
+            // The voltage on it stays.
+            for ((h, gc), old) in self.history.iter_mut().zip(self.gc).zip(before) {
+                if old > 0.0 {
+                    *h *= gc / old;
+                }
+            }
+        }
     }
 
     /// Knob in `0..=1`. The capacitor state carries over, so turning it does not click.
@@ -412,6 +487,12 @@ mod tests {
             VolumeValues::SUPER_LEAD,
             VolumeValues::SUPER_LEAD_JUMPED,
             VolumeValues::LEAD,
+            VolumeValues {
+                c_mix: 0.0,
+                r_shunt: 39e3,
+                pre_mix: Some((470e3, 270e-12)),
+                ..VolumeValues::LEAD
+            },
         ] {
             for knob in [0.2, 0.5, 0.8] {
                 for hz in [100.0, 1_000.0, 5_000.0] {

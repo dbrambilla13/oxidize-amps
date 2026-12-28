@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use amp_core::{Amp, Archetype, Controls};
+use amp_core::{Amp, Archetype, Channel, Controls};
 
 /// The DI resampled (linearly, good enough for timing) to `rate`, peaking at 1 V like Input Auto.
 fn at_rate(di: &[f32], from: u32, rate: u32, seconds: f64) -> Vec<f32> {
@@ -42,6 +42,21 @@ fn time_blocks(controls: Controls, x: &[f32], rate: u32, block: usize, passes: u
     times
 }
 
+/// The worst block's share of the budget, in percent, with Gain and Master at 10: 5 s of `di` at
+/// 48 kHz in blocks of 128, best of 3 passes.
+pub fn worst_percent(archetype: Archetype, channel: Channel, di: &[f32], from: u32) -> f64 {
+    let (rate, block) = (48_000, 128);
+    let controls = Controls {
+        archetype,
+        channel,
+        gain: 1.0,
+        master: 1.0,
+        ..Controls::default()
+    };
+    let times = time_blocks(controls, &at_rate(di, from, rate, 5.0), rate, block, 3);
+    100.0 * times[times.len() - 1] / (block as f64 / rate as f64 * 1e6)
+}
+
 pub fn run(
     di: &[f32],
     from: u32,
@@ -58,13 +73,17 @@ pub fn run(
         x.len() as f64 / rate as f64
     );
     println!(
-        "{:<18} {:>9} {:>6} {:>8} {:>8} {:>8} {:>7}",
+        "{:<26} {:>9} {:>6} {:>8} {:>8} {:>8} {:>7}",
         "archetype", "gain/mst", "mean", "p99", "p99.9", "max", "max %"
     );
-    for archetype in Archetype::ALL {
+    let channels = Archetype::ALL
+        .into_iter()
+        .flat_map(|a| a.channels().iter().map(move |&c| (a, c)));
+    for (archetype, channel) in channels {
         for (gain, master) in [(0.5, 0.5), (1.0, 1.0)] {
             let controls = Controls {
                 archetype,
+                channel,
                 gain,
                 master,
                 input_db,
@@ -75,8 +94,8 @@ pub fn run(
             let mean = t.iter().sum::<f64>() / t.len() as f64;
             let max = t[t.len() - 1];
             println!(
-                "{:<18} {:>4}/{:<4} {mean:6.0} {:8.0} {:8.0} {max:8.0} {:6.0}%",
-                format!("{archetype:?}"),
+                "{:<26} {:>4}/{:<4} {mean:6.0} {:8.0} {:8.0} {max:8.0} {:6.0}%",
+                format!("{archetype:?} {channel:?}"),
                 gain * 10.0,
                 master * 10.0,
                 at(0.99),

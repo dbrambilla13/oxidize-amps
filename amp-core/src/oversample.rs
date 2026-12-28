@@ -54,8 +54,78 @@ impl Factor {
         }
     }
 
+    /// [`Factor::for_rate`], halved or doubled by the player's choice.
+    pub fn for_quality(sample_rate: f32, quality: Oversampling) -> Self {
+        let ratio = Self::for_rate(sample_rate).ratio();
+        let ratio = match quality {
+            Oversampling::Low => ratio / 2,
+            Oversampling::Standard | Oversampling::Hybrid => ratio,
+            Oversampling::High => ratio * 2,
+        };
+        // From 176.4 kHz the host's own rate is the lowest there is.
+        Self::from_ratio(ratio).unwrap_or(Factor::X1)
+    }
+
     fn stages(self) -> usize {
         self.ratio().trailing_zeros() as usize
+    }
+}
+
+/// How fast the amps and pedals run inside, the player's trade between CPU and aliasing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Oversampling {
+    Low,
+    #[default]
+    Standard,
+    High,
+    /// Each amp at `Low`, with the stages that need it ([`crate::Chain::fast`]) at `Standard`;
+    /// everything else at `Standard`.
+    Hybrid,
+}
+
+impl Oversampling {
+    /// The app saves the index: new ones go last.
+    pub const ALL: [Self; 4] = [Self::Low, Self::Standard, Self::High, Self::Hybrid];
+
+    /// The internal rate, for a host at 48 or 96 kHz.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "96 kHz",
+            Self::Standard => "192 kHz",
+            Self::High => "384 kHz",
+            Self::Hybrid => "Hybrid",
+        }
+    }
+}
+
+/// Runs part of an already oversampled chain twice as fast, one sample at a time: two calls of
+/// `fast` for each of [`Doubler::process`]'s.
+pub(crate) struct Doubler {
+    up: HalfBand,
+    down: HalfBand,
+}
+
+impl Doubler {
+    /// Steeper than the second stage's filter: what folds here still goes through the power amp.
+    pub(crate) fn new() -> Self {
+        let filter = HalfBand::new(8, 0.1);
+        Self {
+            up: filter.clone(),
+            down: filter,
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.up.reset();
+        self.down.reset();
+    }
+
+    #[inline]
+    pub(crate) fn process(&mut self, x: f64, mut fast: impl FnMut(f64) -> f64) -> f64 {
+        let (a, b) = self.up.run(x as f32, x as f32);
+        let (a, b) = (fast(a.into()) as f32, fast(b.into()) as f32);
+        let (a, b) = self.down.run(b, a);
+        0.5 * f64::from(a + b)
     }
 }
 
@@ -317,6 +387,20 @@ mod tests {
             let c = design(n, tbw);
             assert!(c.iter().all(|&v| v > 0.0 && v < 1.0), "{c:?}");
             assert!(c.windows(2).all(|w| w[0] < w[1]), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn quality_sets_the_internal_rate() {
+        for (rate, ratios) in [
+            (48_000.0, [2, 4, 8, 4]),
+            (96_000.0, [1, 2, 4, 2]),
+            (192_000.0, [1, 1, 2, 1]),
+        ] {
+            assert_eq!(
+                Oversampling::ALL.map(|q| Factor::for_quality(rate, q).ratio()),
+                ratios
+            );
         }
     }
 

@@ -148,6 +148,7 @@ const SPRING_TRANSITION_HZ: f32 = 4_300.0;
 /// cathode resistor, half the capacitor. The transformer has almost no DC drop, so the
 /// supply is raised to put the plate near the AB763's 400 V.
 const DRIVER: StageValues = StageValues {
+    r_feedback: f64::INFINITY,
     tube: Tube::ECC81,
     b_plus: 490.0,
     ra: 45.6e3,
@@ -157,13 +158,14 @@ const DRIVER: StageValues = StageValues {
     r_leak: 1e6,
     // No stopper on the AB763: this is the wiring and the channel's source impedance.
     r_stopper: 1e3,
-    c_stopper: 0.0,
+    c_divider: 0.0,
     c_plate: 0.0,
     c_grid: 0.0,
     divider: 1.0,
 };
 /// The recovery: a 12AX7 stage, its grid on the tank's output coil (DC-coupled, 2.25k).
 const RECOVERY: StageValues = StageValues {
+    r_feedback: f64::INFINITY,
     tube: Tube::ECC83,
     b_plus: 300.0,
     ra: 100e3,
@@ -173,7 +175,7 @@ const RECOVERY: StageValues = StageValues {
     r_leak: 1e6,
     // The tank's output coil.
     r_stopper: 2.25e3,
-    c_stopper: 0.0,
+    c_divider: 0.0,
     c_plate: 0.0,
     c_grid: 0.0,
     divider: 1.0,
@@ -748,17 +750,15 @@ impl Reverb {
         self.after_fade();
     }
 
-    /// Stereo: `left` holds the mono dry signal on entry; on return each side holds the dry
-    /// signal plus its own wet signal. Real-time safe.
+    /// Stereo: each side keeps its own dry signal and gets its own wet one, both fed by the
+    /// average of the two. Real-time safe.
     pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let n = left.len().min(right.len());
-        right[..n].copy_from_slice(&left[..n]);
         if self.idle {
             return;
         }
-        for (l, r) in left[..n].iter_mut().zip(right[..n].iter_mut()) {
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             self.tick();
-            let (wl, wr) = self.wet(*l);
+            let (wl, wr) = self.wet(0.5 * (*l + *r));
             let gain = self.mix.next_value() * self.fade.next_value();
             *l += gain * wl;
             *r += gain * wr;
@@ -833,7 +833,7 @@ mod tests {
         let dry = x.clone();
         r.process(&mut x);
         assert_eq!(x, dry);
-        let mut right = vec![0.0; x.len()];
+        let mut right = x.clone();
         r.process_stereo(&mut x, &mut right);
         assert_eq!(right, dry);
     }
@@ -900,7 +900,7 @@ mod tests {
             let n = (1.0 * SR) as usize;
             let mut left = vec![0.0f32; n];
             left[0] = 1.0;
-            let mut right = vec![0.0f32; n];
+            let mut right = left.clone();
             r.process_stereo(&mut left, &mut right);
             let tail = (0.1 * SR) as usize..n;
             let (mut lr, mut ll, mut rr) = (0.0f64, 0.0f64, 0.0f64);

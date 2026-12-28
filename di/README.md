@@ -17,7 +17,7 @@ model is not given.
 | `wright-b.wav` | 51 s | from 0 to 49 s |
 
 ```sh
-cargo run --release -p amp-cli -- render di/wright-a.wav out.wav --start 35 --end 58 --gain 6 --cab
+cargo run --release -p amp-cli -- render di/wright-a.wav out.wav --start 35 --end 58 --gain 6 --ir cab.wav
 ```
 
 ## Synthetic guitar

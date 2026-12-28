@@ -1,8 +1,8 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
 use crate::{
-    Archetype, FollowerValues, InverterValues, NormalChannel, PowerValues, StageValues, Taper,
-    ToneStackValues, Tube, VolumeValues,
+    Archetype, Channel, Controls, FollowerValues, InverterValues, NormalChannel, PowerValues,
+    StageValues, Taper, ToneStackValues, Tube, VolumeValues,
 };
 
 /// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
@@ -14,6 +14,9 @@ pub struct Chain {
     /// The second channel, on archetypes whose inputs can be jumped ([`crate::Controls::jumped`]).
     pub jumped: Option<Jumped>,
     pub v2: StageValues,
+    /// The Gain pot goes straight to the power amp: `v1` and `volume` are the whole preamp, the
+    /// stages after them, the follower and the stack are not there.
+    pub direct: bool,
     /// A third gain stage after the second (the British Lead's), coupled through its own
     /// capacitor and grid leak.
     pub v3: Option<StageValues>,
@@ -24,26 +27,39 @@ pub struct Chain {
     pub lead_drive: Option<VolumeValues>,
     /// A fifth gain stage after the fourth. Needs `v4`.
     pub v5: Option<StageValues>,
+    /// A sixth stage after the fifth, driving the tone stack. Needs `v5`.
+    pub v6: Option<StageValues>,
+    /// Run `v5` and `v6` at twice the rate of the stages around them, with every
+    /// [`crate::Oversampling`]: for an amp over the limits of `tests/aliasing.rs`. It costs CPU.
+    pub double_v5: bool,
+    /// A gain stage after the Master, before the phase inverter.
+    pub recovery: Option<StageValues>,
     pub follower: Option<FollowerValues>,
-    /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: an ideal divider
-    /// into the second stage's own coupling capacitor.
+    /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: it is in the stack
+    /// ([`ToneStackValues::gain_pot`]).
     pub volume: Option<VolumeValues>,
     pub stack: ToneStackValues,
-    /// The Bright switch. Only with no [`Chain::volume`] network, whose bright capacitor is
-    /// always in.
-    pub bright: Option<BrightSwitch>,
+    /// The Bright switch: a capacitor it adds to the Gain pot's circuit ([`crate::Volume::set_bright`],
+    /// [`crate::ToneStack::set_bright`]), in pF at [`crate::Bright::Mild`] and `Full`.
+    pub bright: Option<[f64; 2]>,
     /// Has a low-sensitivity input: two 68k resistors halve the guitar. shortcut: the pickup's
     /// extra loading (136k instead of 1M) is left out, the DI was recorded into a high
     /// impedance; model the pickup to add it.
     pub low_input: bool,
+    /// How much of the power amp's feedback this channel puts in, where it is not the player's
+    /// Vintage switch ([`crate::PowerAmp::set_feedback`]).
+    pub feedback: Option<f64>,
+    /// A resistor round the top of the Master pot, from the stack to the wiper, in ohms.
+    pub master_bypass: Option<f64>,
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
     /// The amp's own five-band equalizer ([`crate::FiveBand`]), after the Master.
     pub eq: bool,
     pub power: PowerValues,
-    /// Curve of the Gain pot on archetypes with no [`Chain::volume`] network: the knob at `k`
-    /// passes `(b^k - 1) / (b - 1)`. 100 is an audio taper (-21 dB at noon); 1 is linear.
-    pub gain_taper: f64,
+    /// First and last stage that make this amp's aliasing, the ones [`crate::Oversampling::Hybrid`]
+    /// runs at the full rate. 1 to 5 are the gain stages (5 with the sixth), then [`TONE`] and [`POWER`].
+    /// `tests/aliasing.rs` checks the choice.
+    pub fast: [usize; 2],
     /// Gain between the Master pot and the power amp, in dB: sets how hard the power amp is
     /// driven with everything at noon. Calibrated by ear and measurement, not copied.
     pub drive_db: f64,
@@ -52,15 +68,11 @@ pub struct Chain {
     pub level_db: f64,
 }
 
-/// The Bright switch: a capacitor across the top of the Gain pot.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BrightSwitch {
-    /// In pF, at [`crate::Bright::Mild`] and `Full`.
-    pub pf: [f64; 2],
-    /// The real pot's curve, as [`Chain::gain_taper`]: it sets how many highs the capacitor
-    /// restores, also where `gain_taper` was fitted to the drive instead.
-    pub taper: f64,
-}
+/// The follower and the tone stack in [`Chain::fast`] (a stack before the second gain stage goes
+/// with that stage).
+pub const TONE: usize = 6;
+/// The Master, the amp's equalizer and the power amp in [`Chain::fast`].
+pub const POWER: usize = 7;
 
 /// A second channel that takes the guitar alongside the first, as on a 1959 with its inputs
 /// jumped: its own triode `v1`, then `channel` in the volume network, at the Gain knob's setting.
@@ -72,6 +84,73 @@ pub struct Jumped {
 
 /// The input stage takes the guitar directly: no coupling capacitor, so a large one.
 const INPUT_CIN: f64 = 1e-6;
+
+/// The normal channel's triode of a 1959.
+const SUPER_LEAD_NORMAL: StageValues = StageValues {
+    rk: 820.0,
+    ck: 250e-6,
+    cin: INPUT_CIN,
+    b_plus: 282.0,
+    ..StageValues::ECC83_PREAMP
+};
+
+/// The Modern High Gain's rhythm volume, on Crunch. shortcut: the 2.2M that keeps the Bright
+/// switch's capacitor charged stays across the 1M with the switch on (2 dB more lows than the
+/// original's), move it with the switch if that is ever heard.
+const MODERN_RHYTHM_VOLUME: VolumeValues = VolumeValues {
+    source: 45e3,
+    pot: (1e6, Taper::Audio(0.05)),
+    c_bright: 180e-12,
+    r_mix: 687e3,
+    c_mix: 0.0,
+    r_other: f64::INFINITY,
+    c_other: 0.0,
+    pre_mix: Some((2.2e6, 470e-12)),
+    ..VolumeValues::LEAD
+};
+
+/// The Rectified Lead's last gain stage, V3a.
+const RECTIFIED_V3A: StageValues = StageValues {
+    ra: 220e3,
+    rk: 1.8e3,
+    ck: 1e-6,
+    cin: 20e-9,
+    r_leak: 330e3,
+    r_stopper: 220e3,
+    b_plus: 422.0,
+    ..StageValues::ECC83_PREAMP
+};
+
+/// The Rectified Lead's mixer and Gain pot.
+const RECTIFIED_GAIN: VolumeValues = VolumeValues {
+    c_couple: 20e-9,
+    c_bright: 1e-9,
+    r_mix: 519e3,
+    c_mix: 2.08e-9,
+    r_other: 10e6,
+    ..VolumeValues::LEAD
+};
+
+/// The American Lead's normal volume, on Crunch.
+const NORMAL_VOLUME: VolumeValues = VolumeValues {
+    c_couple: 20e-9,
+    pot: (500e3, Taper::Log),
+    c_bright: 0.0,
+    c_mix: 0.0,
+    r_other: 10e6,
+    ..VolumeValues::LEAD
+};
+
+/// The Bavarian Lead's last gain stage, V4: 499k into 499k before the grid, 1k unbypassed.
+const BAVARIAN_LAST: StageValues = StageValues {
+    rk: 1e3,
+    ck: 0.0,
+    r_leak: 998e3,
+    r_stopper: 249.5e3,
+    divider: 0.5,
+    b_plus: 265.0,
+    ..StageValues::ECC83_PREAMP
+};
 
 impl Chain {
     /// Reference: Twin Reverb AB763. Triode, tone stack, volume, triode; both cathodes fully
@@ -85,31 +164,33 @@ impl Chain {
         jumped: None,
         v2: StageValues {
             ck: 25e-6,
+            cin: 0.0,
+            r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: None,
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
-        // The pot's curve fitted to the level of NAM captures of a reissue at Volume 4, 6, 8 and
-        // 10; Bright checked at 8 and 10.
-        bright: Some(BrightSwitch {
-            pf: [120.0, 120.0],
-            taper: 20.0,
-        }),
+        bright: Some([120.0, 120.0]),
         low_input: true,
+        feedback: None,
+        master_bypass: None,
         stack_first: true,
         eq: false,
+        fast: [POWER, POWER],
         power: PowerValues::AMERICAN_CLEAN,
-        // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10: its compression and
-        // harmonics grow with the knob as through a linear pot, not an audio one, and the
-        // power amp is driven much harder into its clipping.
-        gain_taper: 1.0,
+        // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10, whose power amp is driven
+        // hard into its clipping.
         drive_db: 34.0,
-        level_db: -11.4,
+        level_db: -2.11,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -128,13 +209,7 @@ impl Chain {
         // fully bypassed 820 Ω cathode (250 µF), so it passes the lows the bright channel
         // thins out.
         jumped: Some(Jumped {
-            v1: StageValues {
-                rk: 820.0,
-                ck: 250e-6,
-                cin: INPUT_CIN,
-                b_plus: 282.0,
-                ..StageValues::ECC83_PREAMP
-            },
+            v1: SUPER_LEAD_NORMAL,
             channel: NormalChannel::SUPER_LEAD,
         }),
         // The second triode's grid hangs straight off the mixer, as on the 1959: no coupling
@@ -150,21 +225,27 @@ impl Chain {
             r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: None,
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::SUPER_LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
         bright: None,
         low_input: true,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [POWER, POWER],
         power: PowerValues::BRITISH_CRUNCH,
-        gain_taper: 100.0,
         drive_db: 22.0,
-        level_db: -15.7,
+        level_db: -15.67,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -177,36 +258,53 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         jumped: None,
-        // The Brilliant channel's small coupling capacitor: NAM captures of an AC30 have about
-        // 10 dB less bass at 80 Hz than the 22 nF gave.
         v2: StageValues {
             ra: 220e3,
             ck: 25e-6,
-            cin: 1e-9,
+            cin: 0.0,
+            r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: None,
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues {
             // 100k grid stopper plus the 220k plate's output impedance.
             r_series: 150e3,
             ..FollowerValues::ECC83_FOLLOWER
         }),
-        volume: None,
+        // The Brilliant channel's of the Vox drawing AC30/TB: 500 pF, 500k with 100 pF round its
+        // top, the grid on the wiper. The pot's curve is fitted to NAM captures at Volume 7 to 10:
+        // the audio one leaves noon too clean.
+        volume: Some(VolumeValues {
+            source: 49e3,
+            c_couple: 500e-12,
+            pot: (500e3, Taper::Curve(3.5)),
+            c_bright: 100e-12,
+            r_mix: 1.0,
+            c_mix: 0.0,
+            r_other: f64::INFINITY,
+            c_other: 0.0,
+            ..VolumeValues::SUPER_LEAD
+        }),
         stack: ToneStackValues::BRITISH_CHIME,
         bright: None,
         low_input: true,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [2, POWER],
         power: PowerValues::BRITISH_CHIME,
-        // Fitted to NAM captures of an AC30 at Volume 5 and 10: the audio taper left noon about
-        // 10 dB short, and the captures saturate in the power amp (third harmonic) more than in
-        // the preamp.
-        gain_taper: 3.5,
-        drive_db: -18.0,
-        level_db: -15.0,
+        // Fitted to NAM captures of an AC30, which saturate in the power amp (third harmonic) more
+        // than in the preamp.
+        drive_db: -15.2,
+        level_db: -13.79,
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
@@ -233,6 +331,7 @@ impl Chain {
         },
         // 2.2 nF into the third stage: NAM captures of a 2203 at Gain 1, 5 and 10 all have about
         // 9 dB less bass between 100 and 300 Hz than the 22 nF gave.
+        direct: false,
         v3: Some(StageValues {
             rk: 820.0,
             ck: 0.0,
@@ -243,13 +342,19 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [3, POWER],
         power: PowerValues {
             inverter: InverterValues::LEAD,
             ..PowerValues::BRITISH_CRUNCH
@@ -257,9 +362,8 @@ impl Chain {
         // Lower than the Crunch's 4 dB: the saturated preamp already delivers its full swing,
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
-        gain_taper: 100.0,
         drive_db: -4.0,
-        level_db: -8.0,
+        level_db: -7.22,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -274,13 +378,13 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         jumped: None,
-        // 4.7 nF into the second stage: with 22 nF a hard note at Gain 10 left it blocked, the
-        // output 87 dB down for 20 ms, where NAM captures of the amp dip 3 dB.
         v2: StageValues {
             ck: 0.68e-6,
-            cin: 4.7e-9,
+            cin: 0.0,
+            r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: Some(StageValues {
             rk: 820.0,
             ck: 0.0,
@@ -290,75 +394,134 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::BOUTIQUE_CRUNCH,
-        bright: Some(BrightSwitch {
-            pf: [100.0, 500.0],
-            taper: 100.0,
-        }),
+        bright: Some([100.0, 500.0]),
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: true,
         eq: false,
+        fast: [3, POWER],
         power: PowerValues::BOUTIQUE_CRUNCH,
-        gain_taper: 100.0,
         drive_db: 0.0,
-        level_db: -13.6,
+        level_db: -13.59,
     };
 
-    /// Reference: Peavey 5150, lead channel. The input stage, the lead Gain pot behind a mixer
-    /// with a bright capacitor, a cold clipper (10k unbypassed), two more stages, then the
-    /// cathode follower into the tone stack, the post gain (Master) and four 6L6s. Typical
-    /// values, not a copy of one schematic. The drive is fitted to NAM captures of the lead
-    /// channel at Gain 3, 5 and 10, which all wanted the power amp driven 13–19 dB less than the
-    /// first guess; the level makes up the loss, so at noon it is as loud as the Crunch.
+    /// Reference: Peavey 5150 (1992), lead channel, from the factory drawing 81501510
+    /// (docs/DESIGN.md, "Preamp chain").
     pub const MODERN_HIGH_GAIN: Self = Self {
+        // V1A.
         v1: StageValues {
-            ck: 0.68e-6,
-            c_plate: 470e-12,
+            ra: 220e3,
+            rk: 1.82e3,
+            ck: 1e-6,
             cin: INPUT_CIN,
+            r_stopper: 79e3,
+            b_plus: 311.0,
             ..StageValues::ECC83_PREAMP
         },
         jumped: None,
+        // V1B: the grid hangs off the Gain pot through 470k.
         v2: StageValues {
-            rk: 10e3,
-            ck: 0.0,
-            c_plate: 1e-9,
+            ra: 93.6e3,
+            rk: 1.82e3,
+            ck: 1e-6,
+            cin: 0.0,
+            r_stopper: 470e3,
+            b_plus: 305.1,
             ..StageValues::ECC83_PREAMP
         },
+        // V2A, the cold clipper: 470k into 1M before the grid, 1 nF to ground after the plate's
+        // coupling capacitor.
+        direct: false,
         v3: Some(StageValues {
-            cin: 1e-9,
-            ck: 1e-6,
-            r_leak: 470e3,
+            ra: 76.7e3,
+            rk: 39e3,
+            ck: 0.0,
+            r_leak: 1.47e6,
+            r_stopper: 320e3,
+            divider: 1e6 / 1.47e6,
             c_plate: 1e-9,
+            b_plus: 308.8,
             ..StageValues::ECC83_PREAMP
         }),
+        // V2B: 220k plate.
         v4: Some(StageValues {
-            cin: 2.2e-9,
-            ck: 0.0,
-            r_leak: 470e3,
-            c_plate: 2.2e-9,
+            ra: 183e3,
+            rk: 1.82e3,
+            ck: 1e-6,
+            r_leak: 330e3,
+            r_stopper: 220e3,
+            b_plus: 302.0,
             ..StageValues::ECC83_PREAMP
         }),
         lead_drive: None,
-        v5: None,
-        follower: Some(FollowerValues::ECC83_FOLLOWER),
-        // A flatter Gain pot than an audio taper: NAM captures of a 5150 at Gain 5 matched ours
-        // only near 7 with the usual curve, while Gain 10 already matched.
+        // V5B: 1M into 100k before the grid.
+        v5: Some(StageValues {
+            ra: 180e3,
+            rk: 2.2e3,
+            ck: 0.0,
+            r_leak: 1.1e6,
+            r_stopper: 48e3,
+            divider: 100.0 / 1100.0,
+            b_plus: 302.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        // V5A: 1M from the plate back to the grid, 1M in and 1M to ground.
+        double_v5: true,
+        v6: Some(StageValues {
+            ra: 83.3e3,
+            rk: 2.2e3,
+            ck: 0.0,
+            r_leak: 2e6,
+            r_stopper: 422e3,
+            divider: 0.5,
+            r_feedback: 1e6,
+            b_plus: 313.5,
+            ..StageValues::ECC83_PREAMP
+        }),
+        // V3A.
+        recovery: Some(StageValues {
+            ra: 68e3,
+            rk: 3.3e3,
+            ck: 4.7e-9,
+            // Not on the drawing as such: the phase inverter's Miller capacitance behind its 100k
+            // and the 100 pF on each side's power grids, lumped here.
+            c_plate: 160e-12,
+            cin: 47e-9,
+            r_leak: 180e3,
+            r_stopper: 1e3,
+            b_plus: 328.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        follower: None,
         volume: Some(VolumeValues {
-            source: 38e3,
-            pot: (1e6, Taper::Curve(8.0)),
+            source: 45e3,
+            pot: (1e6, Taper::Audio(0.05)),
+            c_bright: 1e-9,
+            c_mix: 2.2e-9,
+            r_other: f64::INFINITY,
+            c_other: 0.0,
+            r_top_wiper: 1e6,
+            r_top_ground: 1e6,
             ..VolumeValues::LEAD
         }),
         stack: ToneStackValues::MODERN_HIGH_GAIN,
         bright: None,
         low_input: true,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [4, 5],
         power: PowerValues::MODERN_HIGH_GAIN,
-        gain_taper: 100.0,
-        drive_db: -25.0,
-        level_db: 18.9,
+        drive_db: -39.5,
+        level_db: 9.21,
     };
 
     /// Reference: Soldano SLO-100, overdrive channel, after Rob Robinette's annotated schematic.
@@ -384,6 +547,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         // The divider's Thevenin equivalent: 1M / 1.47M of the signal through 470k ∥ 1M.
+        direct: false,
         v3: Some(StageValues {
             rk: 39e3,
             ck: 0.0,
@@ -404,6 +568,9 @@ impl Chain {
         }),
         lead_drive: None,
         v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues {
             c_couple: 20e-9,
@@ -415,12 +582,14 @@ impl Chain {
         stack: ToneStackValues::AMERICAN_LEAD,
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [3, TONE],
         power: PowerValues::AMERICAN_LEAD,
-        gain_taper: 100.0,
         drive_db: -1.0,
-        level_db: -2.07,
+        level_db: 1.63,
     };
 
     /// Reference: Friedman Small Box, channel 2. No published schematic: the topology is the
@@ -443,6 +612,7 @@ impl Chain {
             ck: 0.68e-6,
             ..StageValues::ECC83_PREAMP
         },
+        direct: false,
         v3: Some(StageValues {
             rk: 820.0,
             ck: 0.0,
@@ -453,17 +623,22 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [3, TONE],
         power: PowerValues::BOUTIQUE_LEAD,
-        gain_taper: 100.0,
         drive_db: -4.0,
-        level_db: 2.28,
+        level_db: 3.48,
     };
 
     /// Reference: Mesa/Boogie Mark IIC+, lead channel, from a published SPICE netlist that other
@@ -489,10 +664,12 @@ impl Chain {
         v2: StageValues {
             ra: 50e3,
             b_plus: 338.2,
+            cin: 0.0,
             r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
         // 82k from 410 V into the 338k divider; 120 pF from grid to cathode.
+        direct: false,
         v3: Some(StageValues {
             tube: Tube {
                 c_gk: 121.6e-12,
@@ -528,7 +705,11 @@ impl Chain {
             c_mix: 0.0,
             r_other: 475e3,
             c_other: 20e-12,
+            r_shunt: f64::INFINITY,
             mixer_first: false,
+            r_top_wiper: f64::INFINITY,
+            r_top_ground: f64::INFINITY,
+            pre_mix: None,
             normal: None,
         }),
         // 100k from 410 V into the Lead Master's 83k pad. The divider before it (220k ∥ 250 pF,
@@ -544,21 +725,23 @@ impl Chain {
             c_grid: 170e-12,
             ..StageValues::ECC83_PREAMP
         }),
+        double_v5: false,
+        v6: None,
+        recovery: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::CALIFORNIA_LEAD,
         // Volume 1's Pull Bright.
-        bright: Some(BrightSwitch {
-            pf: [180.0, 180.0],
-            taper: 100.0,
-        }),
+        bright: Some([180.0, 180.0]),
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: true,
         eq: true,
+        fast: [3, TONE],
         power: PowerValues::CALIFORNIA_LEAD,
-        gain_taper: 100.0,
-        drive_db: -6.5,
-        level_db: 0.53,
+        drive_db: -4.0,
+        level_db: 1.05,
     };
 
     /// Reference: Mesa/Boogie Dual Rectifier Rev F, red channel, from the factory drawing RF-1F
@@ -589,6 +772,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         // 470k / 1M before the grid, as on the American Lead.
+        direct: false,
         v3: Some(StageValues {
             rk: 39e3,
             ck: 0.0,
@@ -600,48 +784,436 @@ impl Chain {
             b_plus: 406.0,
             ..StageValues::ECC83_PREAMP
         }),
-        v4: Some(StageValues {
-            ra: 220e3,
-            rk: 1.8e3,
-            ck: 1e-6,
-            cin: 20e-9,
-            r_leak: 330e3,
-            r_stopper: 220e3,
-            b_plus: 422.0,
-            ..StageValues::ECC83_PREAMP
-        }),
+        v4: Some(RECTIFIED_V3A),
         lead_drive: None,
         v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
         // Straight on V3a's plate: only its output impedance in series.
         follower: Some(FollowerValues {
             b_plus: 422.0,
             r_series: 55e3,
             ..FollowerValues::ECC83_FOLLOWER
         }),
-        volume: Some(VolumeValues {
-            c_couple: 20e-9,
-            c_bright: 1e-9,
-            r_mix: 519e3,
-            c_mix: 2.08e-9,
-            r_other: 10e6,
-            ..VolumeValues::LEAD
-        }),
+        volume: Some(RECTIFIED_GAIN),
         stack: ToneStackValues::RECTIFIED_LEAD,
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         eq: false,
+        fast: [3, TONE],
         power: PowerValues::RECTIFIED_LEAD,
-        gain_taper: 100.0,
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -20.0,
-        level_db: -9.50,
+        level_db: -7.27,
     };
+
+    /// The same amp's orange channel in its vintage mode, from the same drawing: the red channel's
+    /// stages with the Gain pot, stack and Master of its own. The Presence knob is the power
+    /// amp's, whose feedback this mode always keeps in.
+    pub const RECTIFIED_ORANGE: Self = Self {
+        stack: ToneStackValues::RECTIFIED_ORANGE,
+        feedback: Some(1.0),
+        level_db: 2.49,
+        ..Self::RECTIFIED_LEAD
+    };
+
+    /// The orange channel in its clean mode. The switching takes the bypass capacitors off V1a,
+    /// V2a and V3a, leaves only 2.2M ∥ 82 pF before the Gain pot, puts 82k round the top of the
+    /// Master and doubles the feedback.
+    pub const RECTIFIED_ORANGE_CLEAN: Self = Self {
+        v1: StageValues {
+            ck: 0.0,
+            ..Self::RECTIFIED_LEAD.v1
+        },
+        v2: StageValues {
+            ck: 0.0,
+            ..Self::RECTIFIED_LEAD.v2
+        },
+        v4: Some(StageValues {
+            ck: 0.0,
+            ..RECTIFIED_V3A
+        }),
+        volume: Some(VolumeValues {
+            r_mix: 2.2e6,
+            c_mix: 82e-12,
+            ..RECTIFIED_GAIN
+        }),
+        // shortcut: the Master's load at noon (the 82k against the pot's top); it moves with the
+        // knob on the original, solve the pot with the stack if the treble at Master 10 matters.
+        stack: ToneStackValues {
+            load: 110e3,
+            ..ToneStackValues::RECTIFIED_ORANGE
+        },
+        feedback: Some(2.0),
+        master_bypass: Some(82e3),
+        level_db: -8.13,
+        ..Self::RECTIFIED_ORANGE
+    };
+
+    /// The American Lead's normal channel on Crunch, from the drawing of March 1996: the first
+    /// triode is the other channel's, then 470k into the channel's own 500k volume, V1a (100k,
+    /// 2.2k unbypassed) hanging straight off it, 2.2M ∥ 120 pF over 330k, and V3b with its
+    /// follower, where the two channels meet. The Bright switch puts 470 pF across the 470k (the
+    /// drawing has them on two throws of a switch, which would leave no lows at all).
+    pub const AMERICAN_NORMAL: Self = Self {
+        v1: StageValues {
+            b_plus: 359.0,
+            ..Self::AMERICAN_LEAD.v1
+        },
+        v2: StageValues {
+            rk: 2.2e3,
+            ck: 0.0,
+            cin: 0.0,
+            r_stopper: 0.0,
+            b_plus: 359.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        direct: false,
+        v3: Some(StageValues {
+            ra: 220e3,
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: 20e-9,
+            r_leak: 2.53e6,
+            r_stopper: 287e3 + 220e3,
+            divider: 330.0 / 2530.0,
+            c_divider: 120e-12,
+            b_plus: 378.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: None,
+        follower: Some(FollowerValues {
+            b_plus: 378.0,
+            r_series: 55e3,
+            ..FollowerValues::ECC83_FOLLOWER
+        }),
+        volume: Some(NORMAL_VOLUME),
+        bright: Some([470.0, 470.0]),
+        level_db: 5.76,
+        ..Self::AMERICAN_LEAD
+    };
+
+    /// The same on Clean: another 470k in series, and 39k from the top of the volume to ground.
+    pub const AMERICAN_NORMAL_CLEAN: Self = Self {
+        volume: Some(VolumeValues {
+            source: NORMAL_VOLUME.source + 470e3,
+            r_shunt: 39e3,
+            ..NORMAL_VOLUME
+        }),
+        level_db: 23.78,
+        ..Self::AMERICAN_NORMAL
+    };
+
+    /// The Boutique Lead's channel 1: the shared first triode, then its own Gain pot and one hot
+    /// stage (820 ohm, bypassed) into the follower. No drawing is public; the coupling capacitor,
+    /// the pot's curve and the bypass are the ones NAM captures at Gain 2 to 10 agree with.
+    pub const BOUTIQUE_PLEXI: Self = Self {
+        v2: StageValues {
+            rk: 820.0,
+            ck: 0.68e-6,
+            cin: 0.0,
+            r_stopper: 0.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        direct: false,
+        v3: None,
+        volume: Some(VolumeValues {
+            pot: (1e6, Taper::Curve(30.0)),
+            c_couple: 2.2e-9,
+            c_bright: 0.0,
+            r_mix: 1e3,
+            c_mix: 0.0,
+            r_other: 10e6,
+            mixer_first: false,
+            ..VolumeValues::LEAD
+        }),
+        bright: Some([100.0, 500.0]),
+        level_db: 12.56,
+        ..Self::BOUTIQUE_LEAD
+    };
+
+    /// The California Lead's rhythm channel: the clean pair the two share, then 3.3M ∥ 20 pF over
+    /// 680k ∥ 47 pF straight into the recovery triode (100k, 1k), which the lead circuit reaches at
+    /// millivolts and this channel can overdrive. shortcut: its cathode is bypassed at all
+    /// frequencies and the 3.9 dB it takes off the lows come after it, in [`crate::FiveBand`]; give
+    /// the stage its 0.47 µF, and the equalizer no shelf, if pushed lows should clip later.
+    pub const CALIFORNIA_RHYTHM: Self = Self {
+        direct: false,
+        v3: Some(StageValues {
+            rk: 1e3,
+            cin: 47e-9,
+            r_leak: 3.98e6,
+            r_stopper: 563.8e3,
+            divider: 680.0 / 3980.0,
+            c_divider: 20e-12,
+            c_grid: 47e-12,
+            b_plus: 405.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: None,
+        v5: None,
+        lead_drive: None,
+        level_db: 16.08,
+        ..Self::CALIFORNIA_LEAD
+    };
+
+    /// The Modern High Gain's rhythm channel on Crunch, from the same drawing: the first triode
+    /// into 2.2M ∥ 470 pF and 1M (the Bright switch's 470 pF across it) before the channel's own
+    /// 1M volume with 180 pF round its top; V1B with 22 µF more on its cathode, 220k from the cold
+    /// clipper's grid to ground, then the lead channel's stages.
+    pub const MODERN_RHYTHM: Self = Self {
+        v2: StageValues {
+            ra: 86.7e3,
+            ck: 23e-6,
+            b_plus: 298.8,
+            ..Self::MODERN_HIGH_GAIN.v2
+        },
+        // 470k into 1M ∥ 220k.
+        v3: Some(StageValues {
+            ra: 76.7e3,
+            rk: 39e3,
+            ck: 0.0,
+            r_leak: 650e3,
+            r_stopper: 130e3,
+            divider: 180.0 / 650.0,
+            c_plate: 1e-9,
+            b_plus: 308.8,
+            ..StageValues::ECC83_PREAMP
+        }),
+        volume: Some(MODERN_RHYTHM_VOLUME),
+        bright: Some([470.0, 470.0]),
+        level_db: 10.92,
+        double_v5: false,
+        ..Self::MODERN_HIGH_GAIN
+    };
+
+    /// The same on Clean: 470k ∥ 270 pF instead of the 2.2M, and 39k from the top of the volume to
+    /// ground (its 0.1 µF left out: 0.9 dB at 82 Hz).
+    pub const MODERN_RHYTHM_CLEAN: Self = Self {
+        volume: Some(VolumeValues {
+            pre_mix: Some((470e3, 270e-12)),
+            r_shunt: 39e3,
+            ..MODERN_RHYTHM_VOLUME
+        }),
+        level_db: 16.38,
+        ..Self::MODERN_RHYTHM
+    };
+
+    /// The British Crunch's normal channel (Volume II) with the high-treble one at zero: the
+    /// triode of [`Chain::jumped`], 22 nF into its own 1M volume, and a mixer without the
+    /// capacitor. The other channel's 470k ∥ 470 pF then takes the highs down from 1.4 kHz.
+    pub const BRITISH_NORMAL: Self = Self {
+        v1: SUPER_LEAD_NORMAL,
+        jumped: None,
+        volume: Some(VolumeValues {
+            c_couple: 22e-9,
+            c_bright: 0.0,
+            c_mix: 0.0,
+            ..VolumeValues::SUPER_LEAD
+        }),
+        level_db: -12.21,
+        ..Self::BRITISH_CRUNCH
+    };
+
+    /// The British Chime's normal channel, from the Vox drawing AC30/TB: one triode, 47 nF into
+    /// its 500k volume and 220k to the phase inverter, which the Top Boost's own 220k (from its
+    /// tone controls, about 100k at its volume's zero) loads. No tone controls but the Cut. The
+    /// triode shares its 1.5k ∥ 25 µF with the other channel's, so it has twice the resistance.
+    pub const CHIME_NORMAL: Self = Self {
+        v1: StageValues {
+            ra: 220e3,
+            rk: 3e3,
+            ck: 12.5e-6,
+            cin: INPUT_CIN,
+            b_plus: 275.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        direct: true,
+        follower: None,
+        volume: Some(VolumeValues {
+            source: 49e3,
+            c_couple: 47e-9,
+            pot: (500e3, Taper::Log),
+            c_bright: 0.0,
+            r_mix: 220e3,
+            c_mix: 0.0,
+            r_other: 240e3,
+            c_other: 0.0,
+            ..VolumeValues::SUPER_LEAD
+        }),
+        // Undoes the Master the panel has not (at noon): volts at the phase inverter are the
+        // original's.
+        drive_db: 30.3,
+        level_db: -11.64,
+        ..Self::BRITISH_CHIME
+    };
+
+    /// Reference: Bogner Ecstasy 101B, blue channel, from hand-traced drawings that photos of a
+    /// 2002 one agree with (docs/DESIGN.md, "Preamp chain"). V1 (820 ohm, 0.68 uF) through 4.7 nF into
+    /// the Gain pot, 499k ∥ 470 pF into 499k (with the Boost off also 100k ∥ 1 nF) at the second
+    /// grid, 4.75k unbypassed and 1 nF across the plate resistor; then 2.2 nF and 499k into 499k,
+    /// the last stage (1k unbypassed) and the cathode follower. The effects loop is bypassed.
+    pub const BAVARIAN_BLUE: Self = Self {
+        v1: StageValues {
+            rk: 820.0,
+            ck: 0.68e-6,
+            cin: INPUT_CIN,
+            b_plus: 240.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        v2: StageValues {
+            rk: 4.75e3,
+            ck: 0.0,
+            cin: 0.0,
+            r_stopper: 0.0,
+            c_plate: 1e-9,
+            b_plus: 256.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        direct: false,
+        v3: Some(StageValues {
+            cin: 2.2e-9,
+            ..BAVARIAN_LAST
+        }),
+        v4: None,
+        lead_drive: None,
+        v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
+        follower: Some(FollowerValues {
+            b_plus: BAVARIAN_LAST.b_plus,
+            r_series: 38e3,
+            ..FollowerValues::ECC83_FOLLOWER
+        }),
+        volume: Some(VolumeValues {
+            c_couple: 4.7e-9,
+            c_bright: 0.0,
+            r_mix: 499e3,
+            r_other: 83.3e3,
+            c_other: 1e-9,
+            ..VolumeValues::SUPER_LEAD
+        }),
+        stack: ToneStackValues::BAVARIAN_LEAD,
+        // Pre EQ.
+        bright: Some([470.0, 4_700.0]),
+        low_input: false,
+        feedback: None,
+        master_bypass: None,
+        stack_first: false,
+        eq: false,
+        fast: [3, TONE],
+        power: PowerValues::BAVARIAN_LEAD,
+        // The Brit 800's: the same stack, volume pot and phase inverter follow each other.
+        drive_db: -4.0,
+        level_db: 6.71,
+    };
+
+    /// The same amp's red channel: one more stage before the last, biased cold (10k), behind 499k
+    /// and 499k ∥ 470 pF into 499k.
+    pub const BAVARIAN_RED: Self = Self {
+        lead_drive: Some(VolumeValues {
+            source: 80e3,
+            c_couple: 2.2e-9,
+            // No pot here: a leak too large to matter.
+            pot: (1e9, Taper::Linear),
+            c_bright: 0.0,
+            r_mix: 499e3,
+            r_other: f64::INFINITY,
+            r_top_wiper: 1.0,
+            r_top_ground: 499e3,
+            pre_mix: Some((499e3, 0.0)),
+            ..VolumeValues::LEAD
+        }),
+        v3: Some(StageValues {
+            rk: 10e3,
+            ck: 0.0,
+            cin: 0.0,
+            r_stopper: 0.0,
+            c_plate: 470e-12,
+            b_plus: 256.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: Some(BAVARIAN_LAST),
+        level_db: 0.41,
+        ..Self::BAVARIAN_BLUE
+    };
+
+    /// The same amp's clean channel: a Fender's two triodes round its stack, then 3.3M ∥ 12 pF into
+    /// 220k and a third one driving the 50k volume pot (in parallel with its plate resistor here,
+    /// as on the California Lead).
+    pub const BAVARIAN_CLEAN: Self = Self {
+        v1: StageValues {
+            cin: INPUT_CIN,
+            b_plus: 240.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        v2: StageValues {
+            b_plus: 340.0,
+            cin: 0.0,
+            r_stopper: 0.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        v3: Some(StageValues {
+            ra: 33.3e3,
+            b_plus: 266.0,
+            r_leak: 3.52e6,
+            r_stopper: 206e3,
+            divider: 220.0 / 3520.0,
+            c_divider: 12e-12,
+            ..StageValues::ECC83_PREAMP
+        }),
+        follower: None,
+        volume: None,
+        stack: ToneStackValues::BAVARIAN_CLEAN,
+        bright: Some([100.0, 220.0]),
+        stack_first: true,
+        fast: [POWER, POWER],
+        // The Lead's pot is 10 dB lower at noon than the original's; 220k into 390k after it.
+        drive_db: 6.0,
+        level_db: 10.77,
+        ..Self::BAVARIAN_BLUE
+    };
+
+    /// The chain `controls` plays, with the switches that change a circuit's values.
+    pub fn for_controls(controls: &Controls) -> Self {
+        let mut chain = Self::for_channel(controls.archetype, controls.channel);
+        if controls.archetype != Archetype::BavarianLead {
+            return chain;
+        }
+        if controls.structure && controls.channel != Channel::Second {
+            // Another 4.75k beside the first, both under 2.2 uF.
+            chain.v2.rk = 2.375e3;
+            chain.v2.ck = 2.2e-6;
+        }
+        if controls.boost {
+            if let Some(volume) = &mut chain.volume {
+                volume.r_other = 499e3;
+                volume.c_other = 20e-12;
+            } else if let Some(v3) = &mut chain.v3 {
+                // 1M across the 3.3M. shortcut: without the 1 nF in series with it, which keeps
+                // the boost off the lows below 160 Hz; a second divider capacitor would add it.
+                v3.r_leak = 987e3;
+                v3.r_stopper = 171e3;
+                v3.divider = 220.0 / 987.0;
+            }
+        }
+        chain
+    }
 
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
-        self.v5.or(self.v4).or(self.v3).unwrap_or(self.v2)
+        self.v6
+            .or(self.v5)
+            .or(self.v4)
+            .or(self.v3)
+            .unwrap_or(self.v2)
     }
 
     /// Not a style: the OD1 channel of a Marshall JVM410H (drawing JVM410-60-02 and -61-02),
@@ -670,6 +1242,7 @@ impl Chain {
         // V7b: 22 nF, then 220k into a 470k leak; 10k cathode, 82k + 22k plate with 1 nF across.
         // Orange mode, the one the recordings fit: C45's 1 µF grounds the 82k/22k junction, so
         // the stage works into 22k from a supply about HT minus its current through the 82k.
+        direct: false,
         v3: Some(StageValues {
             ra: 22e3,
             b_plus: 239.0,
@@ -696,6 +1269,9 @@ impl Chain {
         // V8b, DC-coupled to V7a's 220k plate, 47k cathode.
         lead_drive: None,
         v5: None,
+        double_v5: false,
+        v6: None,
+        recovery: None,
         follower: Some(FollowerValues {
             r_series: 50e3,
             rk: 47e3,
@@ -713,7 +1289,11 @@ impl Chain {
             c_mix: 0.0,
             r_other: 4.7e6,
             c_other: 20e-12,
+            r_shunt: f64::INFINITY,
             mixer_first: false,
+            r_top_wiper: f64::INFINITY,
+            r_top_ground: f64::INFINITY,
+            pre_mix: None,
             normal: None,
         }),
         // Marshall stack (33k, 470 pF, 22 nF, 22 nF) with a 200k linear treble and 20k linear
@@ -726,15 +1306,17 @@ impl Chain {
         },
         bright: None,
         low_input: false,
+        feedback: None,
+        master_bypass: None,
         stack_first: false,
         // Resonance at the setting that fits the recordings (unknown on the panel).
         eq: false,
+        fast: [3, TONE],
         power: PowerValues {
             inverter: InverterValues::LEAD,
             resonance: (0.5, 150.0),
             ..PowerValues::BRITISH_CRUNCH
         },
-        gain_taper: 100.0,
         drive_db: -4.0,
         level_db: -8.0,
     };
@@ -751,6 +1333,33 @@ impl Chain {
             Archetype::BoutiqueLead => Self::BOUTIQUE_LEAD,
             Archetype::CaliforniaLead => Self::CALIFORNIA_LEAD,
             Archetype::RectifiedLead => Self::RECTIFIED_LEAD,
+            Archetype::BavarianLead => Self::BAVARIAN_BLUE,
+        }
+    }
+
+    /// The chain of one of the archetype's channels: the main one's where there is no
+    /// other, the second one's where it has no Clean switch.
+    pub fn for_channel(archetype: Archetype, channel: Channel) -> Self {
+        match (archetype, channel) {
+            (Archetype::BritishChime, Channel::Second | Channel::SecondClean) => Self::CHIME_NORMAL,
+            (Archetype::BritishCrunch, Channel::Second | Channel::SecondClean) => {
+                Self::BRITISH_NORMAL
+            }
+            (Archetype::ModernHighGain, Channel::Second) => Self::MODERN_RHYTHM,
+            (Archetype::ModernHighGain, Channel::SecondClean) => Self::MODERN_RHYTHM_CLEAN,
+            (Archetype::AmericanLead, Channel::Second) => Self::AMERICAN_NORMAL,
+            (Archetype::AmericanLead, Channel::SecondClean) => Self::AMERICAN_NORMAL_CLEAN,
+            (Archetype::BoutiqueLead, Channel::Second | Channel::SecondClean) => {
+                Self::BOUTIQUE_PLEXI
+            }
+            (Archetype::CaliforniaLead, Channel::Second | Channel::SecondClean) => {
+                Self::CALIFORNIA_RHYTHM
+            }
+            (Archetype::RectifiedLead, Channel::Second) => Self::RECTIFIED_ORANGE,
+            (Archetype::RectifiedLead, Channel::SecondClean) => Self::RECTIFIED_ORANGE_CLEAN,
+            (Archetype::BavarianLead, Channel::Second) => Self::BAVARIAN_CLEAN,
+            (Archetype::BavarianLead, Channel::Third) => Self::BAVARIAN_RED,
+            _ => Self::for_archetype(archetype),
         }
     }
 }
@@ -762,13 +1371,20 @@ mod tests {
 
     #[test]
     fn operating_points_are_sane() {
-        for archetype in Archetype::ALL {
-            let chain = Chain::for_archetype(archetype);
+        let channels = Archetype::ALL
+            .into_iter()
+            .flat_map(|a| a.channels().iter().map(move |&c| (a, c)));
+        for (archetype, channel) in channels {
+            let chain = Chain::for_channel(archetype, channel);
+            // The power amp plays on through a channel change.
+            assert_eq!(chain.power, Chain::for_archetype(archetype).power);
             for values in [chain.v1, chain.v2]
                 .into_iter()
                 .chain(chain.v3)
                 .chain(chain.v4)
                 .chain(chain.v5)
+                .chain(chain.v6)
+                .chain(chain.recovery)
                 .chain(chain.jumped.map(|j| j.v1))
             {
                 let op = TriodeStage::new(values, 192_000.0).operating_point();
@@ -777,7 +1393,8 @@ mod tests {
                 let range = if values.rk >= 5e3 {
                     0.85..0.98
                 } else {
-                    0.3..0.85
+                    // The Bavarian Lead's clean stage is at 0.86, its volume pot's load in `ra`.
+                    0.3..0.87
                 };
                 assert!(
                     range.contains(&(op.plate / values.b_plus)),
@@ -815,6 +1432,98 @@ mod tests {
         let tilt = |v| 20.0 * (gain(v, 1_000.0) / gain(v, 60.0)).log10();
         assert!(tilt(crunch) > 3.0, "crunch {}", tilt(crunch));
         assert!(tilt(clean).abs() < 1.0, "clean {}", tilt(clean));
+    }
+
+    /// The Gain pots of the amps that once had an ideal divider: the level on the wiper, and what a
+    /// loud hit's grid current does to the second stage.
+    #[test]
+    fn gain_pots_match_ngspice() {
+        // `ngspice -b spice/gain_pots.cir`. Level at 100 Hz, 1 and 5 kHz; then the plate's lowest
+        // and highest volts in the hit, and its average 40 ms later.
+        let cases: [(Chain, [f64; 3], [f64; 3]); 5] = [
+            (
+                Chain::AMERICAN_CLEAN,
+                [-30.414, -44.759, -26.697],
+                [86.86, 250.00, 165.27],
+            ),
+            (
+                Chain::BOUTIQUE_CRUNCH,
+                [-30.672, -29.900, -17.284],
+                [88.02, 250.00, 171.39],
+            ),
+            (
+                Chain::CALIFORNIA_LEAD,
+                [-35.546, -48.236, -27.833],
+                [159.63, 338.19, 267.36],
+            ),
+            (
+                Chain::BAVARIAN_CLEAN,
+                [-35.526, -47.761, -26.798],
+                [114.08, 339.96, 221.43],
+            ),
+            (
+                Chain::BRITISH_CHIME,
+                [-25.382, -11.549, -8.135],
+                [53.46, 250.00, 152.48],
+            ),
+        ];
+        let sr = 192_000.0;
+        let tone = [0.7, 0.3, 0.6];
+        for (chain, levels, plate) in cases {
+            let bright = chain.bright.map_or(0.0, |pf| pf[1] * 1e-12);
+            let mut stack = crate::ToneStack::new(chain.stack, sr);
+            let mut volume = chain.volume.map(|v| crate::Volume::new(v, 0.8, sr));
+            for (hz, want) in [100.0, 1_000.0, 5_000.0].into_iter().zip(levels) {
+                let gain = match chain.volume {
+                    Some(v) => v.analog_gain(0.5, hz),
+                    None => chain.stack.grid_gain(tone, 0.5, bright, hz),
+                };
+                let got = 20.0 * gain.log10();
+                assert!(
+                    (got - want).abs() < 0.01,
+                    "{hz} Hz: {got} dB, ngspice {want}"
+                );
+            }
+            stack.set_knobs(tone[0], tone[1], tone[2]);
+            stack.set_gain(0.8);
+            stack.set_bright(bright);
+            let mut v2 = TriodeStage::new(chain.v2, sr);
+            v2.set_source_impedance(match &volume {
+                Some(v) => v.grid_resistance(),
+                None => stack.grid_resistance(),
+            });
+            v2.reset();
+            let rest = v2.operating_point().plate;
+            let y: Vec<f64> = (0..19_200)
+                .map(|i| {
+                    let t = i as f64 / sr;
+                    let mut x = 0.5 * (6283.185 * t).sin();
+                    if t > 0.05 {
+                        x += 80.0 * (-(t - 0.05) / 0.04).exp() * (691.15 * (t - 0.05)).sin();
+                    }
+                    let y = if let Some(volume) = &mut volume {
+                        let grid = volume.open_circuit(x, 0.0);
+                        let y = v2.process(grid);
+                        volume.commit(x, 0.0, v2.input_current(grid));
+                        y
+                    } else {
+                        let grid = stack.open_circuit(x);
+                        let y = v2.process(grid);
+                        stack.commit(v2.input_current(grid));
+                        y
+                    };
+                    y + rest
+                })
+                .collect();
+            let got = [
+                y[9_600..11_520].iter().copied().fold(f64::MAX, f64::min),
+                y[9_600..11_520].iter().copied().fold(f64::MIN, f64::max),
+                y[17_280..].iter().sum::<f64>() / 1_920.0,
+            ];
+            for (got, want) in got.into_iter().zip(plate) {
+                assert!((got - want).abs() < 0.3, "{got} V, ngspice {want} V");
+            }
+        }
     }
 
     #[test]

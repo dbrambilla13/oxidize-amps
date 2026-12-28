@@ -1,30 +1,39 @@
 //! Power pentodes: plate and screen currents for given grid, plate and screen voltages.
 //!
-//! Two models. Koren's is smooth everywhere and fitted to a few datasheet points; its knee (the
-//! plate current falling as the plate nears the cathode) is an arctangent, gentler than real
-//! tubes. Ayumi Nakabayashi's generic pentode model (v3.10, 2008) is fitted to whole plate
-//! curves: the plate current stops at a space-charge limit that grows as Va^1.5, so the knee is
-//! sharp, and the screen takes the cathode current the plate cannot. Its EL34 shows the tube
-//! bottoming out at a few tens of volts, as the datasheet curves do.
+//! Two models. Ayumi Nakabayashi's generic pentode model (v3.10, 2008) with its published EL34, fitted
+//! to whole plate curves: the plate current stops at a space-charge limit that grows as Va^1.5, so
+//! the knee is sharp, and the screen takes the cathode current the plate cannot. The 6L6GC and EL84
+//! have a model of ours ([`Fitted`]) with the same knee behind Koren's space-charge law, fitted to
+//! the curves of their datasheets (`docs/DESIGN.md`, "Power amp").
 
 use crate::curve::ln_softplus;
 
 /// A power pentode.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pentode {
-    Koren(Koren),
+    Fitted(Fitted),
     Ayumi(Ayumi),
 }
 
-/// Koren's pentode model. The screen takes the part of the cathode current that Koren's knee
-/// term keeps from the plate: a little at idle, as much as the plate near the knee.
+/// Koren's space-charge law with the plate's own pull, then Ayumi's knee without its hard limits.
+/// Voltages in volts, from the cathode; `Vp` is 0 below the cathode.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Koren {
+pub struct Fitted {
+    /// Cathode current: `(Vg2/kp · softplus(kp · (1/mu + (Vg1 + Vp/mu_p) / Vg2)))^ex / kg`.
     pub mu: f64,
+    pub mu_p: f64,
     pub ex: f64,
-    pub kg1: f64,
+    pub kg: f64,
     pub kp: f64,
-    pub kvb: f64,
+    /// Share of it that a low plate sends back to the cathode: `back · exp(-back_rate · Vp/Vg2)`.
+    pub back: f64,
+    pub back_rate: f64,
+    /// Share that the screen takes with the plate high, and the volts over which it takes the rest
+    /// as the plate falls.
+    pub screen_share: f64,
+    pub screen_v: f64,
+    /// The most the plate can collect, in siemens: the line where every curve starts.
+    pub plate_siemens: f64,
 }
 
 /// The fitted constants of Ayumi's generic pentode model, named after the terms they enter. The
@@ -64,19 +73,33 @@ impl Pentode {
         child: 0.0020885491,
         screen_share: 0.12382586,
     });
-    pub const L6GC: Pentode = Pentode::Koren(Koren {
-        mu: 8.7,
-        ex: 1.35,
-        kg1: 1460.0,
-        kp: 48.0,
-        kvb: 12.0,
+    /// Fitted to JJ's 6L6GC sheet (plate curves at 400 V on the screen, 0 to -60 V on the grid) and
+    /// the screen current of Tung-Sol's 5881.
+    pub const L6GC: Pentode = Pentode::Fitted(Fitted {
+        mu: 10.479,
+        mu_p: 73.701,
+        ex: 1.4278,
+        kg: 614.98,
+        kp: 34.14,
+        back: 0.42561,
+        back_rate: 20.328,
+        screen_share: 0.047577,
+        screen_v: 4.0264,
+        plate_siemens: 0.0041218,
     });
-    pub const EL84: Pentode = Pentode::Koren(Koren {
-        mu: 19.0,
-        ex: 1.35,
-        kg1: 600.0,
-        kp: 200.0,
-        kvb: 30.0,
+    /// Fitted to the EL84 curves of Philips (1969), as JJ's sheet redraws them: plate at 250 V on the
+    /// screen, plate and screen against the grid at 210 and 250 V.
+    pub const EL84: Pentode = Pentode::Fitted(Fitted {
+        mu: 20.608,
+        mu_p: 394.13,
+        ex: 1.3796,
+        kg: 193.36,
+        kp: 140.8,
+        back: 0.52367,
+        back_rate: 7.3039,
+        screen_share: 0.092868,
+        screen_v: 1.6354,
+        plate_siemens: 0.007472,
     });
 
     /// Plate and screen currents with their derivatives with respect to Vg1k (`g`), Vpk (`p`)
@@ -85,48 +108,62 @@ impl Pentode {
     pub fn currents(&self, vgk: f64, vpk: f64, vg2k: f64) -> (D, D) {
         match self {
             Pentode::Ayumi(t) => t.currents(D::grid(vgk), D::plate(vpk), D::screen(vg2k)),
-            Pentode::Koren(t) => t.currents(vgk, vpk, vg2k),
+            Pentode::Fitted(t) => t.currents(vgk, vpk, vg2k),
         }
     }
 }
 
-impl Koren {
-    /// Plate and screen currents with their derivatives, in closed form: an American Lead's
-    /// 6L6s sit behind screen resistors, and finite differences there cost seven evaluations.
+/// Beyond this many of their constants the knee's exponentials are below 5e-8: left out.
+const FADED: f64 = 17.0;
+
+impl Fitted {
+    /// Plate and screen currents with their derivatives.
     #[inline]
     fn currents(&self, vgk: f64, vpk: f64, vg2k: f64) -> (D, D) {
-        let (vp, vs) = (vpk.max(0.0), vg2k.max(1.0));
-        // The space-charge law E1^ex / kg1, E1 = Vg2 / kp · softplus(z), in logarithms.
-        let (l, dl) = ln_softplus(self.kp * (1.0 / self.mu + vgk / vs));
-        let base = (self.ex * ((vs / self.kp).ln() + l)).exp() / self.kg1;
-        let dg = self.ex * base * dl * self.kp / vs;
-        // Flat below the 1 V floor.
-        let ds = if vg2k > 1.0 {
-            self.ex * base / vs - dg * vgk / vs
-        } else {
-            0.0
+        // Flat below the 1 V floor and with the plate below the cathode.
+        let (vp, up) = if vpk > 0.0 { (vpk, 1.0) } else { (0.0, 0.0) };
+        let (vs, us) = if vg2k > 1.0 { (vg2k, 1.0) } else { (1.0, 0.0) };
+        let per_vs = 1.0 / vs;
+        let pull = vgk + vp / self.mu_p;
+        // The space-charge law in logarithms.
+        let (l, dl) = ln_softplus(self.kp * (1.0 / self.mu + pull * per_vs));
+        let ik = (self.ex * ((vs / self.kp).ln() + l)).exp() / self.kg;
+        let g = self.ex * ik * dl * self.kp * per_vs;
+        let mut ik = D {
+            v: ik,
+            g,
+            p: up * g / self.mu_p,
+            s: us * (self.ex * ik - g * pull) * per_vs,
         };
-        let knee = 2.0 * (vp / self.kvb).atan();
-        let dknee = if vpk > 0.0 {
-            2.0 / self.kvb / (1.0 + (vp / self.kvb).powi(2))
-        } else {
-            0.0
+        let x = self.back_rate * vp * per_vs;
+        if x < FADED {
+            let e = self.back * (-x).exp();
+            ik = ik
+                * D {
+                    v: 1.0 - e,
+                    g: 0.0,
+                    p: up * e * self.back_rate * per_vs,
+                    s: -us * e * x * per_vs,
+                };
+        }
+        let x = vp / self.screen_v;
+        let keeps = 1.0 - self.screen_share;
+        let e = if x < FADED { keeps * (-x).exp() } else { 0.0 };
+        let offered = ik
+            * D {
+                v: keeps - e,
+                g: 0.0,
+                p: up * e / self.screen_v,
+                s: 0.0,
+            };
+        let limit = D {
+            v: self.plate_siemens * vp,
+            g: 0.0,
+            p: up * self.plate_siemens,
+            s: 0.0,
         };
-        let rest = std::f64::consts::PI - knee;
-        (
-            D {
-                v: base * knee,
-                g: dg * knee,
-                p: base * dknee,
-                s: ds * knee,
-            },
-            D {
-                v: base * rest,
-                g: dg * rest,
-                p: -base * dknee,
-                s: ds * rest,
-            },
-        )
+        let ip = offered.lesser(limit);
+        (ip, ik - ip)
     }
 }
 
@@ -281,6 +318,29 @@ impl D {
             s: ka * a.s + kb * b.s,
         }
     }
+    /// The lesser of two currents, neither below 0: `(a⁻⁸ + b⁻⁸)^(-1/8)`, rounded where they
+    /// meet and never below 0.
+    #[inline]
+    fn lesser(self, o: D) -> D {
+        let (a, b) = if self.v < o.v { (self, o) } else { (o, self) };
+        if a.v <= 0.0 {
+            return a;
+        }
+        let q = (a.v / b.v).powi(8);
+        // Far apart, as they are away from the knee: no rounding to compute.
+        if q < 1e-9 {
+            return a;
+        }
+        let m = 1.0 / (1.0 + q).sqrt().sqrt().sqrt();
+        let v = a.v * m;
+        let (da, db) = (m.powi(9), (v / b.v).powi(9));
+        D {
+            v,
+            g: da * a.g + db * b.g,
+            p: da * a.p + db * b.p,
+            s: da * a.s + db * b.s,
+        }
+    }
     fn exp(self) -> D {
         let y = self.v.exp();
         self.chain(y, y)
@@ -359,39 +419,7 @@ pub(crate) fn softplus_sigmoid(x: f64) -> (f64, f64) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn koren_derivatives_match_finite_differences() {
-        let Pentode::Koren(t) = Pentode::L6GC else {
-            unreachable!()
-        };
-        let h = 1e-4;
-        let num = |f: &dyn Fn(f64) -> f64, x: f64| (f(x + h) - f(x - h)) / (2.0 * h);
-        for (g, p, s) in [
-            (-30.0, 400.0, 450.0),
-            (-10.0, 60.0, 300.0),
-            (2.0, 20.0, 470.0),
-        ] {
-            let (ip, is) = t.currents(g, p, s);
-            let both = |g: f64, p: f64, s: f64| {
-                let (ip, is) = t.currents(g, p, s);
-                (ip.v, is.v)
-            };
-            for (d, i) in [(ip, 0), (is, 1)] {
-                let pick = |v: (f64, f64)| if i == 0 { v.0 } else { v.1 };
-                let fd = [
-                    num(&|x| pick(both(x, p, s)), g),
-                    num(&|x| pick(both(g, x, s)), p),
-                    num(&|x| pick(both(g, p, x)), s),
-                ];
-                for (a, b) in [d.g, d.p, d.s].into_iter().zip(fd) {
-                    assert!(
-                        (a - b).abs() <= 1e-6 + 1e-4 * b.abs(),
-                        "{g} {p} {s}: {a} vs {b}"
-                    );
-                }
-            }
-        }
-    }
+    const ALL: [Pentode; 3] = [Pentode::EL34, Pentode::L6GC, Pentode::EL84];
 
     /// Plate and screen currents of Ayumi's EL34 from ngspice (the published subcircuit, v3.10),
     /// screen at 460 V: (Vg1, Va, Ia, Ig2) in volts and amperes.
@@ -451,54 +479,123 @@ mod tests {
         }
     }
 
+    /// Plate currents read off the datasheets' curves: (Vg1, Va, Vg2, Ia) in volts and milliamperes.
+    const SHEET_6L6GC: [(f64, f64, f64, f64); 14] = [
+        (0.0, 20.0, 400.0, 70.0),
+        (0.0, 40.0, 400.0, 166.0),
+        (0.0, 70.0, 400.0, 279.0),
+        (0.0, 160.0, 400.0, 319.0),
+        (0.0, 400.0, 400.0, 340.0),
+        (-8.0, 60.0, 400.0, 214.0),
+        (-8.0, 250.0, 400.0, 240.0),
+        (-16.0, 45.0, 400.0, 140.0),
+        (-16.0, 250.0, 400.0, 171.0),
+        (-25.0, 50.0, 400.0, 85.0),
+        (-25.0, 200.0, 400.0, 102.0),
+        (-35.0, 60.0, 400.0, 39.0),
+        (-35.0, 300.0, 400.0, 59.0),
+        (-45.0, 250.0, 400.0, 23.0),
+    ];
+    const SHEET_EL84: [(f64, f64, f64, f64); 14] = [
+        (0.0, 10.0, 250.0, 64.0),
+        (0.0, 20.0, 250.0, 100.0),
+        (0.0, 50.0, 250.0, 132.0),
+        (0.0, 130.0, 250.0, 150.0),
+        (-2.0, 15.0, 250.0, 76.0),
+        (-2.0, 60.0, 250.0, 108.0),
+        (-2.0, 200.0, 250.0, 121.0),
+        (-4.0, 30.0, 250.0, 68.0),
+        (-4.0, 160.0, 250.0, 90.0),
+        (-6.0, 60.0, 250.0, 54.0),
+        (-6.0, 250.0, 250.0, 67.0),
+        (-8.0, 60.0, 250.0, 34.0),
+        (-8.0, 250.0, 250.0, 42.0),
+        (-10.0, 250.0, 250.0, 22.0),
+    ];
+
+    #[test]
+    fn the_fitted_tubes_follow_their_datasheets() {
+        for (tube, sheet, top) in [
+            (Pentode::L6GC, SHEET_6L6GC, 343.0),
+            (Pentode::EL84, SHEET_EL84, 154.0),
+        ] {
+            let errors = sheet.map(|(vg, va, vs, ia)| tube.currents(vg, va, vs).0.v * 1e3 - ia);
+            let rms = (errors.iter().map(|e| e * e).sum::<f64>() / errors.len() as f64).sqrt();
+            assert!(rms < 0.02 * top, "{tube:?}: {rms:.1} mA rms, {errors:.1?}");
+        }
+        // The tables' operating points: plate and screen currents at rest.
+        for (tube, (vg, va, vs), ia, ig2) in [
+            (Pentode::L6GC, (-14.0, 250.0, 250.0), 72.0, 5.0),
+            (Pentode::L6GC, (-37.0, 450.0, 400.0), 58.0, 2.8),
+            (Pentode::EL84, (-7.3, 250.0, 250.0), 48.0, 5.5),
+        ] {
+            let (ip, is) = tube.currents(vg, va, vs);
+            assert!(
+                (ip.v * 1e3 / ia - 1.0).abs() < 0.06,
+                "Ia: {} vs {ia}",
+                ip.v * 1e3
+            );
+            assert!(
+                (is.v * 1e3 - ig2).abs() < 2.0,
+                "Ig2: {} vs {ig2}",
+                is.v * 1e3
+            );
+        }
+    }
+
     #[test]
     fn derivatives_match_finite_differences() {
-        let t = Pentode::EL34;
-        let h = 1e-4;
-        for vg in [-50.0, -40.0, -25.0, -10.0, 0.0, 5.0] {
-            for va in [5.0, 20.0, 60.0, 150.0, 400.0, 700.0] {
-                let D { g: dg, p: dp, .. } = t.currents(vg, va, 460.0).0;
-                let ng = (t.currents(vg + h, va, 460.0).0.v - t.currents(vg - h, va, 460.0).0.v)
-                    / (2.0 * h);
-                let np = (t.currents(vg, va + h, 460.0).0.v - t.currents(vg, va - h, 460.0).0.v)
-                    / (2.0 * h);
-                assert!(
-                    (dg - ng).abs() < 1e-6 + 1e-3 * ng.abs(),
-                    "dIa/dVg at {vg}, {va}"
-                );
-                assert!(
-                    (dp - np).abs() < 1e-6 + 1e-3 * np.abs(),
-                    "dIa/dVa at {vg}, {va}"
-                );
+        for t in ALL {
+            let h = 1e-4;
+            for vg in [-50.0, -40.0, -25.0, -10.0, 0.0, 5.0] {
+                for va in [5.0, 20.0, 60.0, 150.0, 400.0, 700.0] {
+                    let D { g: dg, p: dp, .. } = t.currents(vg, va, 460.0).0;
+                    let ng = (t.currents(vg + h, va, 460.0).0.v
+                        - t.currents(vg - h, va, 460.0).0.v)
+                        / (2.0 * h);
+                    let np = (t.currents(vg, va + h, 460.0).0.v
+                        - t.currents(vg, va - h, 460.0).0.v)
+                        / (2.0 * h);
+                    assert!(
+                        (dg - ng).abs() < 1e-6 + 1e-3 * ng.abs(),
+                        "dIa/dVg at {vg}, {va}"
+                    );
+                    assert!(
+                        (dp - np).abs() < 1e-6 + 1e-3 * np.abs(),
+                        "dIa/dVa at {vg}, {va}"
+                    );
+                }
             }
         }
     }
 
     #[test]
     fn screen_derivatives_match_finite_differences() {
-        let t = Pentode::EL34;
-        let h = 1e-4;
-        for vg in [-45.0, -20.0, 0.0] {
-            for va in [5.0, 60.0, 400.0] {
-                for vs in [250.0, 400.0, 470.0] {
-                    let (ip, is) = t.currents(vg, va, vs);
-                    let (hi, lo) = (t.currents(vg, va, vs + h), t.currents(vg, va, vs - h));
-                    let nip = (hi.0.v - lo.0.v) / (2.0 * h);
-                    let nis = (hi.1.v - lo.1.v) / (2.0 * h);
-                    assert!(
-                        (ip.s - nip).abs() < 1e-6 + 1e-3 * nip.abs(),
-                        "dIa/dVs {vg} {va} {vs}"
-                    );
-                    assert!(
-                        (is.s - nis).abs() < 1e-6 + 1e-3 * nis.abs(),
-                        "dIs/dVs {vg} {va} {vs}"
-                    );
-                    let nisp = (t.currents(vg, va + h, vs).1.v - t.currents(vg, va - h, vs).1.v)
-                        / (2.0 * h);
-                    assert!(
-                        (is.p - nisp).abs() < 1e-6 + 1e-3 * nisp.abs(),
-                        "dIs/dVa {vg} {va} {vs}"
-                    );
+        for t in ALL {
+            let h = 1e-4;
+            for vg in [-45.0, -20.0, 0.0] {
+                for va in [5.0, 60.0, 400.0] {
+                    for vs in [250.0, 400.0, 470.0] {
+                        let (ip, is) = t.currents(vg, va, vs);
+                        let (hi, lo) = (t.currents(vg, va, vs + h), t.currents(vg, va, vs - h));
+                        let nip = (hi.0.v - lo.0.v) / (2.0 * h);
+                        let nis = (hi.1.v - lo.1.v) / (2.0 * h);
+                        assert!(
+                            (ip.s - nip).abs() < 1e-6 + 1e-3 * nip.abs(),
+                            "dIa/dVs {vg} {va} {vs}"
+                        );
+                        assert!(
+                            (is.s - nis).abs() < 1e-6 + 1e-3 * nis.abs(),
+                            "dIs/dVs {vg} {va} {vs}"
+                        );
+                        let nisp = (t.currents(vg, va + h, vs).1.v
+                            - t.currents(vg, va - h, vs).1.v)
+                            / (2.0 * h);
+                        assert!(
+                            (is.p - nisp).abs() < 1e-6 + 1e-3 * nisp.abs(),
+                            "dIs/dVa {vg} {va} {vs}"
+                        );
+                    }
                 }
             }
         }
@@ -507,11 +604,12 @@ mod tests {
     #[test]
     fn plate_current_rises_with_plate_and_grid() {
         // The power amp's output solve needs it: one root, found by Newton with bisection.
-        let t = Pentode::EL34;
-        for vg in [-60.0, -40.0, -20.0, 0.0, 10.0] {
-            for va in [0.5, 3.0, 10.0, 30.0, 100.0, 300.0, 900.0] {
-                let D { g: dg, p: dp, .. } = t.currents(vg, va, 460.0).0;
-                assert!(dg >= 0.0 && dp >= 0.0, "slopes at {vg}, {va}: {dg}, {dp}");
+        for t in ALL {
+            for vg in [-60.0, -40.0, -20.0, 0.0, 10.0] {
+                for va in [0.5, 3.0, 10.0, 30.0, 100.0, 300.0, 900.0] {
+                    let D { g: dg, p: dp, .. } = t.currents(vg, va, 460.0).0;
+                    assert!(dg >= 0.0 && dp >= 0.0, "slopes at {vg}, {va}: {dg}, {dp}");
+                }
             }
         }
     }

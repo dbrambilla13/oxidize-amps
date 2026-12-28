@@ -122,9 +122,9 @@ pub struct StageValues {
     pub cin: f64,
     pub r_leak: f64,
     pub r_stopper: f64,
-    /// Capacitor across the grid stopper, zero for none: a mixer resistor's bypass (the 1959's
-    /// 470 pF across 470k) lets the highs past while the resistor still limits grid current.
-    pub c_stopper: f64,
+    /// Capacitor across the series resistor of the [`StageValues::divider`], zero for none: the
+    /// highs go round the divider (the SLO's 120 pF across 2.2M).
+    pub c_divider: f64,
     /// Capacitor across the plate resistor, zero for none: it cuts the stage's highs above
     /// 1 / (2π ra c), as high-gain preamps do on almost every stage to tame fizz.
     pub c_plate: f64,
@@ -135,6 +135,9 @@ pub struct StageValues {
     /// after it (the SLO's 470k into 1M) as its Thevenin equivalent, with `r_leak` and
     /// `r_stopper` set to the divider's total and parallel resistances. 1 for none.
     pub divider: f64,
+    /// Resistor from the plate back to the grid through a large capacitor (AC only), infinite
+    /// for none: the stage becomes a low-impedance buffer of gain near -1.
+    pub r_feedback: f64,
 }
 
 impl StageValues {
@@ -149,10 +152,11 @@ impl StageValues {
         cin: 22e-9,
         r_leak: 1e6,
         r_stopper: 68e3,
-        c_stopper: 0.0,
+        c_divider: 0.0,
         c_plate: 0.0,
         c_grid: 0.0,
         divider: 1.0,
+        r_feedback: f64::INFINITY,
     };
 }
 
@@ -165,8 +169,76 @@ pub struct OperatingPoint {
     pub plate_current: f64,
 }
 
+/// A tube's currents and slopes where it was last evaluated.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Tangent {
+    /// Node voltages there: grid, plate, cathode.
+    at: [f64; 3],
+    /// Plate current with its slopes against Vgk and Vpk.
+    plate: (f64, f64, f64),
+    /// Grid current with its slope.
+    grid: (f64, f64),
+}
+
+impl Tangent {
+    pub(crate) fn new(tube: &Tube, at: [f64; 3]) -> Self {
+        let [g, p, k] = at;
+        Self {
+            at,
+            plate: tube.plate(g - k, p - k),
+            grid: tube.grid(g - k),
+        }
+    }
+
+    /// The currents and slopes at other node voltages, along the tangent.
+    #[inline]
+    pub(crate) fn currents(&self, [g, p, k]: [f64; 3]) -> ((f64, f64, f64), (f64, f64)) {
+        let [g0, p0, k0] = self.at;
+        let vgk = (g - k) - (g0 - k0);
+        let vpk = (p - k) - (p0 - k0);
+        let ((ip, dg, dp), (ig, dig)) = (self.plate, self.grid);
+        ((ip + dg * vgk + dp * vpk, dg, dp), (ig + dig * vgk, dig))
+    }
+
+    /// How far node voltages are from where the tube was evaluated, in volts at the grid.
+    #[inline]
+    pub(crate) fn distance(&self, [g, p, k]: [f64; 3]) -> f64 {
+        let [g0, p0, k0] = self.at;
+        (g - g0)
+            .abs()
+            .max((p - p0).abs() * 0.01)
+            .max((k - k0).abs())
+    }
+}
+
+/// Shorten a Newton step `(dg, dp, dk)` that would land where the tube's tangent says little: the
+/// grid far above the cathode, or the plate below it, past the knee. Only those need a limit, and
+/// the whole step is scaled: limits per node bend the step off its direction, and in volts per
+/// iteration they run out of iterations on the swings of a high-gain stage (at 96 kHz the Lead
+/// 6160 then sang a note of its own). `at` holds the node voltages before the step.
+#[inline]
+pub(crate) fn limit_step([g, p, k]: [f64; 3], step: [f64; 3]) -> [f64; 3] {
+    let [dg, dp, dk] = step;
+    let (rise, fall) = (dg - dk, dk - dp);
+    // Nearly every step: worth its own exit.
+    if rise <= 2.0 && fall <= 0.8 * (p - k) {
+        return step;
+    }
+    let mut scale = 1.0f64;
+    let room = 2.0 + (k - g).max(0.0);
+    if rise > room {
+        scale = room / rise;
+    }
+    let room = 0.8 * (p - k);
+    if room > 0.0 && fall > room {
+        scale = scale.min(room / fall);
+    }
+    step.map(|d| d * scale)
+}
+
 pub struct TriodeStage {
     v: StageValues,
+    tangent: Tangent,
     t: f64,
     gc: f64,
     gk: f64,
@@ -178,15 +250,25 @@ pub struct TriodeStage {
     /// `g · v − h`.
     ge: [f64; 3],
     he: [f64; 3],
-    /// The same for the capacitor across the grid stopper (node A to grid).
+    /// The divider's bypass capacitor and the two resistors in parallel, which together feed the
+    /// grid: what the capacitor takes off their resistance within one sample, the voltage its
+    /// charge leaves in series, its conductance and history.
+    r_less: f64,
+    v_off: f64,
     gs: f64,
     hs: f64,
+    /// The same capacitor on the open-circuit voltage: a shelf from the divider up to 1. Its
+    /// step, and the lows it has let through.
+    shelf_step: f64,
+    shelf_low: f64,
     /// The same for the capacitor across the plate resistor (supply to plate).
     gpl: f64,
     hpl: f64,
     /// The same for the capacitor from the grid to ground.
     ggr: f64,
     hgr: f64,
+    /// Conductance of [`StageValues::r_feedback`]; zero while the DC point settles.
+    gfb: f64,
     // Node voltages of the last sample: grid, plate, cathode.
     g: f64,
     p: f64,
@@ -202,12 +284,13 @@ pub struct TriodeStage {
 const MAX_ITER: usize = 12;
 /// Newton stops after a step this small, in volts. Its error shrinks with the square of the step,
 /// so what is left is far below it: tighter only repeats a finished solve.
-const TOL: f64 = 1e-4;
+const TOL: f64 = 5e-4;
 
 impl TriodeStage {
     pub fn new(values: StageValues, sample_rate: f64) -> Self {
         let mut s = Self {
             v: values,
+            tangent: Tangent::default(),
             b_nominal: values.b_plus,
             r_source: 0.0,
             t: 1.0 / sample_rate,
@@ -217,12 +300,17 @@ impl TriodeStage {
             hist_k: 0.0,
             ge: [0.0; 3],
             he: [0.0; 3],
+            r_less: 0.0,
+            v_off: 0.0,
             gs: 0.0,
             hs: 0.0,
+            shelf_step: 0.0,
+            shelf_low: 0.0,
             gpl: 0.0,
             hpl: 0.0,
             ggr: 0.0,
             hgr: 0.0,
+            gfb: 0.0,
             g: 0.0,
             p: values.b_plus * 0.6,
             k: 1.0,
@@ -292,17 +380,22 @@ impl TriodeStage {
         self.hist_k = 0.0;
         self.ge = [0.0; 3];
         self.he = [0.0; 3];
+        self.r_less = 0.0;
+        self.v_off = 0.0;
         self.gs = 0.0;
         self.hs = 0.0;
+        self.shelf_low = 0.0;
         self.gpl = 0.0;
         self.hpl = 0.0;
         self.ggr = 0.0;
         self.hgr = 0.0;
+        self.gfb = 0.0;
         self.g = 0.0;
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
         for _ in 0..200 {
-            if self.solve(0.0) < TOL {
+            self.evaluate();
+            if self.step(0.0) < TOL {
                 break;
             }
         }
@@ -325,12 +418,22 @@ impl TriodeStage {
         for ((h, g), v) in self.he.iter_mut().zip(self.ge).zip(across) {
             *h = g * v;
         }
-        self.gs = 2.0 * self.v.c_stopper / self.t;
-        self.hs = self.gs * (self.node_a(0.0) - self.g);
+        if self.v.c_divider > 0.0 {
+            let r = self.r_parallel();
+            self.gs = 2.0 * self.v.c_divider / self.t;
+            self.r_less = r - r / (1.0 + r * self.gs);
+            self.shelf_step = 1.0 / (1.0 + r * self.gs);
+        }
         self.gpl = 2.0 * self.v.c_plate / self.t;
         self.hpl = self.gpl * (self.v.b_plus - self.p);
         self.ggr = 2.0 * self.v.c_grid / self.t;
         self.hgr = self.ggr * self.g;
+        self.gfb = 1.0 / self.v.r_feedback;
+    }
+
+    /// The divider's two resistors in parallel: part of `r_stopper`.
+    fn r_parallel(&self) -> f64 {
+        self.v.r_leak * self.v.divider * (1.0 - self.v.divider)
     }
 
     /// Voltages across the electrode capacitances: grid–plate, grid–cathode, plate–cathode.
@@ -348,10 +451,10 @@ impl TriodeStage {
         if v.cin == 0.0 {
             return (vin, 0.0);
         }
-        let ys = self.y_stopper() + self.gs;
+        let ys = self.y_stopper();
         let d = 1.0 / v.r_leak + ys + self.gc;
         (
-            (self.gc * vin * v.divider - self.hist_c + self.g * ys + self.hs) / d,
+            (self.gc * vin * v.divider - self.hist_c + self.g * ys + self.v_off * ys) / d,
             ys / d,
         )
     }
@@ -360,7 +463,7 @@ impl TriodeStage {
     /// stage with no stopper finite before its source is set.
     #[inline]
     fn y_stopper(&self) -> f64 {
-        1.0 / (self.v.r_stopper + self.r_source).max(1.0)
+        1.0 / (self.v.r_stopper + self.r_source - self.r_less).max(1.0)
     }
 
     #[inline]
@@ -368,16 +471,20 @@ impl TriodeStage {
         self.node_a_slope(vin).0
     }
 
-    /// One Newton step from the current node voltages; returns the size of the step.
+    /// Evaluate the tube at the current node voltages.
     #[inline]
-    fn solve(&mut self, vin: f64) -> f64 {
+    fn evaluate(&mut self) {
+        self.tangent = Tangent::new(&self.v.tube, [self.g, self.p, self.k]);
+    }
+
+    /// One Newton step along the tube's tangent; returns how far it lands from where the tube
+    /// was evaluated: the tangent's error is about the square of that.
+    #[inline]
+    fn step(&mut self, vin: f64) -> f64 {
         let v = &self.v;
-        let ys = self.y_stopper() + self.gs;
+        let ys = self.y_stopper();
         let (va, dva) = self.node_a_slope(vin);
-        let vgk = self.g - self.k;
-        let vpk = self.p - self.k;
-        let (ip, dip_g, dip_p) = v.tube.plate(vgk, vpk);
-        let (ig, dig) = v.tube.grid(vgk);
+        let ((ip, dip_g, dip_p), (ig, dig)) = self.tangent.currents([self.g, self.p, self.k]);
 
         // Electrode capacitances: currents grid→plate, grid→cathode, plate→cathode.
         let [g_gp, g_gk, g_pk] = self.ge;
@@ -387,17 +494,24 @@ impl TriodeStage {
         };
 
         // Residuals: grid, plate and cathode node currents.
-        let f1 = (va - self.g) * ys - self.hs - ig - c_gp - c_gk - (self.ggr * self.g - self.hgr);
+        let i_fb = self.gfb * (self.p - self.dc.plate - self.g);
+        let f1 = (va - self.g) * ys
+            - self.v_off * ys
+            - ig
+            - c_gp
+            - c_gk
+            - (self.ggr * self.g - self.hgr)
+            + i_fb;
         let i_plate_c = self.gpl * (v.b_plus - self.p) - self.hpl;
-        let f2 = (v.b_plus - self.p) / v.ra + i_plate_c - ip + c_gp - c_pk;
+        let f2 = (v.b_plus - self.p) / v.ra + i_plate_c - ip + c_gp - c_pk - i_fb;
         let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k) + c_gk + c_pk;
 
         // Jacobian rows over (g, p, k).
-        let j11 = ys * (dva - 1.0) - dig - g_gp - g_gk - self.ggr;
-        let j12 = g_gp;
+        let j11 = ys * (dva - 1.0) - dig - g_gp - g_gk - self.ggr - self.gfb;
+        let j12 = g_gp + self.gfb;
         let j13 = dig + g_gk;
-        let j21 = -dip_g + g_gp;
-        let j22 = -1.0 / v.ra - self.gpl - dip_p - g_gp - g_pk;
+        let j21 = -dip_g + g_gp + self.gfb;
+        let j22 = -1.0 / v.ra - self.gpl - dip_p - g_gp - g_pk - self.gfb;
         let j23 = dip_g + dip_p + g_pk;
         let j31 = dip_g + dig + g_gk;
         let j32 = dip_p + g_pk;
@@ -420,37 +534,55 @@ impl TriodeStage {
             + b1 * (j21 * j32 - j22 * j31))
             / det;
 
-        // Limit the step so a large input cannot throw the solver out of the tube's range.
-        let limit = |x: f64, m: f64| x.clamp(-m, m);
-        let dg = limit(dg, 2.0);
-        let dp = limit(dp, 50.0);
-        let dk = limit(dk, 2.0);
+        let [dg, dp, dk] = limit_step([self.g, self.p, self.k], [dg, dp, dk]);
         self.g += dg;
-        // Measure the step actually taken: at cutoff the plate sits on B+ and a clamped step
-        // that keeps pushing must count as converged, or every such sample runs MAX_ITER.
-        let p = (self.p + dp).clamp(0.0, v.b_plus);
-        let dp = p - self.p;
-        self.p = p;
+        // Clamped before measuring: at cutoff the plate sits on B+ and a step that keeps pushing
+        // must count as converged, or every such sample runs MAX_ITER.
+        self.p = (self.p + dp).clamp(0.0, v.b_plus);
         self.k += dk;
-        dg.abs().max(dp.abs() * 0.01).max(dk.abs())
+        self.tangent.distance([self.g, self.p, self.k])
+    }
+
+    /// Newton for one sample; returns the last step, under [`TOL`] when it got there.
+    #[inline]
+    fn solve(&mut self, vin: f64) -> f64 {
+        // The first step reuses the last sample's tangent: from one sample to the next the tube
+        // moves so little that it saves an evaluation nearly every time.
+        let mut distance = self.step(vin);
+        for _ in 0..MAX_ITER {
+            if distance < TOL {
+                break;
+            }
+            self.evaluate();
+            distance = self.step(vin);
+        }
+        distance
     }
 
     /// Process one sample: input volts in, plate volts relative to the operating point out.
     #[inline]
     pub fn process(&mut self, vin: f64) -> f64 {
-        for _ in 0..MAX_ITER {
-            if self.solve(vin) < TOL {
-                break;
-            }
-        }
+        let bypassed = self.v.c_divider > 0.0;
+        let vin = if bypassed {
+            let step = self.shelf_step * (vin - self.shelf_low);
+            let low = self.shelf_low + step;
+            self.shelf_low = low + step;
+            vin + (1.0 / self.v.divider - 1.0) * (vin - low)
+        } else {
+            vin
+        };
+        self.solve(vin);
         // Update the capacitor histories from the converged voltages.
         let va = self.node_a(vin);
         let vc = vin * self.v.divider - va;
         let ic = self.gc * vc - self.hist_c;
         self.hist_c = self.gc * vc + ic;
-        let vs = va - self.g;
-        let is = self.gs * vs - self.hs;
-        self.hs = self.gs * vs + is;
+        if bypassed {
+            let i = (va - self.g - self.v_off) * self.y_stopper();
+            let r = self.r_parallel() - self.r_less;
+            self.hs = 2.0 * self.gs * (i + self.hs) * r - self.hs;
+            self.v_off = self.hs * r;
+        }
         let vpl = self.v.b_plus - self.p;
         let ipl = self.gpl * vpl - self.hpl;
         self.hpl = self.gpl * vpl + ipl;
@@ -465,14 +597,12 @@ impl TriodeStage {
         self.p - self.dc.plate
     }
 
-    /// Current that flowed into the stage from its input (through the stopper and its
-    /// capacitor) in the last sample, with `vin` that sample's input: on a DC-coupled stage, the
+    /// Current that flowed into the stage from its input (through the stopper) in the last
+    /// sample, with `vin` that sample's input: on a DC-coupled stage, the
     /// grid current that the network before it has to supply.
     #[inline]
     pub fn input_current(&self, vin: f64) -> f64 {
-        let ys = self.y_stopper();
-        // `hs` already holds the next sample's history: (g·v + i) - g·v = i.
-        (self.node_a(vin) - self.g) * ys + self.hs - self.gs * (self.node_a(vin) - self.g)
+        (self.node_a(vin) - self.g) * self.y_stopper()
     }
 
     /// Plate, cathode and grid voltages after the last sample.
@@ -484,12 +614,40 @@ impl TriodeStage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Archetype, Chain};
     use std::f64::consts::TAU;
 
     const SR: f64 = 192_000.0;
 
     fn stage() -> TriodeStage {
         TriodeStage::new(StageValues::ECC83_PREAMP, SR)
+    }
+
+    /// An unfinished solve leaves the wrong charge in the capacitors, and the stage then makes
+    /// tones of its own: whatever the swing, at the lowest rate the amps run at.
+    #[test]
+    fn every_stage_is_solved_whatever_the_swing() {
+        for archetype in Archetype::ALL {
+            let c = Chain::for_archetype(archetype);
+            let stages = [Some(c.v1), Some(c.v2), c.v3, c.v4, c.v5];
+            for (n, values) in stages.into_iter().enumerate() {
+                let Some(values) = values else { continue };
+                for (source, swing) in [(0.0, 5.0), (40e3, 60.0), (200e3, 150.0), (40e3, 300.0)] {
+                    let mut s = TriodeStage::new(values, 88_200.0);
+                    s.set_source_impedance(source);
+                    for i in 0..2_000 {
+                        let vin = swing * (i as f64 * 0.27).sin();
+                        let left = s.solve(vin);
+                        s.process(vin);
+                        assert!(
+                            left < TOL,
+                            "{archetype:?} v{} {swing} V, sample {i}: {left} V to go",
+                            n + 1
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -533,6 +691,83 @@ mod tests {
         assert!(tilt(plain).abs() < 1.0, "without: {}", tilt(plain));
         // 1 nF across 100k (in parallel with the plate resistance): a corner near 2–3 kHz.
         assert!(tilt(capped) < -8.0, "with: {}", tilt(capped));
+    }
+
+    /// A divider with a capacitor over its series resistor (the SLO's 2.2M ∥ 120 pF over 330k,
+    /// then 220k to the grid), against the same circuit solved by hand at each frequency.
+    #[test]
+    fn a_bypassed_divider_matches_the_analog_circuit() {
+        let (r1, r2, rs, c1, c_in) = (2.2e6, 330e3, 220e3, 120e-12, 100e-12);
+        let d = r2 / (r1 + r2);
+        let values = StageValues {
+            tube: Tube {
+                c_gp: 0.0,
+                c_gk: 0.0,
+                ..Tube::ECC83
+            },
+            r_leak: r1 + r2,
+            r_stopper: r1 * d + rs,
+            divider: d,
+            c_divider: c1,
+            c_grid: c_in,
+            ..StageValues::ECC83_PREAMP
+        };
+        let grid = |hz: f64| {
+            let mut s = TriodeStage::new(values, SR);
+            let w = TAU * hz / SR;
+            let n = (SR * 0.2) as usize;
+            let mut sum = 0.0;
+            for i in 0..n {
+                s.process(0.001 * (w * i as f64).sin());
+                if i >= n / 2 {
+                    sum += s.nodes().2.powi(2);
+                }
+            }
+            (2.0 * sum / (n - n / 2) as f64).sqrt() / 0.001
+        };
+        // Admittances: y1 over the series resistor, y2 what the node feeds.
+        let analog = |hz: f64| {
+            let w = TAU * hz;
+            let (a, b) = (1.0 / r1, w * c1);
+            // 1 / (rs + 1 / jwC) = jwC / (1 + jwC rs)
+            let x = w * c_in * rs;
+            let y = w * c_in / (1.0 + x * x);
+            let (g, h) = (a + 1.0 / r2 + y * x, b + y);
+            a.hypot(b) / g.hypot(h) / 1f64.hypot(x)
+        };
+        for hz in [200.0, 1_000.0, 3_000.0, 8_000.0] {
+            let error = 20.0 * (grid(hz) / analog(hz)).log10();
+            assert!(error.abs() < 0.3, "{hz} Hz: {error} dB");
+        }
+    }
+
+    #[test]
+    fn plate_feedback_makes_a_unity_inverter() {
+        // The 5150's V5A as its schematic has it, 1M in and 1M back (the grid leak in the divider).
+        let v = StageValues {
+            rk: 2.2e3,
+            ck: 0.0,
+            r_leak: 2e6,
+            r_stopper: 500e3,
+            divider: 0.5,
+            r_feedback: 1e6,
+            ..StageValues::ECC83_PREAMP
+        };
+        let gain = |v, level: f64| {
+            let out = run_sine(&mut TriodeStage::new(v, SR), 1_000.0, level, 0.3);
+            let (lo, hi) = peak_to_peak(&out[out.len() / 2..]);
+            (hi - lo) / (2.0 * level)
+        };
+        assert!((0.8..1.0).contains(&gain(v, 0.1)), "{}", gain(v, 0.1));
+        assert!((gain(v, 20.0) / gain(v, 0.1) - 1.0).abs() < 0.05);
+        let open = StageValues {
+            r_feedback: f64::INFINITY,
+            ..v
+        };
+        assert!(gain(open, 0.1) > 10.0 * gain(v, 0.1));
+        // The resistor carries no DC: the bias point stays.
+        let op = |v| TriodeStage::new(v, SR).operating_point().plate;
+        assert_eq!(op(v), op(open));
     }
 
     #[test]

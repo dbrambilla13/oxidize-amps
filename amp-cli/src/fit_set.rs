@@ -28,7 +28,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use amp_core::{Archetype, Chain, Factor};
+use amp_core::{Archetype, Bright, Chain, Channel, Factor};
 use anyhow::{Context, Result, bail};
 
 use crate::fit::{Param, Phrase, Setup, Values, render};
@@ -72,6 +72,8 @@ pub fn parse(
     let mut found: Option<Archetype> = None;
     let (mut speaker_load, mut jumped) = (true, false);
     let mut vintage = false;
+    let (mut bright, mut structure, mut boost) = (Bright::Off, false, false);
+    let mut channel = Channel::Main;
     let mut shared = Vec::new();
     let mut lines = Vec::new();
     let mut di = None;
@@ -93,6 +95,23 @@ pub fn parse(
             "speaker-load" => speaker_load = words.next() != Some("off"),
             "jumped" => jumped = true,
             "vintage" => vintage = true,
+            "structure" => structure = true,
+            "boost" => boost = true,
+            "bright" => {
+                bright = match words.next() {
+                    Some("mild") => Bright::Mild,
+                    Some("full") => Bright::Full,
+                    _ => bail!("{}: bright mild or full", at()),
+                }
+            }
+            "channel" => {
+                channel = match words.next() {
+                    Some("second") => Channel::Second,
+                    Some("second-clean") => Channel::SecondClean,
+                    Some("third") => Channel::Third,
+                    _ => bail!("{}: channel second, second-clean or third", at()),
+                }
+            }
             "free" => {
                 for name in words {
                     let p = param(name).with_context(at)?;
@@ -121,8 +140,12 @@ pub fn parse(
     }
     let setup = Setup {
         archetype,
+        channel,
         jumped,
         vintage,
+        bright,
+        structure,
+        boost,
         speaker_load,
         oversampling: Factor::X2,
     };
@@ -138,7 +161,7 @@ pub fn parse(
             bail!("{}: {} is at {rate} Hz, not 48 kHz", at(), path.display());
         }
         let reference = Profile::analyse(&x).with_context(|| path.display().to_string())?;
-        let mut values = Values::defaults(archetype);
+        let mut values = Values::defaults(archetype, channel);
         let mut free = Vec::new();
         let mut phrase = None;
         let mut di_ref = None;
@@ -195,22 +218,37 @@ fn param(name: &str) -> Result<Param> {
     Param::parse(name.trim()).with_context(|| format!("unknown parameter {name}"))
 }
 
-/// Distance of one capture with `values`: the probe's total (see [`probe::Distance::total`]),
-/// plus the DI's as `amp-cli fit` weighs it when the capture has one.
-pub fn distance(
+/// How far one capture is, part by part.
+pub struct Measure {
+    pub probe: probe::Distance,
+    /// Timbre, envelope and crest factor on the DI, when the capture has one.
+    pub di: Option<(f64, f64, f64)>,
+}
+
+impl Measure {
+    /// The probe's total (see [`probe::Distance::total`]), plus the DI's as `amp-cli fit` weighs it.
+    pub fn total(&self) -> f64 {
+        let di = self.di.map_or(0.0, |(timbre, envelope, crest)| {
+            timbre + 0.5 * envelope + 0.1 * crest
+        });
+        self.probe.total() + di
+    }
+}
+
+/// Measure one capture with `values`.
+pub fn measure(
     setup: &Setup,
     values: &Values,
     capture: &Capture,
     di: Option<&(Vec<f32>, u32)>,
-) -> Result<f64> {
+) -> Result<Measure> {
     let out = render(setup, values, &probe::signal(), probe::RATE);
-    let mut d = Profile::analyse(&out)?.distance(&capture.reference).total();
-    if let (Some(theirs), Some((x, rate))) = (&capture.phrase, di) {
+    let probe = Profile::analyse(&out)?.distance(&capture.reference);
+    let di = capture.phrase.as_ref().zip(di).map(|(theirs, (x, rate))| {
         let out = render(setup, values, x, *rate);
-        let (timbre, envelope, crest) = Phrase::analyse(&out, *rate).distance(theirs);
-        d += timbre + 0.5 * envelope + 0.1 * crest;
-    }
-    Ok(d)
+        Phrase::analyse(&out, *rate).distance(theirs)
+    });
+    Ok(Measure { probe, di })
 }
 
 /// The fit's score for the captures' distances: the worst plus [`MEAN_WEIGHT`] times the mean.
@@ -275,8 +313,7 @@ impl Set {
             .enumerate()
             .map(|(i, c)| (i, c.values.clone()))
             .collect();
-        let results = run(self, &jobs)?;
-        Ok(results)
+        Ok(run(self, &jobs)?.iter().map(Measure::total).collect())
     }
 
     /// The second opinion of [`spectral`] for every capture that has a `di-ref`, in parallel.
@@ -352,7 +389,7 @@ impl Set {
                 .map(|(k, m, range)| {
                     let mut d = current.clone();
                     for j in range.clone() {
-                        d[jobs[j].0] = results[j];
+                        d[jobs[j].0] = results[j].total();
                     }
                     (objective(&d), *k, *m, d)
                 })
@@ -403,7 +440,7 @@ impl Set {
     /// The result: shared circuit values against the archetype's own, then each capture's
     /// settings as `amp-cli render` options.
     pub fn describe(&self) -> String {
-        let chain = Chain::for_archetype(self.setup.archetype);
+        let chain = Chain::for_channel(self.setup.archetype, self.setup.channel);
         let mut s = String::from("shared:");
         for &p in &self.shared {
             let v = self.captures[0].values.get(p);
@@ -418,15 +455,15 @@ impl Set {
 }
 
 /// Render and score `jobs` (capture index, values) on every core.
-fn run(set: &Set, jobs: &[(usize, Values)]) -> Result<Vec<f64>> {
+fn run(set: &Set, jobs: &[(usize, Values)]) -> Result<Vec<Measure>> {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut out = Vec::with_capacity(jobs.len());
     for chunk in jobs.chunks(threads) {
-        let results: Vec<Result<f64>> = std::thread::scope(|s| {
+        let results: Vec<Result<Measure>> = std::thread::scope(|s| {
             let handles: Vec<_> = chunk
                 .iter()
                 .map(|(i, v)| {
-                    s.spawn(move || distance(&set.setup, v, &set.captures[*i], set.di.as_ref()))
+                    s.spawn(move || measure(&set.setup, v, &set.captures[*i], set.di.as_ref()))
                 })
                 .collect();
             handles
@@ -469,6 +506,9 @@ mod tests {
 # two captures
 archetype lead
 speaker-load off
+bright mild
+structure
+boost
 free drive mismatch
 capture a a.wav gain=1 master=6 input=-1.5 free=input
 capture b b.wav gain=10 free=input,treble
@@ -486,6 +526,8 @@ capture b b.wav gain=10 free=input,treble
         .unwrap();
         assert_eq!(set.setup.archetype, Archetype::BritishLead);
         assert!(!set.setup.speaker_load);
+        assert_eq!(set.setup.bright, Bright::Mild);
+        assert!(set.setup.structure && set.setup.boost);
         assert_eq!(set.shared, vec![Param::Drive, Param::Mismatch]);
         let [a, b] = set.captures.as_slice() else {
             panic!("two captures")
