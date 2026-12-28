@@ -349,8 +349,8 @@ The first stage takes the guitar without a coupling capacitor.
   Against the captures (`score`): Chime 20.8 → 17.9, 2C+ lead 24.2 → 19.3, its rhythm 20.1 → 19.7, Twin
   32.2 → 23.4. The Twin's part comes from the pot's curve: one circuit has one curve, the audio one that a
   reissue's level at Volume 4 to 10 gives, where the divider was linear (fitted to the drive) with an audio one for the
-  Bright alone. Volume 10 drives the power amp as before, lower settings less. The Express has no captures at
-  hand and its drawing was not found again: the grid straight on the wiper is assumed (some builders add a stopper).
+  Bright alone. Volume 10 drives the power amp as before, lower settings less. The Express's captures
+  (a clone's, December 2026) came later, and its drawing was not found again: the grid straight on the wiper is assumed (some builders add a stopper).
 - **Crunch, jumped inputs** ("Jumped inputs" option, off by default): the guitar also goes
   to the normal channel, as with the jumper between the 1959's inputs. Its triode has an
   820 Ω cathode fully bypassed (250 µF), couples through 22 nF to its 1M volume and the
@@ -472,7 +472,7 @@ The first stage takes the guitar without a coupling capacitor.
   overdrive channel comes in too. *Clean* puts another 470k in series and 39k to ground
   (`VolumeValues::r_shunt`): about 18 dB quieter, made up in `level_db`. The drawing has Bright on
   two throws of a switch, 470k or 470 pF, which would leave no lows: here the capacitor goes across
-  the resistor. No captures of this channel to check it with.
+  the resistor. Checked later against one capture of each mode (`docs/CALIBRATION.md`).
 - **Boutique Lead, channel 1** (DBR-294, `Chain::BOUTIQUE_PLEXI`): no drawing is public. The
   shared first triode, a Gain pot, one hot stage (820 Ω) and the follower: three stages with the
   phase inverter, as the tube count allows. Fitted to five NAM captures (Gain 2 to 10): no
