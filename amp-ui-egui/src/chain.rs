@@ -1740,12 +1740,7 @@ fn draw_wires(
                 }
             }
         } else if !wide {
-            arrow(
-                p,
-                camera.p(pos2(start, y)),
-                camera.p(pos2(x - 2.0, y)),
-                Stroke::new(1.3_f32, GREY),
-            );
+            pen.line(&[pos2(start, y), pos2(x, y)], GREY);
         } else if block.is_some_and(|id| id.kind != BlockKind::Split) {
             let at = x - 5.0;
             for side in [-SIDE, SIDE] {
@@ -1968,15 +1963,6 @@ fn mono_stereo(ui: &mut Ui, p: &Painter, center: Pos2, stereo: bool, id: Id) -> 
         }
     }
     picked
-}
-
-fn arrow(p: &Painter, a: Pos2, b: Pos2, stroke: Stroke) {
-    if b.x - a.x < 4.0 {
-        return;
-    }
-    p.line_segment([a, b], stroke);
-    p.line_segment([b, b + vec2(-5.0, -4.0)], stroke);
-    p.line_segment([b, b + vec2(-5.0, 4.0)], stroke);
 }
 
 /// Where a tile's power light and × go: top right and bottom right on a wide tile; on a
