@@ -224,6 +224,19 @@ impl SpeakerLoad {
         }
     }
 
+    /// Another loudspeaker while playing: the currents and voltages of this one carry on, so the
+    /// output does not jump.
+    fn retune(&mut self, s: Speaker, scale: f64, dt: f64) {
+        *self = Self {
+            i_le: self.i_le,
+            v_le: self.v_le,
+            i_lm: self.i_lm,
+            i_cm: self.i_cm,
+            v_m: self.v_m,
+            ..Self::new(s, scale, dt)
+        };
+    }
+
     fn reset(&mut self) {
         (self.i_le, self.v_le, self.i_lm, self.i_cm, self.v_m) = (0.0, 0.0, 0.0, 0.0, 0.0);
     }
@@ -324,7 +337,8 @@ pub struct PowerValues {
     /// with both ([`PowerAmp::set_tube_rectifier`]).
     pub tube_rectifier: Option<f64>,
     pub transformer: Transformer,
-    /// The loudspeaker and cabinet the output transformer drives, when the load is on.
+    /// The loudspeaker and cabinet the output transformer drives when the load is on and no other
+    /// cabinet is plugged in ([`PowerAmp::set_speaker`]): the original's.
     pub speaker: Speaker,
 }
 
@@ -553,6 +567,8 @@ impl PowerValues {
         raa: 2_200.0,
         inverter: InverterValues::LEAD,
         feedback_db: 10.0,
+        // A 1x12 combo.
+        speaker: Speaker::OPEN_BACK,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -833,6 +849,8 @@ pub struct PowerAmp {
     /// Unloaded supply voltage.
     supply_open: f64,
     speaker_on: bool,
+    /// The loudspeaker plugged in, and its state.
+    plugged: Speaker,
     speaker: SpeakerLoad,
     /// This sample's load: current = load_g · voltage − load_j.
     load_g: f64,
@@ -898,6 +916,7 @@ impl PowerAmp {
             presence_coeff: 0.0,
             supply_open: values.b_plus,
             speaker_on: false,
+            plugged: values.speaker,
             speaker: SpeakerLoad::default(),
             load_g: 0.0,
             load_j: 0.0,
@@ -932,8 +951,7 @@ impl PowerAmp {
         self.band_coeff = 1.0 - (-TAU * PRESENCE_HZ / sample_rate).exp();
         self.presence = f64::NAN;
         self.set_resonance(0.0);
-        self.speaker =
-            SpeakerLoad::new(self.v.speaker, self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
+        self.speaker = SpeakerLoad::new(self.plugged, self.reflected(), self.dt);
         self.reset();
         let (plates, screens) = self.current([self.grid_supply; 2], self.cathode_idle, 0.0);
         self.supply_open = self.v.b_plus + self.v.supply.source_r * (plates + screens);
@@ -998,6 +1016,20 @@ impl PowerAmp {
                 (r / (r + source), 1.0 - (-TAU * hz * self.dt).exp())
             }
         };
+    }
+
+    /// Half the primary's ohms for each ohm of the loudspeaker.
+    fn reflected(&self) -> f64 {
+        self.v.raa / 4.0 / SPEAKER_NOMINAL
+    }
+
+    /// Plug in another cabinet, or with `None` the amp's own. Real-time safe, and without a click.
+    pub fn set_speaker(&mut self, speaker: Option<Speaker>) {
+        let speaker = speaker.unwrap_or(self.v.speaker);
+        if speaker != self.plugged {
+            self.plugged = speaker;
+            self.speaker.retune(speaker, self.reflected(), self.dt);
+        }
     }
 
     /// Load the output transformer with the loudspeaker (`true`) or with a resistor.
@@ -1770,6 +1802,43 @@ mod tests {
             let z = 1.0 / peak_i;
             let want = spk.impedance(hz);
             assert!((z / want - 1.0).abs() < 0.01, "{hz} Hz: {z} vs {want}");
+        }
+    }
+
+    /// Another cabinet while a low note plays: no step beyond the note's own, and soon the same
+    /// sound as an amp that always had it.
+    #[test]
+    fn another_cabinet_plugs_in_without_a_click() {
+        let run = |values: PowerValues, plug: usize| {
+            let mut amp = PowerAmp::new(values, SR);
+            amp.set_speaker_load(true);
+            let note = |i: usize| 0.02 * (TAU * 100.0 * i as f64 / SR).sin();
+            (0..SR as usize / 2)
+                .map(|i| {
+                    if i == plug {
+                        amp.set_speaker(Some(Speaker::CLOSED_4X12));
+                    }
+                    amp.process(note(i), 0.5)
+                })
+                .collect::<Vec<f64>>()
+        };
+        let step = |y: &[f64]| y.windows(2).fold(0.0f64, |m, w| m.max((w[1] - w[0]).abs()));
+        let values = PowerValues::BRITISH_CHIME;
+        // Near the output's peak and near its zero.
+        for plug in [48_000, 48_120, 48_240] {
+            let y = run(values, plug);
+            let before = step(&y[plug / 2..plug]);
+            let after = step(&y[plug..]);
+            assert!(after < before * 1.05, "{after} after {before}");
+            let born = PowerValues {
+                speaker: Speaker::CLOSED_4X12,
+                ..values
+            };
+            let want = run(born, 0);
+            let tail = y.len() - 2_000;
+            let off = (y[tail..].iter().zip(&want[tail..]))
+                .fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
+            assert!(off < 0.01 * peak(&want[tail..]), "{off}");
         }
     }
 

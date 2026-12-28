@@ -73,7 +73,7 @@ fn aliasing_margin(archetype: Archetype, channel: Channel) -> f64 {
         .iter()
         .zip(limits)
         .map(|(&hz, limit)| {
-            limit - stray::amp_stray_db((archetype, channel), 48_000.0, quality, 0.5, hz)
+            limit - stray::amp_stray_db((archetype, channel), None, 48_000.0, quality, 0.5, hz)
         })
         .fold(f64::INFINITY, f64::min)
 }
@@ -214,7 +214,7 @@ pub fn run(
     let own = parallel(&channels, |&(a, c)| {
         (
             aliasing_margin(a, c),
-            synth::noon_loudness(a, c, di, rate) - target,
+            synth::noon_loudness(a, c, None, di, rate) - target,
         )
     });
     // The timing runs alone, or the other threads would slow it down.

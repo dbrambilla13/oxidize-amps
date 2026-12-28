@@ -3,7 +3,7 @@ use crate::oversample::Doubler;
 use crate::{
     AMP_EQ_BANDS, Archetype, Bright, BrightSwitch, CathodeFollower, Chain, Channel, Controls,
     Factor, FiveBand, FollowerValues, Oversampler, Oversampling, PhaseInverter, PowerAmp, Smoothed,
-    ToneStack, TriodeStage, Volume, VolumeValues,
+    Speaker, ToneStack, TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -126,6 +126,8 @@ pub struct Amp {
     knob_clock: u32,
     /// Values that replace an archetype's [`Chain`], for calibration ([`Amp::set_tuning`]).
     tuning: Option<(Archetype, Chain)>,
+    /// The cabinet the power amp drives, if not the amp's own ([`Amp::set_speaker`]).
+    speaker: Option<Speaker>,
     dc_block: DcBlock,
     input_gain: Smoothed,
     output_gain: Smoothed,
@@ -203,6 +205,7 @@ impl Amp {
                 .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
             knob_clock: 0,
             tuning: None,
+            speaker: None,
             master: Smoothed::new(
                 master_taper(controls.master),
                 SMOOTHING_MS,
@@ -406,6 +409,7 @@ impl Amp {
             self.power = PowerAmp::with(chain.power, self.inverters[index], rates[POWER]);
         }
         self.eq.set_sample_rate(rates[POWER]);
+        self.power.set_speaker(self.speaker);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.power.set_feedback(self.feedback.target() as f64);
         self.power.set_tube_rectifier(self.controls.tube_rectifier);
@@ -434,6 +438,13 @@ impl Amp {
         let controls = self.controls;
         self.configure_archetype(&controls);
         self.reset();
+    }
+
+    /// The cabinet that follows the amp, which loads the power amp; `None` for the amp's own.
+    /// Real-time safe.
+    pub fn set_speaker(&mut self, speaker: Option<Speaker>) {
+        self.speaker = speaker;
+        self.power.set_speaker(speaker);
     }
 
     pub fn controls(&self) -> Controls {

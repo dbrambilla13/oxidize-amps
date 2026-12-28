@@ -369,10 +369,11 @@ mod tests {
 
 /// Loudness (LUFS) of `di` through `archetype`'s `channel` as the level rule measures it: Input as Input
 /// Auto sets it (the hardest peak at 1 V), every knob at noon, Output at 0 dB, 2x oversampling,
-/// then [`cabinet`]. Every archetype should read [`amp_core::OUTPUT_TARGET_LUFS`] − 9 here.
+/// then [`cabinet`]. The power amp drives `speaker`, or its own. Every archetype should read [`amp_core::OUTPUT_TARGET_LUFS`] − 9 here.
 pub fn noon_loudness(
     archetype: amp_core::Archetype,
     channel: amp_core::Channel,
+    speaker: Option<amp_core::Speaker>,
     di: &[f32],
     sr: u32,
 ) -> f64 {
@@ -386,6 +387,7 @@ pub fn noon_loudness(
         input_db: -20.0 * peak.log10(),
         ..Controls::default()
     });
+    amp.set_speaker(speaker);
     amp.reset();
     let mut x = di.to_vec();
     for block in x.chunks_mut(64) {
@@ -453,7 +455,7 @@ mod level_tests {
         let levels: Vec<((Archetype, Channel), f64)> = std::thread::scope(|s| {
             let jobs: Vec<_> = channels
                 .flat_map(|c| guitars.iter().map(move |di| (c, di)))
-                .map(|((a, c), di)| s.spawn(move || ((a, c), noon_loudness(a, c, di, sr))))
+                .map(|((a, c), di)| s.spawn(move || ((a, c), noon_loudness(a, c, None, di, sr))))
                 .collect();
             jobs.into_iter().map(|j| j.join().unwrap()).collect()
         });

@@ -1,6 +1,6 @@
 //! The measurement of `aliasing.rs`, shared with `amp-cli benchmark`.
 
-use amp_core::{Amp, Archetype, Channel, Controls, Oversampling};
+use amp_core::{Amp, Archetype, Channel, Controls, Oversampling, Speaker};
 use std::f64::consts::TAU;
 
 /// The most each choice may leave on each of [`NOTES`], in dB, with Gain and Master at 5. Close to
@@ -63,8 +63,10 @@ pub fn stray_db(
 /// For circuits, which only add harmonics: the window spreads each over a few bins.
 pub const STEADY: (f64, f64) = (FRAME, 40.0);
 
+/// The power amp drives `speaker`, or its own.
 pub fn amp_stray_db(
     (archetype, channel): Voice,
+    speaker: Option<Speaker>,
     rate: f32,
     q: Oversampling,
     knobs: f32,
@@ -81,6 +83,7 @@ pub fn amp_stray_db(
         boost: true,
         ..Controls::default()
     });
+    amp.set_speaker(speaker);
     amp.set_quality(q);
     amp.reset();
     stray_db(rate, hz, STEADY, |block| amp.process(block))

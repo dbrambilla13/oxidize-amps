@@ -8,8 +8,8 @@
 use amp_core::{
     AMP_EQ_BANDS, Amp, Controls, Delay, DelayControls, EqControls, Factor, Fader, FilterControls,
     GateControls, GraphicEq, Modulation, ModulationControls, NamControls, NoiseGate, OutFilters,
-    OverdriveControls, Oversampling, PathControls, Pedal, Reverb, ReverbControls, SplitControls,
-    Splitter, ToneEq, ToneEqControls,
+    OverdriveControls, Oversampling, PathControls, Pedal, Reverb, ReverbControls, SimCab, Speaker,
+    SplitControls, Splitter, ToneEq, ToneEqControls,
 };
 use amp_ui::{BlockId, BlockKind, Grid, Side, Step, Wires, grid::MAX_ROWS};
 
@@ -55,6 +55,8 @@ pub struct RigControls {
     pub amps: [Controls; AMPS],
     /// Each convolver's, in [`CAB_STAGES`]' order.
     pub cabs_on: [bool; CAB_STAGES],
+    /// What each simulated cabinet loads the amp before it with ([`amp_core::SimCab::load`]).
+    pub cab_loads: [Speaker; SIM_CABS],
     /// Each cabinet's own filters (off with the cabinet).
     pub cab_filters: [FilterControls; CAB_STAGES],
     pub nams: [NamControls; NAMS],
@@ -84,6 +86,7 @@ impl Default for RigControls {
             pedals: [OverdriveControls::default(); PEDALS],
             amps: [Controls::default(); AMPS],
             cabs_on: [true; CAB_STAGES],
+            cab_loads: [SimCab::default().load(); SIM_CABS],
             cab_filters: [FilterControls::default(); CAB_STAGES],
             nams: [NamControls::default(); NAMS],
             delays: [DelayControls::default(); DELAYS],
@@ -117,6 +120,7 @@ pub struct Rig {
     pub five_bands: [[GraphicEq<AMP_EQ_BANDS>; 2]; FIVE_BANDS],
     splitters: [Splitter; SPLITS],
     cabs_on: [bool; CAB_STAGES],
+    cab_loads: [Speaker; SIM_CABS],
     sample_rate: f32,
     oversampling: Oversampling,
     nam_controls: [NamControls; NAMS],
@@ -165,6 +169,7 @@ impl Rig {
             five_bands: std::array::from_fn(|_| pair(|| GraphicEq::five_band(sample_rate))),
             splitters: std::array::from_fn(|_| Splitter::new(sample_rate)),
             cabs_on: [true; CAB_STAGES],
+            cab_loads: [SimCab::default().load(); SIM_CABS],
             sample_rate,
             oversampling: Oversampling::default(),
             nam_controls: [NamControls::default(); NAMS],
@@ -282,6 +287,7 @@ impl Rig {
             });
         }
         self.cabs_on = rig.cabs_on;
+        self.cab_loads = rig.cab_loads;
         self.nam_controls = rig.nams;
         self.nam_levels = (rig.input_db, rig.amps[0].output_db);
         for ((cab, f), on) in self.cabs.iter_mut().zip(rig.cab_filters).zip(rig.cabs_on) {
@@ -330,6 +336,7 @@ impl Rig {
         }
         self.paths = rig.paths;
         self.set_faders();
+        self.plug_cabs();
     }
 
     /// A path that still carries a side of a Split goes back to it, or where its mode says.
@@ -349,6 +356,48 @@ impl Rig {
         self.active = Some(grid);
         self.wires = grid.wires();
         self.set_faders();
+        self.plug_cabs();
+    }
+
+    /// Load each amp with the simulated cabinet that follows it.
+    fn plug_cabs(&mut self) {
+        let Some(grid) = &self.active else {
+            return;
+        };
+        let loads = self.loads(grid);
+        for (amp, load) in self.amps.iter_mut().zip(loads) {
+            amp.set_speaker(load);
+        }
+    }
+
+    /// The simulated cabinet after each amp, whatever effects are between them: the first, if the
+    /// amp goes to several. `None`, for the amp's own, with an IR block (whose cabinet is not known)
+    /// or nothing after it.
+    fn loads(&self, grid: &Grid) -> [Option<Speaker>; AMPS] {
+        let mut loads = [None; AMPS];
+        // The amps each row carries that no cabinet has taken yet, one bit each.
+        let mut waiting = [0u8; MAX_ROWS];
+        grid.for_each_step(|step| match step {
+            Step::Split { row, .. } => waiting[row] = waiting[0],
+            Step::Merge { row, .. } => waiting[0] |= waiting[row],
+            Step::Block { row, id } => {
+                let copy = usize::from(id.copy);
+                match id.kind {
+                    BlockKind::Amp if self.amps[copy].controls().amp_on => waiting[row] = 1 << copy,
+                    BlockKind::Cab if self.cabs_on[copy] => waiting[row] = 0,
+                    BlockKind::SimCab if self.cabs_on[CABS + copy] => {
+                        for (amp, load) in loads.iter_mut().enumerate() {
+                            if waiting[row] & (1 << amp) != 0 {
+                                load.get_or_insert(self.cab_loads[copy]);
+                            }
+                        }
+                        waiting[row] = 0;
+                    }
+                    _ => {}
+                }
+            }
+        });
+        loads
     }
 
     /// Clear all state. Real-time safe. The right side of a block that runs mono is left as it is:
@@ -690,6 +739,38 @@ mod tests {
             amps: [amp; AMPS],
             ..RigControls::default()
         }
+    }
+
+    #[test]
+    fn an_amp_is_loaded_by_the_simulated_cabinet_after_it() {
+        let (open, closed) = (Speaker::OPEN_BACK, Speaker::CLOSED_4X12);
+        let mut c = RigControls {
+            cab_loads: [open, closed],
+            ..RigControls::default()
+        };
+        let loads = |c: &RigControls, grid: &str| {
+            let mut rig = Rig::new(48_000.0);
+            rig.set_controls(c);
+            rig.loads(&Grid::decode(grid).unwrap())
+        };
+        // Effects between them do not count, nor a cabinet before the amp.
+        assert_eq!(loads(&c, "g1;3;io;a0,r0,s0"), [Some(open), None]);
+        assert_eq!(loads(&c, "g1;3;io;s0,a0,s1"), [Some(closed), None]);
+        // An IR block, or nothing: the amp's own.
+        assert_eq!(loads(&c, "g1;3;io;a0,c0,s0"), [None; 2]);
+        assert_eq!(loads(&c, "g1;3;io;a0,r0,-"), [None; 2]);
+        // Two amps, each with its cabinet or both into one.
+        let own = "g1;3;io;a0,s0,-;0-1:a1,s1";
+        assert_eq!(loads(&c, own), [Some(open), Some(closed)]);
+        let shared = "g1;3;io;a0,-,s1;0-1:a1,-";
+        assert_eq!(loads(&c, shared), [Some(closed); 2]);
+        // One amp into two: the main row's.
+        assert_eq!(loads(&c, "g1;3;io;a0,s0,-;1-1:s1"), [Some(open), None]);
+        // Blocks that are off are not there.
+        c.cabs_on[CABS] = false;
+        assert_eq!(loads(&c, "g1;3;io;a0,s0,s1"), [Some(closed), None]);
+        c.amps[1].amp_on = false;
+        assert_eq!(loads(&c, "g1;3;io;a0,a1,s1"), [Some(closed), None]);
     }
 
     /// Moving a block while playing must not click: no sample step beyond what the steady

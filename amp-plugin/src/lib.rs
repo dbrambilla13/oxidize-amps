@@ -2108,6 +2108,7 @@ impl AmpParams {
                 None => self.cab_on(i).value() && self.has_block(BlockKind::Cab, i),
                 Some(i) => self.sim_cab(i).on.value() && self.has_block(BlockKind::SimCab, i),
             }),
+            cab_loads: std::array::from_fn(|i| self.sim_cab(i).cab().load()),
             cab_filters: std::array::from_fn(|i| self.cab_filter_controls(i)),
             nams: std::array::from_fn(|i| {
                 let n = self.nam(i);
