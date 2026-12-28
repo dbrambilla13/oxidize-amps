@@ -623,12 +623,13 @@ steeper than the Gain: about −30 dB at noon).
   The plates move against the load reflected by an ideal centre-tapped transformer, `Raa/4` per half
   winding. At the knee the current stops growing and the output flattens.
 
-  Against the captures, with no circuit value refitted (`score`, lower is nearer): Clean 23.4 → 21.6,
-  Double Recto orange Clean 13.0 → 12.0, the others 0 to 2% nearer. The real 6L6 has less
-  transconductance at rest, so those amps played 2.5 dB lower: `level_db` makes it up. More
-  `drive_db` instead undid the gain on Clean, orange Clean and Modern. Only California Lead has it (−6.5 → −4):
-  its lead channel does not care and its rhythm channel was 2% further without. The Clean's cold idle
-  and unmatched pair, fitted with the old tube, are still the best values.
+  Against 73 captures in 24 sets (`score`, lower is nearer), with no other circuit value refitted: Clean
+  23.4 → 21.6, Double Recto orange Clean 13.0 → 12.0, Modern 22.8 → 21.7 and 32.5 → 31.7, Chime Normal 42.9 → 41.7,
+  the others from 2% nearer to 0.3% further. The mean is 1.7% nearer. The real 6L6 has less transconductance at rest,
+  so those amps played 2.5 dB lower: `level_db` makes it up. More `drive_db` instead undid the gain on Clean,
+  orange Clean and Modern. Only California Lead has it (−6.5 → −4): its lead channel does not care and its
+  rhythm channel was 2% further without. The Clean's cold idle and unmatched pair, fitted with the old
+  tube, are still the best values.
 - **Output transformer**: the primary inductance sits in parallel with the load. The
   transformer used to be ideal, and passed DC too: with the asymmetric inverter the output
   carried about 7 V DC towards the speaker (in a real amp none gets there). Now the
