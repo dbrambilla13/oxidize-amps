@@ -17,11 +17,10 @@ calibrate a model against a NAM profile or a real amp: [`docs/CALIBRATION.md`](d
 cargo test --workspace                       # tests
 cargo run -p amp-cli -- render in.wav out.wav \
   --archetype crunch --gain 7 --master 6     # offline render (knobs 0–10)
-irs/fetch.sh                                 # downloads the four cabinets' IRs
 di/fetch.sh                                  # downloads two real guitar DIs
 cargo run -p amp-cli -- synth strat.wav --pickup single     # synthetic DI
 cargo run -p amp-cli -- render di/wright-a.wav out.wav --start 35 --end 58 \
-  --archetype crunch --cab --normalize -20   # with the cabinet, at listening level
+  --archetype crunch --ir cab.wav --normalize -20   # with a cabinet IR (`sim-ir` writes one)
 cargo xtask bundle amp-plugin --release --features vst3   # VST3 plugin in target/bundled/
 cargo run --release -p amp-app                # standalone app
 cargo run -p amp-ui-egui --example preview    # the plugin's chain, without a host

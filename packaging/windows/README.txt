@@ -21,11 +21,11 @@ if latency is too high, use the plugin in Reaper with your interface's ASIO driv
 
 Cabinets (IRs)
 --------------
-Without a cabinet the sound is harsh. Plugin and app read .wav files from the folder
+The Cab block simulates a cabinet, so you need no files. If you own IRs, the IR block plays them:
+plugin and app read .wav files from the folder
   Music\Oxidize Amps\IR   (%USERPROFILE%\Music\Oxidize Amps\IR)
-which they create themselves: the "Folder" button opens it. Put in the IRs you like,
-press ↻ and pick the file in the menu. Four suitable free IRs (we may not redistribute
-them): https://github.com/fnpngn/IR, folders DYNAX and 0Miscellaneous.
+which they create themselves: the "Folder" button opens it. Put in your IRs,
+press ↻ and pick the file in the menu. We do not supply any.
 
 Update
 ------

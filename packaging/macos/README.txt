@@ -8,8 +8,8 @@ Install
 -------
 Double-click "Install Oxidize Amps.command". It opens the Terminal and:
 - puts the plugin in ~/Library/Audio/Plug-Ins/VST3;
-- puts the app in Applications;
-- downloads four free cabinet IRs into Music › Oxidize Amps › IR.
+- puts the app in Applications.
+No IRs are installed: the Cab block simulates a cabinet. Your own IRs go in Music › Oxidize Amps › IR.
 
 If the Mac refuses to open it ("unidentified developer"): open the Terminal, type bash
 followed by a space, drag "Install Oxidize Amps.command" into the window and press Return.

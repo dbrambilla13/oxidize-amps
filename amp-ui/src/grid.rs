@@ -22,8 +22,8 @@
 
 /// Slots of the rack the grid replaced, for [`Grid::from_rack_bits`].
 const RACK_SLOTS: usize = 5;
-/// The old rack's default: pedal, amp, cabinet.
-pub const DEFAULT_RACK_BITS: u64 = 0x321;
+/// No rack saved: it does not read, so [`Grid::from_rack_bits`] gives the default grid.
+pub const DEFAULT_RACK_BITS: u64 = 0;
 
 /// Most rows: the main row and three branches.
 pub const MAX_ROWS: usize = 4;
@@ -365,13 +365,13 @@ pub struct Grid {
 }
 
 impl Default for Grid {
-    /// In, pedal, amp, cabinet, two empty columns, Out: the rack's default with its ends.
+    /// In, pedal, amp, simulated cab, two empty columns, Out: the rack's default with its ends.
     fn default() -> Self {
         let mut grid = Self::empty(5);
         for (cell, kind) in
             grid.cells[0]
                 .iter_mut()
-                .zip([BlockKind::Overdrive, BlockKind::Amp, BlockKind::Cab])
+                .zip([BlockKind::Overdrive, BlockKind::Amp, BlockKind::SimCab])
         {
             *cell = Some(Cell::Block(BlockId::new(kind, 0)));
         }
@@ -405,7 +405,11 @@ impl Grid {
             }
             .map(|kind| Cell::Block(BlockId::new(kind, 0)));
         }
-        if grid.valid() { grid } else { Self::default() }
+        if bits != DEFAULT_RACK_BITS && grid.valid() {
+            grid
+        } else {
+            Self::default()
+        }
     }
 
     pub fn cols(&self) -> usize {
@@ -1055,7 +1059,7 @@ mod tests {
                 },
                 block(0, BlockKind::Amp),
                 block(1, BlockKind::Delay),
-                block(0, BlockKind::Cab),
+                block(0, BlockKind::SimCab),
                 Step::Merge {
                     row: 1,
                     at_end: false
@@ -1080,7 +1084,7 @@ mod tests {
 
     #[test]
     fn default_matches_the_racks_default() {
-        assert_eq!(Grid::default(), Grid::from_rack_bits(DEFAULT_RACK_BITS));
+        assert_eq!(Grid::from_rack_bits(DEFAULT_RACK_BITS), Grid::default());
         // Pedal, amp, two empty slots, cabinet.
         let g = Grid::from_rack_bits(0x3_0021);
         assert_eq!(g.get(0, 4), Some(id(Cab, 0)));
@@ -1090,7 +1094,7 @@ mod tests {
         let g = Grid::default();
         assert_eq!(g.get(0, 0), Some(id(Overdrive, 0)));
         assert_eq!(g.get(0, 1), Some(id(Amp, 0)));
-        assert_eq!(g.get(0, 2), Some(id(Cab, 0)));
+        assert_eq!(g.get(0, 2), Some(id(SimCab, 0)));
         assert!(g.has_input() && g.has_output());
         assert_eq!(g.rows(), 1);
     }
@@ -1173,7 +1177,7 @@ mod tests {
     fn moves_swap_within_spans() {
         let mut g = Grid::default();
         assert!(g.move_block((0, 2), (0, 4)));
-        assert_eq!(g.get(0, 4), Some(id(Cab, 0)));
+        assert_eq!(g.get(0, 4), Some(id(SimCab, 0)));
         assert_eq!(g.get(0, 2), None);
         assert!(g.add_branch(Span { first: 1, last: 2 }));
         assert!(g.move_block((0, 1), (1, 1)));
@@ -1190,7 +1194,7 @@ mod tests {
         assert!(g.place(id(Overdrive, 2), 1, 2));
         g.set_input(false);
         let text = g.encode();
-        assert_eq!(text, "g1;5;o;o0,a0,c0,-,-;1-2:a1,o2");
+        assert_eq!(text, "g1;5;o;o0,a0,s0,-,-;1-2:a1,o2");
         assert_eq!(Grid::decode(&text), Some(g));
         assert_eq!(
             Grid::decode(&Grid::default().encode()),
@@ -1231,7 +1235,7 @@ mod tests {
         assert_eq!(g.replace(r, c, Amp), Some(id(Amp, 1)));
         let before = g;
         assert_eq!(g.replace(r, c + 99, Delay), None, "no block there");
-        let (r, c) = g.position(id(Cab, 0)).expect("default has a cabinet");
+        let (r, c) = g.position(id(SimCab, 0)).expect("default has a cabinet");
         assert_eq!(g.replace(r, c, Amp), None, "both amps are in the chain");
         assert_eq!(g, before);
     }

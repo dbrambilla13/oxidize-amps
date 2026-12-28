@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Install (or update) Oxidize Amps on a Mac: the VST3 plugin, the standalone app and four free
-# cabinet IRs. By default it builds them here from the source of `main` (macOS minutes on
+# Install (or update) Oxidize Amps on a Mac: the VST3 plugin, the standalone app. By default it builds them here from the source of `main` (macOS minutes on
 # GitHub Actions count ten times on a private repository, so we do not spend them); `--ci`
 # takes the latest green build of the "macOS VST3" workflow instead; `--source DIR` builds a
 # copy of the source that is already on this Mac, with no GitHub at all. `--release` installs
@@ -9,13 +8,13 @@
 #
 # Building from GitHub and `--ci` go through the GitHub CLI (`gh`), signed in. Usage:
 #
-#   bash install.sh                    # build main here: plugin, app and IRs
+#   bash install.sh                    # build main here: plugin and app
 #   bash install.sh --branch NAME      # build a branch (a pull request) to try it first
 #   bash install.sh --ci               # download main's build from GitHub Actions
 #   bash install.sh --source DIR       # build the source in DIR (a package from pack.sh)
 #   bash install.sh --release          # download and install the latest released version
 #   bash install.sh --bundles DIR      # install Oxidize Amps.vst3 and Oxidize Amps.app found in DIR
-#   bash install.sh --no-app           # also --no-vst3, --no-irs
+#   bash install.sh --no-app           # also --no-vst3
 #
 # The release zip (Oxidize-Amps-macOS.zip) holds this script and an "Install Oxidize Amps.command" that
 # runs it with `--bundles` on the folder it is in.
@@ -37,18 +36,16 @@ set -euo pipefail
 REPO="dbrambilla13/oxidize-amps"
 WORKFLOW="macos.yml"
 VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
-IR_DIR="$HOME/Music/Oxidize Amps/IR"
 # The project's old name: its bundles are removed and its IR folder moved on install.
 OLD="Amp Sim"
 
 SRC="$HOME/Library/Caches/amp-sim/src"
 
-want_vst3=1 want_app=1 want_irs=1 from_ci=0 branch=main source_dir="" bundles_dir="" from_release=0
+want_vst3=1 want_app=1 from_ci=0 branch=main source_dir="" bundles_dir="" from_release=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-vst3) want_vst3=0 ;;
     --no-app) want_app=0 ;;
-    --no-irs) want_irs=0 ;;
     --ci) from_ci=1 ;;
     --source)
       [ $# -ge 2 ] || { echo "--source needs the source folder" >&2; exit 2; }
@@ -66,7 +63,7 @@ while [ $# -gt 0 ]; do
       branch="$2"
       shift
       ;;
-    -h | --help) echo "Options: --branch NAME, --ci, --source DIR, --release, --bundles DIR, --no-vst3, --no-app, --no-irs"; exit 0 ;;
+    -h | --help) echo "Options: --branch NAME, --ci, --source DIR, --release, --bundles DIR, --no-vst3, --no-app"; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -92,7 +89,7 @@ fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = Darwin ] || fail "This script is for macOS."
 
-# --- GitHub CLI (not with --source, --release or --bundles, nor for the IRs alone) ---------
+# --- GitHub CLI (not with --source, --release or --bundles) ---------
 needs_gh() {
   [ -z "$source_dir" ] && [ -z "$bundles_dir" ] && [ "$from_release" = 0 ] \
     && { [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; }
@@ -246,33 +243,12 @@ if [ "$want_app" = 1 ]; then
   echo "→ $apps/Oxidize Amps.app"
 fi
 
-# --- Cabinet IRs --------------------------------------------------------------------------
-# Free downloads that may not be redistributed, so they are fetched from a public copy and
-# checked against known hashes, never bundled. Saved under names that say style and cabinet.
-# The IRs of the old name's folder move to the new one, once.
+# --- The user's own IRs --------------------------------------------------------------------
+# No IR is installed: the Cab block simulates a cabinet. The IR folder is the user's own, and
+# the old name's folder moves to the new one, once.
 if [ -d "$HOME/Music/$OLD" ] && [ ! -e "$HOME/Music/Oxidize Amps" ]; then
   mv "$HOME/Music/$OLD" "$HOME/Music/Oxidize Amps"
   echo "→ IRs moved to $HOME/Music/Oxidize Amps"
-fi
-if [ "$want_irs" = 1 ]; then
-  say "Downloading the cabinet IRs into ${IR_DIR}…"
-  mkdir -p "$IR_DIR"
-  base="https://media.githubusercontent.com/media/fnpngn/IR/master"
-  while IFS='|' read -r file path sum; do
-    if [ -f "$IR_DIR/$file" ]; then
-      echo "already there: $file"
-      continue
-    fi
-    curl -fsSL -o "$work/ir.wav" "$base/$path" || fail "Download failed: $file"
-    echo "$sum  $work/ir.wav" | shasum -a 256 -c --quiet - || fail "File differs from the expected one: $file"
-    mv "$work/ir.wav" "$IR_DIR/$file"
-    echo "→ $file"
-  done <<'EOF'
-Chime - Vox AC30.wav|DYNAX/2%20Speaker/DY%20VX%20AC30C%20C.wav|8ffc13138c09beda7531d9cd147d00293baf8d1eeede699eecdf1ebb177f9acf
-Clean - Fender Twin Reverb.wav|DYNAX/2%20Speaker/DY%20Fend%20Twin%20Rev%20A.wav|934456486bbb613e9a448c2d99d325e79cb466f25f21954d04b2ee63165af43d
-Crunch - Marshall 1960AHW.wav|DYNAX/4%20Speaker/DY%20Mars%20412%201960AHW%20A.wav|b123210664df66b815429cbbf8d0c3846c1d08f8014b3634a699e84444aef820
-Lead - 4x12 V30.wav|0Miscellaneous/SMG_UK_V30%2057_dc.wav|0c4a7f4444c387db36a2c6f8461692abb4caf2bd15aca54ad67c65d8bada13a0
-EOF
 fi
 
 say "Done."
