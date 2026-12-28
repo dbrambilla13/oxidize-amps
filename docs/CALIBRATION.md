@@ -191,7 +191,8 @@ December 2026, California Lead (`californialead.set`): three calibrated lead cap
 Mark IIC+ head (13 dBu → Input +13.79 dB; knobs unknown). With the schematic's values and
 only the knobs, equalizer and `drive_db` free, `amp-cli fit` brings tone within 0.6–1.3 dB
 and envelopes within 1.2–1.8 dB. All three want both gain pots at 10 (more input beyond that
-changes nothing) and the same `drive_db`, about −6.5; feedback stays at 10 dB. Score 24.1.
+changes nothing) and the same `drive_db`, about −6.5; feedback stays at 10 dB. Score 24.1. With the
+6L6GC fitted to its datasheet it is −4: the same push on a tube with less gain.
 
 December 2026, Rectified Lead (`rectifiedlead-modern.set`, `rectifiedlead-vintage.set`: the `vintage`
 keyword closes the feedback): three calibrated captures of a Rev G head (18.995 dBu → Input
@@ -222,7 +223,7 @@ uncalibrated captures (Gain 2 to 10, other knobs unknown, Input 9 dB for all), t
 hand on small-signal level and response: mean 21.5 at Gain 2, 6 and 10, with 5 to 8 dB too much at
 50 Hz. California Lead's rhythm channel (`californialead-rhythm.set`): three calibrated captures of the
 1984 head, two clean and one at the edge, knobs and equalizer partly fitted: mean 20.0. Its `drive_db`
-hardly matters there (−6.5 or −3.5 within 0.3), so it stays the lead channel's. American Lead's normal
+hardly matters there (within 0.4 over 3 dB), so it stays the lead channel's. American Lead's normal
 channel has no captures: it is the drawing's values, unchecked.
 
 Modern High Gain's rhythm channel: two block letter captures without knobs (`grnHG`, `grnLG`, taken

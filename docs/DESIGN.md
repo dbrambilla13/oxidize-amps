@@ -592,21 +592,43 @@ steeper than the Gain: about −30 dB at noon).
   bias shifts (blocking), then recovers. 50 pF a side stand for the grids' own capacitance and the
   Miller effect (`GRID_FARADS`; 33 to 55 pF from the datasheets): with the inverter's impedance
   they round the edges before the tubes clip.
-- **Pentodes** (`amp-core/src/pentode.rs`): the EL34 follows Ayumi Nakabayashi's generic
-  pentode model (v3.10, 2008), fitted to the datasheet's full curves; the 6L6GC and EL84
-  keep the Koren model, with parameters within 10–13% of the datasheets. The plates move
-  against the load reflected by an ideal centre-tapped transformer, `Raa/4` per half
+- **Pentodes** (`amp-core/src/pentode.rs`): every tube follows whole plate curves.
+  - **EL34**: Ayumi Nakabayashi's generic pentode model (v3.10, 2008) with its published values. The
+    plate current stops at a space-charge limit that grows as Va^1.5 (a sharp knee, rounded over 1 mA
+    for Newton's sake), and the screen takes the cathode current the plate cannot: about an eighth at
+    high plate voltage, almost all of it at low plate voltage. The bias for 35 mA at rest comes out at
+    −41.5 V, against −42 V on the 1959 schematic. Compared with the published subcircuit in ngspice on
+    36 points (within 1%).
+  - **6L6GC and EL84** (`Fitted`): Koren's space-charge law with the plate's own pull on it, then the
+    same kind of knee: a low plate sends part of the current back and part to the screen, and collects
+    at most a fixed number of milliamperes a volt. The two limits meet in a rounded minimum with no
+    hard edge. Fitted (least squares) to curves read from the datasheets' vector drawings: JJ's 6L6GC
+    (13 grid voltages at 400 V on the screen, plus the grid curves at 250 to 400 V) and the EL84 of
+    Philips 1969 as redrawn by JJ (6 grid voltages at 250 V, plus plate and screen current against the
+    grid at 210 and 250 V); the 6L6's screen current is Tung-Sol's 5881.
+
+    | RMS error of the plate curves, of the largest current | Before (Koren) | Now |
+    | --- | --- | --- |
+    | 6L6GC | 11.5% (48 mA at the knee) | 1.4% (4 mA) |
+    | EL84 | 8.5% (19 mA at the knee) | 1.1% (2 mA) |
+
+    Above the knee the median error is 2.6% and 1.1%. Points not used in the fit: the EL84's curves at
+    300 V, median 3% (25% to 10% at worst). The JJ 6L6 grid curves read 9 to 15% higher than the
+    same sheet's plate curves and table, so only their shape counts. What the model leaves out is the small
+    dip of the current at 20 to 40 V with the grid far negative (secondary emission).
+
+    Koren's knee was an arctangent, far too early: with the grid at zero and 40 V on the plate the 6L6
+    gave 308 mA, against 166 on the datasheet.
+  - Derivatives are exact (dual numbers). The models' grid current is left out: the power amp has its own.
+  The plates move against the load reflected by an ideal centre-tapped transformer, `Raa/4` per half
   winding. At the knee the current stops growing and the output flattens.
-  In the Koren model the knee is an arctangent, softer than real tubes: at 460 V screen and
-  10 V plate it gave almost three times the current of Ayumi's EL34 (188 against 66 mA at
-  zero grid), and conducted 25–50% more everywhere. In Ayumi's the plate current stops at a
-  space-charge limit that grows as Va^1.5 (a sharp knee, rounded over 1 mA for Newton's
-  sake), and the screen takes the cathode current the plate cannot: about an eighth at high
-  plate voltage, almost all of it at low plate voltage. With this model the bias for 35 mA
-  at rest comes out at −41.5 V, against −42 V on the 1959 schematic. The module compares it
-  with the published subcircuit in ngspice on 36 points (within 1%) and computes its
-  derivatives exactly (dual numbers). The model's grid current is left out: the power amp
-  has its own. The load is described below.
+
+  Against the captures, with no circuit value refitted (`score`, lower is nearer): Clean 23.4 → 21.6,
+  Double Recto orange Clean 13.0 → 12.0, the others 0 to 2% nearer. The real 6L6 has less
+  transconductance at rest, so those amps played 2.5 dB lower: `level_db` makes it up. More
+  `drive_db` instead undid the gain on Clean, orange Clean and Modern. Only California Lead has it (−6.5 → −4):
+  its lead channel does not care and its rhythm channel was 2% further without. The Clean's cold idle
+  and unmatched pair, fitted with the old tube, are still the best values.
 - **Output transformer**: the primary inductance sits in parallel with the load. The
   transformer used to be ideal, and passed DC too: with the asymmetric inverter the output
   carried about 7 V DC towards the speaker (in a real amp none gets there). Now the
@@ -651,7 +673,7 @@ steeper than the Gain: about −30 dB at noon).
 | Tubes | 4× 6L6GC | 4× EL34 | 4× EL84 |
 | B+ / screen grid | 460 / 450 V | 470 / 460 V | 330 / 320 V |
 | Raa | 2k | 1.7k | 4k |
-| Bias | fixed, 35 mA per tube | fixed, 35 mA per tube | cathode, 50 Ω and 500 µF |
+| Bias | fixed, 18.5 mA per tube | fixed, 35 mA per tube | cathode, 50 Ω and 500 µF |
 | Coupling | 100 nF, 220k | 22 nF, 220k | 100 nF, 220k |
 | Feedback | 12 dB | 8 dB | none |
 | Presence | on the feedback | on the feedback | opens the Cut |
@@ -660,7 +682,8 @@ The Chime's cathode capacitor (500 µF) is chosen for a recovery of about 25 ms,
 
 Validated with ngspice (`spice/push_pull.cir`): the Crunch's output stage, static, with the
 grids at bias ± a. Output at 1, 10, 30 and 60 V of drive: 7.93, 86.56, 333.44 and
-449.26 V, equal within 0.01 V.
+449.26 V, equal within 0.01 V. `spice/push_pull_fitted.cir` does the same for the Clean's 6L6GCs and the
+Chime's EL84s, within 0.001 V.
 
 Output: half primary at the supply = 0.5 (−6 dBFS).
 
