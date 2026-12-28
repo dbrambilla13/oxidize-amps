@@ -10,8 +10,8 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use amp_ui::Host;
 use amp_ui::preset::{BANKS, Bank, Preset, SCENES, SLOTS, Snapshot, bank_name};
+use amp_ui::{BlockKind, Host};
 use egui::{Align2, Context, Key, Modifiers, Order, RichText, Sense, Ui, pos2, vec2};
 
 use crate::theme::{ACCENT, BLACK, DIM, GREY, WHITE};
@@ -216,18 +216,18 @@ impl PresetBar {
             }),
             _ => None,
         };
-        let irs: Vec<String> = p.blocks.iter().filter_map(|b| b.ir.clone()).collect();
+        let files = p.files();
         self.enter(Some((bank, slot)), p.clone(), p, 0, host);
         // A file added since the last scan is not missing.
         let absent = |host: &dyn Host| {
-            let gone = |n: &&String| !n.is_empty() && !host.irs().contains(n);
-            irs.iter().find(gone).cloned()
+            let gone = |(kind, name): &&(BlockKind, String)| !host.files(*kind).contains(name);
+            files.iter().find(gone).cloned()
         };
-        if absent(host).is_some() {
-            host.rescan_irs();
+        if let Some((kind, _)) = absent(host) {
+            host.rescan_files(kind);
         }
-        if let Some(ir) = absent(host) {
-            self.say(format!("IR missing: {ir}"));
+        if let Some((kind, name)) = absent(host) {
+            self.say(format!("{} missing: {name}", kind.display_name()));
         } else if host.grid().any_missing() {
             self.say("Some blocks need a newer version");
         }

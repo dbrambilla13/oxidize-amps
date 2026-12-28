@@ -1069,7 +1069,7 @@ audio in 2.8 s.
 ```
 amp-core/    the model: no dependency on plugin or audio interface
 amp-cli/     processes WAVs offline: listening tests, measurements, comparison with ngspice
-amp-ir/      cabinet IR files: folder, WAV reading, hand-off to the audio thread
+amp-ir/      cabinet IR and NAM files: folders, reading, hand-off to the audio thread
 amp-ui/      the interface as data: grid, blocks, faces; no graphics library
 amp-ui-egui/ draws amp-ui with egui
 amp-plugin/  nice-plug: host parameters → Controls, window with the grid; ships the VST3
@@ -1493,6 +1493,38 @@ as a room's reflections do.
 
 **Listening**: `amp-cli sim-ir cab.wav box=6 back=2 speaker=0 mic=2` writes the impulse response,
 `amp-cli render in.wav out.wav --ir cab.wav` plays it.
+
+## NAM captures
+
+The NAM block plays a `.nam` file (a Neural Amp Modeler capture of a real amp or pedal) in the
+place of the amp. It is there to compare: play our amp and a capture of the real one, one after
+the other, at the same level. Up to two in a chain; the amps stay the product.
+
+- **Network.** `amp-core/src/nam.rs` runs the WaveNet of both generations, A1 (tanh, 16 and 8
+  channels) and A2 (leaky ReLU, 3 or 8 channels; a file with several sizes plays the largest).
+  Written here from the format's reference
+  (NeuralAmpModelerCore, MIT), none of whose code is in the build. On 15 s of DI it
+  differs from the reference by -88 dB (A1, whose tanh is approximated) and by -112 dB or less
+  (A2). LSTM, ConvNet, gated and conditioned networks are refused with a message.
+- **Real time.** A file is read, checked and warmed up on the window's thread and handed over as an
+  IR is. A capture takes about 8% of a core at 128 samples (container Xeon, 2.1 GHz), where our
+  amps take 14 to 35%. At a sample rate other than the capture's the block resamples, which adds
+  about 1 ms.
+- **Input level.** The chain's Input gives volts (as for our amps), and the file's
+  `input_level_dbu` turns them into the network's full scale. Most files do not declare it: the
+  block takes 12 dBu, says so on its panel, and **Input** trims it. A wrong level there changes the
+  distortion, not only the volume, so compare feel on files that declare it where possible.
+- **Output level.** Loading plays a synthetic guitar of three seconds through the capture and sets
+  its level to where our amps are at noon ("Settings per style"). Over 64 amp captures the real DI
+  then reads -26.9 LUFS on average against our target of -27, 0.9 dB RMS apart and 4 dB at worst.
+  The loudness in the files' metadata was worse (1.8 dB RMS). A pedal's capture (`gear_type`
+  `pedal`) comes out as loud as it went in, at the interface's level, so an amp can follow it.
+  An amp's capture also follows the window's **Output** (and its Auto), which belongs to the first
+  amp: otherwise turning that amp off to hear the capture would change the volume.
+- **Files** are in `~/Music/Oxidize Amps/NAM` (`AMP_SIM_NAM_DIR` for another folder), also one
+  folder deep. Presets save the name, scenes only the switch and the two gains.
+- **Host ids**: `nam_on`, `nam_in`, `nam_out`; the second copy's are `nam2_nam_on` and so on. Grid
+  code `n`.
 
 ## IRs for listening tests
 

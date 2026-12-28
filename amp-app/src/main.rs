@@ -80,6 +80,8 @@ struct App {
     outputs: Vec<DeviceInfo>,
     ir_dir: PathBuf,
     irs: Vec<String>,
+    nam_dir: PathBuf,
+    nams: Vec<String>,
     /// The settings dialog (Audio and Presets), taken out of the app while it draws.
     dialog: amp_ui_egui::Dialog,
     tuner: amp_ui_egui::TunerWindow,
@@ -107,6 +109,7 @@ struct Selected {
     amp: usize,
     cab: usize,
     sim_cab: usize,
+    nam: usize,
     delay: usize,
     reverb: usize,
     modulation: usize,
@@ -120,6 +123,7 @@ impl App {
         let settings = Settings::load();
         let shared = Arc::new(Shared::new(settings.amp.live()));
         let ir_dir = amp_ir::ir_dir();
+        let nam_dir = amp_ir::nam_dir();
         let mut app = Self {
             applied: settings.clone(),
             settings,
@@ -131,6 +135,8 @@ impl App {
             outputs: Vec::new(),
             irs: amp_ir::list_irs(&ir_dir),
             ir_dir,
+            nams: amp_ir::list_nams(&nam_dir),
+            nam_dir,
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
             metronome: amp_ui_egui::MetronomeWindow::default(),
@@ -187,6 +193,7 @@ impl App {
             Err(err) => self.engine_error = Some(err),
         }
         self.load_irs();
+        self.load_nams();
         for copy in 0..SIM_CABS {
             self.load_sim(copy);
         }
@@ -198,6 +205,13 @@ impl App {
     fn load_irs(&self) {
         for (copy, cab) in self.shared.cabs.iter().take(CABS).enumerate() {
             cab.select(&self.ir_dir, self.settings.amp.cab(copy).1);
+        }
+    }
+
+    /// Offer every NAM block's file to the audio thread.
+    fn load_nams(&self) {
+        for (nam, settings) in self.shared.nams.iter().zip(&self.settings.amp.nams) {
+            nam.select(&self.nam_dir, &settings.file);
         }
     }
 
@@ -236,6 +250,12 @@ impl App {
             let ir = self.settings.amp.cab(copy).1;
             if ir != self.applied.amp.cab(copy).1 {
                 cab.select(&self.ir_dir, ir);
+            }
+        }
+        for (copy, nam) in self.shared.nams.iter().enumerate() {
+            let [now, before] = [&self.settings, &self.applied].map(|s| &s.amp.nams[copy].file);
+            if now != before {
+                nam.select(&self.nam_dir, now);
             }
         }
         for copy in 0..SIM_CABS {
@@ -558,6 +578,9 @@ impl Host for App {
                 .travel(amp.cab_filters[sel.cab].high_pass_hz),
             Binding::CabLowPassOn => f32::from(u8::from(amp.cab_filters[sel.cab].low_pass)),
             Binding::CabLowPassHz => binding.scale().travel(amp.cab_filters[sel.cab].low_pass_hz),
+            Binding::NamOn => f32::from(u8::from(amp.nams[sel.nam].on)),
+            Binding::NamInput => binding.scale().travel(amp.nams[sel.nam].input_db),
+            Binding::NamOutput => binding.scale().travel(amp.nams[sel.nam].output_db),
             Binding::SimCabOn => f32::from(u8::from(sim.on)),
             Binding::SimCab(c) => binding.scale().travel(sim.values[c as usize]),
             Binding::SimCabHighPassOn => f32::from(u8::from(sim.filters.high_pass)),
@@ -685,6 +708,9 @@ impl Host for App {
             Binding::CabLowPassHz => {
                 amp.cab_filters[sel.cab].low_pass_hz = binding.scale().plain(value)
             }
+            Binding::NamOn => amp.nams[sel.nam].on = on,
+            Binding::NamInput => amp.nams[sel.nam].input_db = binding.scale().plain(value),
+            Binding::NamOutput => amp.nams[sel.nam].output_db = binding.scale().plain(value),
             Binding::SimCabOn => amp.sim_cabs[sel.sim_cab].on = on,
             Binding::SimCab(c) => {
                 amp.sim_cabs[sel.sim_cab].values[c as usize] = binding.scale().plain(value)
@@ -770,6 +796,7 @@ impl Host for App {
             BlockKind::Amp => self.selected.amp = copy,
             BlockKind::Cab => self.selected.cab = copy,
             BlockKind::SimCab => self.selected.sim_cab = copy,
+            BlockKind::Nam => self.selected.nam = copy,
             BlockKind::Delay => self.selected.delay = copy,
             BlockKind::Modulation => self.selected.modulation = copy,
             BlockKind::Eq => self.selected.eq = copy,
@@ -795,33 +822,62 @@ impl Host for App {
         self.settings.amp.set_grid(grid);
     }
 
-    fn irs(&self) -> &[String] {
-        &self.irs
+    fn files(&self, kind: BlockKind) -> &[String] {
+        match kind {
+            BlockKind::Nam => &self.nams,
+            _ => &self.irs,
+        }
     }
 
-    fn ir(&self) -> String {
-        self.settings.amp.cab(self.selected.cab).1.to_owned()
+    fn file(&self, kind: BlockKind) -> String {
+        match kind {
+            BlockKind::Nam => self.settings.amp.nams[self.selected.nam].file.clone(),
+            _ => self.settings.amp.cab(self.selected.cab).1.to_owned(),
+        }
     }
 
-    fn select_ir(&mut self, name: &str) {
-        *self.settings.amp.cab_ir_mut(self.selected.cab) = name.to_owned();
+    fn select_file(&mut self, kind: BlockKind, name: &str) {
+        let file = match kind {
+            BlockKind::Nam => &mut self.settings.amp.nams[self.selected.nam].file,
+            _ => self.settings.amp.cab_ir_mut(self.selected.cab),
+        };
+        *file = name.to_owned();
     }
 
-    fn rescan_irs(&mut self) {
-        self.irs = amp_ir::list_irs(&self.ir_dir);
-        // A file that was missing may be there now.
-        self.load_irs();
+    /// Loads the files again too: one that was missing may be there now.
+    fn rescan_files(&mut self, kind: BlockKind) {
+        match kind {
+            BlockKind::Nam => {
+                self.nams = amp_ir::list_nams(&self.nam_dir);
+                self.load_nams();
+            }
+            _ => {
+                self.irs = amp_ir::list_irs(&self.ir_dir);
+                self.load_irs();
+            }
+        }
     }
 
-    fn open_ir_folder(&self) {
-        amp_ir::reveal(&self.ir_dir);
+    fn open_folder(&self, kind: BlockKind) {
+        amp_ir::reveal(match kind {
+            BlockKind::Nam => &self.nam_dir,
+            _ => &self.ir_dir,
+        });
     }
 
-    fn ir_status(&self) -> String {
-        if self.irs.is_empty() {
-            format!("No IR yet: put .wav files in {}", self.ir_dir.display())
-        } else {
-            self.shared.cabs[self.selected.cab].status()
+    fn file_status(&self, kind: BlockKind) -> String {
+        match kind {
+            BlockKind::Nam if self.nams.is_empty() => {
+                format!(
+                    "No capture yet: put .nam files in {}",
+                    self.nam_dir.display()
+                )
+            }
+            BlockKind::Nam => self.shared.nams[self.selected.nam].status(),
+            _ if self.irs.is_empty() => {
+                format!("No IR yet: put .wav files in {}", self.ir_dir.display())
+            }
+            _ => self.shared.cabs[self.selected.cab].status(),
         }
     }
 }
@@ -879,6 +935,9 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         for cab in &self.shared.cabs {
             cab.collect();
+        }
+        for nam in &self.shared.nams {
+            nam.collect();
         }
         self.collect_calibration();
         self.update_meters();
@@ -1075,6 +1134,8 @@ mod tests {
             outputs: Vec::new(),
             ir_dir: PathBuf::from("."),
             irs: vec!["cab.wav".to_owned()],
+            nam_dir: PathBuf::from("."),
+            nams: Vec::new(),
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
             metronome: amp_ui_egui::MetronomeWindow::default(),
@@ -1164,8 +1225,8 @@ mod tests {
         app.set_grid(grid);
         assert!(!app.settings.amp.live().rig.gate.on);
 
-        app.select_ir("cab.wav");
-        assert_eq!(app.ir(), "cab.wav");
+        app.select_file(BlockKind::Cab, "cab.wav");
+        assert_eq!(app.file(BlockKind::Cab), "cab.wav");
     }
 
     /// Bindings follow the selected copy: the second amp and pedal have their own settings.
@@ -1178,7 +1239,7 @@ mod tests {
         app.select(BlockId::new(BlockKind::Overdrive, 3));
         app.set(Binding::PedalOn, 1.0);
         app.select(BlockId::new(BlockKind::Cab, 1));
-        app.select_ir("cab.wav");
+        app.select_file(BlockKind::Cab, "cab.wav");
         app.set(Binding::CabOn, 0.0);
 
         let amp = &app.settings.amp;
