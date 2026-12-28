@@ -1149,6 +1149,10 @@ impl Amp {
                 None => self.cab(i).0 && has(BlockKind::Cab, i),
                 Some(i) => self.sim_cabs[i].on && has(BlockKind::SimCab, i),
             }),
+            cab_loads: std::array::from_fn(|i| {
+                let values = self.sim_cabs[i].values;
+                SimCab { values }.load()
+            }),
             nams: std::array::from_fn(|i| {
                 let n = &self.nams[i];
                 NamControls {

@@ -19,6 +19,7 @@ use realfft::num_complex::Complex;
 
 use crate::cab::{Cabinet, to_unity};
 use crate::cone::Cone;
+use crate::power;
 
 /// Speed of sound, m/s.
 const C: f64 = 343.0;
@@ -1054,6 +1055,16 @@ impl SimCab {
         usual * 2f64.powf(f64::from(self.get(SimControl::Volume) - 5.0) / 5.0)
     }
 
+    /// The impedance it loads the power amp with.
+    /// shortcut: two curves, by the back alone; one per speaker and box when their electrical data
+    /// are in (DBR-305, step 5).
+    pub fn load(&self) -> power::Speaker {
+        match self.choice(SimControl::Back) {
+            0 => power::Speaker::CLOSED_4X12,
+            _ => power::Speaker::OPEN_BACK,
+        }
+    }
+
     /// The speaker's resonance in its box, Hz, and its Q.
     fn resonance(&self) -> (f64, f64) {
         let (count, inches, litres, _) = BOXES[self.choice(SimControl::Box)];
@@ -1229,6 +1240,16 @@ mod tests {
             to_db(sum.norm())
         };
         level(hz) - level(300.0)
+    }
+
+    #[test]
+    fn the_back_chooses_the_load() {
+        let mut cab = SimCab::default();
+        assert_eq!(cab.load(), power::Speaker::CLOSED_4X12);
+        for back in [1.0, 2.0] {
+            cab.set(SimControl::Back, back);
+            assert_eq!(cab.load(), power::Speaker::OPEN_BACK);
+        }
     }
 
     #[test]

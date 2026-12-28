@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use amp_core::{
     Amp, Archetype, Chain, Channel, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
-    ReverbControls, ReverbKind, SimCab,
+    ReverbControls, ReverbKind, SimCab, Speaker,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -738,13 +738,20 @@ fn run_fit_set(manifest: &Path, oversampling: usize, rounds: usize) -> Result<()
 fn run_level(di: &Path) -> Result<()> {
     let (x, rate) = read_mono(di)?;
     let target = amp_core::OUTPUT_TARGET_LUFS - synth::CABINET_LOSS_DB;
-    let levels: Vec<(Archetype, Channel, f64)> = std::thread::scope(|s| {
+    let levels: Vec<(Archetype, Channel, [f64; 2])> = std::thread::scope(|s| {
         let jobs: Vec<_> = Archetype::ALL
             .iter()
             .flat_map(|&a| a.channels().iter().map(move |&c| (a, c)))
             .map(|(a, c)| {
                 let x = &x;
-                s.spawn(move || (a, c, synth::noon_loudness(a, c, x, rate)))
+                s.spawn(move || {
+                    let level = |speaker| synth::noon_loudness(a, c, speaker, x, rate);
+                    let other = match Chain::for_channel(a, c).power.speaker {
+                        Speaker::OPEN_BACK => Speaker::CLOSED_4X12,
+                        _ => Speaker::OPEN_BACK,
+                    };
+                    (a, c, [None, Some(other)].map(level))
+                })
             })
             .collect();
         jobs.into_iter()
@@ -752,14 +759,15 @@ fn run_level(di: &Path) -> Result<()> {
             .collect()
     });
     let mut off = 0;
-    for (a, c, lufs) in &levels {
+    for (a, c, [lufs, other]) in &levels {
         let add = target - lufs;
-        if add.abs() > 0.5 {
+        if add.abs() > 0.5 || (target - other).abs() > 0.5 {
             off += 1;
         }
         println!(
-            "{:<30} {lufs:6.2} LUFS  level_db {add:+.2} dB",
-            format!("{a:?} {c:?}")
+            "{:<30} {lufs:6.2} LUFS  level_db {add:+.2} dB  with the other cabinet {:+.2} dB",
+            format!("{a:?} {c:?}"),
+            other - lufs
         );
     }
     println!(

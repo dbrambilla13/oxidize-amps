@@ -98,8 +98,9 @@ simplified:
 The power amp works into the impedance of a generic speaker: a resonance peak in the bass
 (about 80–120 Hz) and impedance rising in the treble. It changes the power amp's response
 and compression, even when a recorded IR (taken on a resistive load) follows. Model: an
-equivalent RLC network seen through the output transformer. With a real cabinet after a
-neutral power amp, switch it off (`Speaker load` off).
+equivalent RLC network seen through the output transformer. It follows the Cab block: a closed
+or an open cabinet after the amp loads it as one ("Power supply and speaker"). With a real cabinet
+after a neutral power amp, switch it off (`Speaker load` off).
 
 ## How it is modelled
 
@@ -738,12 +739,26 @@ the fingers.
 
 **Speaker**: an 8 Ω speaker in its cabinet, the voice coil (6.5 Ω and 0.6 mH ∥ 30 Ω) in
 series with the cone resonance (R ∥ L ∥ C), seen through the transformer and scaled so
-that 8 Ω is worth `Raa/4`. Two cabinets:
+that 8 Ω is worth `Raa/4`. Two cabinets, and the one each amp has of its own:
 
 | Cabinet | Styles | Resonance | Peak |
 | --- | --- | --- | --- |
-| `OPEN_BACK` (open combo) | Clean, Chime | 100 Hz, Q 3 | about 41 Ω |
-| `CLOSED_4X12` | Crunch, Lead | 118 Hz, Q 2 | about 21 Ω |
+| `OPEN_BACK` (open combo) | Clean, Chime, California Lead | 100 Hz, Q 3 | about 41 Ω |
+| `CLOSED_4X12` | every other | 118 Hz, Q 2 | about 21 Ω |
+
+**It follows the Cab block** (`SimCab::load`, `Rig::loads`): the simulated cabinet after an amp loads
+its power amp, by its back: closed is `CLOSED_4X12`, open and semi-open are `OPEN_BACK`.
+Effects between the two do not matter; an amp that goes to two cabinets gets the first; blocks that
+are off are not there. With an IR block, whose cabinet nobody has declared, or nothing after it,
+an amp keeps its own. Only the coefficients change, once, and the voice coil's and the cone's
+currents carry on, so it costs nothing per sample and does not click. Swapping the two moves the
+loudness at noon by 0.43 dB at most (Double Recto; under 0.2 on the others), so there is no level to
+correct: `amp-cli level` checks both.
+A real amp does the same: captures of one low-watt amp on four loads (Lummerland Express, TONE3000 50720;
+0.1 V sines against its resistor) rise by 3.6 dB at 100 Hz on a speaker, 6.8 dB at 100 Hz and 7.8 dB at 130 Hz
+on two reactive loads, and by 2 to 3.5 dB at 5–8 kHz. The Wreck Express here gives 7 dB open and 5 dB
+closed in the lows, but 5.6 to 6.8 dB at 5–8 kHz: the voice coil is worth a look in that step. Still to do: a curve for each speaker and box, from their
+electrical data (DBR-305, step 5).
 
 The closed 4x12: the trapped air stiffens the cones and moves the resonance from the
 Greenback's 75 Hz in free air (Celestion datasheet) to the 118 Hz measured on a Marshall
@@ -1098,7 +1113,7 @@ Output starts at 0 dB for every style: each archetype's own level (`Chain::level
 already brings them to the same loudness at noon. Rule (Daniele, December 2026): with every
 knob at 5 each amp must sound at the same loudness on its DI. The measurement is
 `amp-cli level <DI.wav>` (see CALIBRATION.md): Input as Input Auto sets it (peak at 1 V),
-knobs at noon, cabinet approximated by filters, BS.1770 loudness; the target is −27 LUFS
+knobs at noon, cabinet approximated by filters, BS.1770 loudness, with either speaker load; the target is −27 LUFS
 there, and about the same through an IR; Output Auto aims 9 dB higher (`OUTPUT_TARGET_LUFS`, −18). Every
 style within ±0.5 dB, otherwise the command fails and prints the `level_db` correction. Redo
 it after every change that moves an amp's level, and for every new amp. With the synthetic

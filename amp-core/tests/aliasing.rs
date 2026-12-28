@@ -7,7 +7,7 @@ mod stray;
 use amp_core::{
     Archetype, Chain, Channel, Delay, DelayControls, DelayKind, Factor, Modulation,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
-    ReverbControls, ReverbKind,
+    ReverbControls, ReverbKind, Speaker,
 };
 use stray::{LIMITS, NOTES, STEADY, Voice, amp_stray_db, stray_db};
 
@@ -47,15 +47,21 @@ fn each_amp(check: impl Fn(Voice) + Sync) {
 #[test]
 fn aliasing_stays_under_the_limits() {
     each_amp(|a| {
-        let mut line = format!("{a:?}");
-        for (q, limits) in LIMITS {
-            let got = NOTES.map(|hz| amp_stray_db(a, 48_000.0, q, 0.5, hz));
-            line += &format!(" | {} {:.0} {:.0} {:.0}", q.name(), got[0], got[1], got[2]);
-            for (db, limit) in got.iter().zip(limits) {
-                assert!(*db < limit, "{line}: {limit} allowed");
+        // The Cab block can plug either into any amp.
+        for (cab, speaker) in [
+            ("open", Speaker::OPEN_BACK),
+            ("closed", Speaker::CLOSED_4X12),
+        ] {
+            let mut line = format!("{a:?} {cab}");
+            for (q, limits) in LIMITS {
+                let got = NOTES.map(|hz| amp_stray_db(a, Some(speaker), 48_000.0, q, 0.5, hz));
+                line += &format!(" | {} {:.1} {:.1} {:.1}", q.name(), got[0], got[1], got[2]);
+                for (db, limit) in got.iter().zip(limits) {
+                    assert!(*db < limit, "{line}: {limit} allowed");
+                }
             }
+            println!("{line}");
         }
-        println!("{line}");
     });
 }
 
@@ -65,7 +71,7 @@ fn no_amp_makes_a_tone_of_its_own_at_any_rate() {
         for rate in HOST_RATES {
             for (q, limits) in LIMITS {
                 for (knobs, limit) in [(0.5, limits[1]), (1.0, FLAT_OUT)] {
-                    let db = amp_stray_db(a, rate, q, knobs, NOTES[1]);
+                    let db = amp_stray_db(a, None, rate, q, knobs, NOTES[1]);
                     assert!(
                         db < limit,
                         "{a:?}, host {rate}, {}, knobs {knobs}: {db:.0} dB, {limit} allowed",

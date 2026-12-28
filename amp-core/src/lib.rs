@@ -68,7 +68,7 @@ pub use overdrive::{Overdrive, OverdriveControls, OverdriveKind, OverdriveValues
 pub use oversample::{Factor, Oversampler, Oversampling};
 pub use pedal::Pedal;
 pub use pentode::{Ayumi, Koren, Pentode};
-pub use power::{Bias, Depth, PowerAmp, PowerValues, Presence, Transformer};
+pub use power::{Bias, Depth, PowerAmp, PowerValues, Presence, Speaker, Transformer};
 pub use protect::{Guarded, OutputGuard};
 pub use resample::Resampler;
 pub use reverb::{Reverb, ReverbControls, ReverbKind};
