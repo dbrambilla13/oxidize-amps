@@ -558,7 +558,7 @@ steeper than the Gain: about −30 dB at noon).
   1M the captures of a 1959, a Twin and an AC30 move 19 to 34% further away. Both leaks go
   to the tail: taken to ground, the Twin's and the AC30's go 33 and 181% further.
 
-  Cost: about 2% more CPU for the whole amp at noon, 12% with Gain and Master at 10, on average.
+  Cost: about 1% more CPU for the whole amp at noon, 8% with Gain and Master at 10, on average.
 
   It used to be a symmetric tanh (gain 27, ±70 V). A measurement replaced it: at Gain 5.9
   and Master 8 the inverter's input exceeds half its swing in 60–70% of the samples, so it
