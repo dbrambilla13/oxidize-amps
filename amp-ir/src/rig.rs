@@ -4,12 +4,13 @@
 
 use amp_core::{
     AMP_EQ_BANDS, Amp, Controls, Delay, DelayControls, EqControls, Fader, FilterControls,
-    GateControls, GraphicEq, Modulation, ModulationControls, NoiseGate, OutFilters,
+    GateControls, GraphicEq, Modulation, ModulationControls, NamControls, NoiseGate, OutFilters,
     OverdriveControls, PathControls, Pedal, Reverb, ReverbControls, ToneEq, ToneEqControls,
 };
 use amp_ui::{BlockKind, Grid, Step, grid::MAX_ROWS};
 
-use crate::CabStage;
+use crate::nam::Capture;
+use crate::{CabStage, FileStage};
 
 /// The rig works in chunks of at most this many samples.
 pub const RIG_BLOCK: usize = 512;
@@ -28,6 +29,7 @@ pub const CAB_STAGES: usize = CABS + SIM_CABS;
 pub const DELAYS: usize = BlockKind::Delay.copies() as usize;
 pub const REVERBS: usize = BlockKind::Reverb.copies() as usize;
 pub const MODULATIONS: usize = BlockKind::Modulation.copies() as usize;
+pub const NAMS: usize = BlockKind::Nam.copies() as usize;
 pub const EQS: usize = BlockKind::Eq.copies() as usize;
 pub const TONES: usize = BlockKind::Tone.copies() as usize;
 pub const FIVE_BANDS: usize = BlockKind::FiveBand.copies() as usize;
@@ -48,6 +50,7 @@ pub struct RigControls {
     pub cabs_on: [bool; CAB_STAGES],
     /// Each cabinet's own filters (off with the cabinet).
     pub cab_filters: [FilterControls; CAB_STAGES],
+    pub nams: [NamControls; NAMS],
     pub delays: [DelayControls; DELAYS],
     pub reverbs: [ReverbControls; REVERBS],
     pub modulations: [ModulationControls; MODULATIONS],
@@ -73,6 +76,7 @@ impl Default for RigControls {
             amps: [Controls::default(); AMPS],
             cabs_on: [true; CAB_STAGES],
             cab_filters: [FilterControls::default(); CAB_STAGES],
+            nams: [NamControls::default(); NAMS],
             delays: [DelayControls::default(); DELAYS],
             reverbs: [ReverbControls::default(); REVERBS],
             modulations: [ModulationControls::default(); MODULATIONS],
@@ -92,6 +96,8 @@ pub struct Rig {
     pub amps: [Amp; AMPS],
     /// Each cabinet's convolver; the caller loads their IRs.
     pub cabs: [CabStage; CAB_STAGES],
+    /// Each NAM block's capture; the caller loads their files.
+    pub nams: [FileStage<Capture>; NAMS],
     pub delays: [Delay; DELAYS],
     pub reverbs: [Reverb; REVERBS],
     pub modulations: [Modulation; MODULATIONS],
@@ -99,6 +105,10 @@ pub struct Rig {
     pub tones: [ToneEq; TONES],
     pub five_bands: [GraphicEq<AMP_EQ_BANDS>; FIVE_BANDS],
     cabs_on: [bool; CAB_STAGES],
+    nam_controls: [NamControls; NAMS],
+    /// The window's Input and Output, which the captures follow. Output is the first amp's: a
+    /// capture stands in for it.
+    nam_levels: (f32, f32),
     /// The Out block's equalizer and filters, left and right.
     out_eq: [GraphicEq; 2],
     out_filters: [OutFilters; 2],
@@ -127,6 +137,7 @@ impl Rig {
             pedals: std::array::from_fn(|_| Pedal::new(sample_rate)),
             amps: std::array::from_fn(|_| Amp::new(sample_rate)),
             cabs: std::array::from_fn(|_| CabStage::new(sample_rate, RIG_BLOCK)),
+            nams: std::array::from_fn(|_| FileStage::new(sample_rate, RIG_BLOCK)),
             delays: std::array::from_fn(|_| Delay::new(sample_rate)),
             reverbs: std::array::from_fn(|_| Reverb::new(sample_rate)),
             modulations: std::array::from_fn(|_| Modulation::new(sample_rate)),
@@ -134,6 +145,8 @@ impl Rig {
             tones: std::array::from_fn(|_| ToneEq::new(sample_rate)),
             five_bands: std::array::from_fn(|_| GraphicEq::five_band(sample_rate)),
             cabs_on: [true; CAB_STAGES],
+            nam_controls: [NamControls::default(); NAMS],
+            nam_levels: (0.0, 0.0),
             out_eq: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
@@ -150,7 +163,8 @@ impl Rig {
         rig
     }
 
-    /// Off the audio thread. Keeps the cabinets, which the caller loads for the rate.
+    /// Off the audio thread. Keeps the cabinets and the captures, which the caller loads
+    /// for the rate.
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.gate.set_sample_rate(sample_rate);
         for amp in &mut self.amps {
@@ -163,6 +177,9 @@ impl Rig {
         }
         for cab in &mut self.cabs {
             cab.set_sample_rate(sample_rate);
+        }
+        for nam in &mut self.nams {
+            nam.set_sample_rate(sample_rate);
         }
         for d in &mut self.delays {
             d.set_sample_rate(sample_rate);
@@ -223,6 +240,8 @@ impl Rig {
             });
         }
         self.cabs_on = rig.cabs_on;
+        self.nam_controls = rig.nams;
+        self.nam_levels = (rig.input_db, rig.amps[0].output_db);
         for ((cab, f), on) in self.cabs.iter_mut().zip(rig.cab_filters).zip(rig.cabs_on) {
             cab.set_filters(FilterControls {
                 high_pass: f.high_pass && on,
@@ -270,6 +289,9 @@ impl Rig {
         }
         for cab in &mut self.cabs {
             cab.reset();
+        }
+        for nam in &mut self.nams {
+            nam.reset();
         }
         for d in &mut self.delays {
             d.reset();
@@ -362,6 +384,7 @@ impl Rig {
             pedals,
             amps,
             cabs,
+            nams,
             delays,
             reverbs,
             modulations,
@@ -369,6 +392,8 @@ impl Rig {
             tones,
             five_bands,
             cabs_on,
+            nam_controls,
+            nam_levels,
             faders,
             branches,
             out,
@@ -394,6 +419,14 @@ impl Rig {
                     BlockKind::Overdrive => pedals[copy].process(buf),
                     BlockKind::Amp => amps[copy].process(buf),
                     BlockKind::Cab => cabs[copy].process(buf, cabs_on[copy]),
+                    BlockKind::Nam => {
+                        let c = nam_controls[copy];
+                        let (input_db, output_db) = *nam_levels;
+                        for capture in nams[copy].units() {
+                            capture.set_controls(c, input_db, output_db);
+                        }
+                        nams[copy].process(buf, c.on);
+                    }
                     BlockKind::SimCab => {
                         cabs[CABS + copy].process(buf, cabs_on[CABS + copy]);
                     }
@@ -634,8 +667,10 @@ mod tests {
         assert!(grid.place(BlockId::new(BlockKind::SimCab, 1), 0, 3));
         let run = |cabs_on| {
             let mut rig = Rig::new(48_000.0);
-            rig.cabs[0].set(Some(Box::new(Cabinet::new(&[2.0]))));
-            rig.cabs[CABS + 1].set(Some(Box::new(Cabinet::new(&[3.0]))));
+            rig.cabs[0].file.set(Some(Box::new(Cabinet::new(&[2.0]))));
+            rig.cabs[CABS + 1]
+                .file
+                .set(Some(Box::new(Cabinet::new(&[3.0]))));
             rig.set_controls(&RigControls {
                 cabs_on,
                 ..controls()

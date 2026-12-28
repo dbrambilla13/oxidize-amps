@@ -21,7 +21,9 @@ use crate::{
     AmpParams, BrightSwitch, DelayType, InputChannel, ModType, PedalType, ReverbType, Style,
 };
 use amp_core::{Archetype, Calibration};
-use amp_ir::{self as cab, CAB_STAGES, CABS, CabShared, CalibrationState, LevelShared};
+use amp_ir::{
+    self as cab, CAB_STAGES, CABS, CabShared, CalibrationState, LevelShared, NAMS, NamShared,
+};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
 use amp_ui_egui::{Dialog, MetronomeWindow, PresetBar, TunerWindow};
@@ -55,6 +57,7 @@ struct Selected {
     amp: usize,
     cab: usize,
     sim_cab: usize,
+    nam: usize,
     delay: usize,
     reverb: usize,
     modulation: usize,
@@ -63,10 +66,12 @@ struct Selected {
     five_band: usize,
 }
 
-/// The window's own state: the IR folder and the files found in it.
+/// The window's own state: the IR and NAM folders and the files found in them.
 struct Gui {
     dir: PathBuf,
     irs: Vec<String>,
+    nam_dir: PathBuf,
+    nams: Vec<String>,
     selected: Selected,
     /// The style just chosen for each amp, until the host has taken it: a parameter set from
     /// the window reads back its old value for a while (CLAP and VST3 hosts echo it later),
@@ -79,6 +84,7 @@ struct Gui {
 impl Gui {
     fn rescan(&mut self) {
         self.irs = cab::list_irs(&self.dir);
+        self.nams = cab::list_nams(&self.nam_dir);
     }
 }
 
@@ -111,6 +117,7 @@ struct PluginHost<'a> {
     params: &'a AmpParams,
     setter: &'a ParamSetter<'a>,
     shared: &'a [Arc<CabShared>; CAB_STAGES],
+    nams: &'a [Arc<NamShared>; NAMS],
     gui: &'a mut Gui,
 }
 
@@ -157,7 +164,11 @@ impl PluginHost<'_> {
         let tone = p.tone_params(sel.tone);
         let five_band = p.five_band_params(sel.five_band);
         let sim = p.sim_cab(sel.sim_cab);
+        let nam = p.nam(sel.nam);
         match binding {
+            Binding::NamOn => Target::Switch(&nam.on),
+            Binding::NamInput => Target::Float(&nam.input_db),
+            Binding::NamOutput => Target::Float(&nam.output_db),
             Binding::Amp(control) => Target::Float(match control {
                 AmpControl::Gain => &k.gain,
                 AmpControl::Bass => &k.bass,
@@ -351,6 +362,7 @@ impl Host for PluginHost<'_> {
             BlockKind::Amp => sel.amp = copy,
             BlockKind::Cab => sel.cab = copy,
             BlockKind::SimCab => sel.sim_cab = copy,
+            BlockKind::Nam => sel.nam = copy,
             BlockKind::Delay => sel.delay = copy,
             BlockKind::Reverb => sel.reverb = copy,
             BlockKind::Modulation => sel.modulation = copy,
@@ -380,37 +392,76 @@ impl Host for PluginHost<'_> {
         self.params.set_grid(grid);
     }
 
-    fn irs(&self) -> &[String] {
-        &self.gui.irs
-    }
-
-    fn ir(&self) -> String {
-        self.params.cab_ir(self.gui.selected.cab)
-    }
-
-    fn select_ir(&mut self, name: &str) {
-        let copy = self.gui.selected.cab;
-        self.shared[copy].select(&self.gui.dir, name);
-        self.params.set_cab_ir(copy, name);
-    }
-
-    fn rescan_irs(&mut self) {
-        self.gui.rescan();
-        // A file that was missing may be there now.
-        for (copy, cab) in self.shared.iter().take(CABS).enumerate() {
-            cab.select(&self.gui.dir, &self.params.cab_ir(copy));
+    fn files(&self, kind: BlockKind) -> &[String] {
+        match kind {
+            BlockKind::Nam => &self.gui.nams,
+            _ => &self.gui.irs,
         }
     }
 
-    fn open_ir_folder(&self) {
-        cab::reveal(&self.gui.dir);
+    fn file(&self, kind: BlockKind) -> String {
+        match kind {
+            BlockKind::Nam => self.params.nam_file(self.gui.selected.nam),
+            _ => self.params.cab_ir(self.gui.selected.cab),
+        }
     }
 
-    fn ir_status(&self) -> String {
-        if self.gui.irs.is_empty() {
-            format!("No IR yet: put .wav files in {}", self.gui.dir.display())
-        } else {
-            self.shared[self.gui.selected.cab].status()
+    fn select_file(&mut self, kind: BlockKind, name: &str) {
+        match kind {
+            BlockKind::Nam => {
+                let copy = self.gui.selected.nam;
+                // A preset with the same capture need not load it again.
+                if self.params.nam_file(copy) != name {
+                    self.nams[copy].select(&self.gui.nam_dir, name);
+                    self.params.set_nam_file(copy, name);
+                }
+            }
+            _ => {
+                let copy = self.gui.selected.cab;
+                self.shared[copy].select(&self.gui.dir, name);
+                self.params.set_cab_ir(copy, name);
+            }
+        }
+    }
+
+    /// Loads the files again too: one that was missing may be there now.
+    fn rescan_files(&mut self, kind: BlockKind) {
+        self.gui.rescan();
+        match kind {
+            BlockKind::Nam => {
+                for (copy, nam) in self.nams.iter().enumerate() {
+                    nam.select(&self.gui.nam_dir, &self.params.nam_file(copy));
+                }
+            }
+            _ => {
+                for (copy, cab) in self.shared.iter().take(CABS).enumerate() {
+                    cab.select(&self.gui.dir, &self.params.cab_ir(copy));
+                }
+            }
+        }
+    }
+
+    fn open_folder(&self, kind: BlockKind) {
+        cab::reveal(match kind {
+            BlockKind::Nam => &self.gui.nam_dir,
+            _ => &self.gui.dir,
+        });
+    }
+
+    fn file_status(&self, kind: BlockKind) -> String {
+        let gui = &self.gui;
+        match kind {
+            BlockKind::Nam if gui.nams.is_empty() => {
+                format!(
+                    "No capture yet: put .nam files in {}",
+                    gui.nam_dir.display()
+                )
+            }
+            BlockKind::Nam => self.nams[gui.selected.nam].status(),
+            _ if gui.irs.is_empty() => {
+                format!("No IR yet: put .wav files in {}", gui.dir.display())
+            }
+            _ => self.shared[gui.selected.cab].status(),
         }
     }
 }
@@ -439,18 +490,22 @@ fn choices<T: Enum + PartialEq + Copy + Send + Sync + 'static>(
 pub fn create(
     params: Arc<AmpParams>,
     shared: [Arc<CabShared>; CAB_STAGES],
+    nams: [Arc<NamShared>; NAMS],
     levels: Arc<LevelShared>,
 ) -> Option<Editor> {
     let repaint = RepaintNotifier::new();
     let app = App {
         params,
         shared,
+        nams,
         levels,
         context: None,
         repaint: repaint.clone(),
         gui: Gui {
             dir: cab::ir_dir(),
             irs: Vec::new(),
+            nam_dir: cab::nam_dir(),
+            nams: Vec::new(),
             selected: Selected::default(),
             style: [None; amp_ir::AMPS],
             message: None,
@@ -472,6 +527,7 @@ pub fn create(
 pub struct App {
     params: Arc<AmpParams>,
     shared: [Arc<CabShared>; CAB_STAGES],
+    nams: [Arc<NamShared>; NAMS],
     levels: Arc<LevelShared>,
     context: Option<GuiContext>,
     repaint: RepaintNotifier,
@@ -522,6 +578,10 @@ impl NiceEguiApp for App {
         let ctx = ui.ctx().clone();
         for cab in shared {
             cab.collect();
+        }
+        let nams = &self.nams;
+        for nam in nams {
+            nam.collect();
         }
         if let Some(result) = levels.take_calibration() {
             match result {
@@ -682,6 +742,7 @@ impl NiceEguiApp for App {
                                 params,
                                 setter,
                                 shared,
+                                nams,
                                 gui,
                             };
                             presets.quick(ui, &mut host)
@@ -711,6 +772,7 @@ impl NiceEguiApp for App {
                     params,
                     setter,
                     shared,
+                    nams,
                     gui,
                 };
                 amp_ui_egui::chain(ui, &mut host);

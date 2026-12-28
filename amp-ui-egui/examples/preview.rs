@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use amp_core::Archetype;
-use amp_ui::{Binding, Grid, Host};
+use amp_ui::{Binding, BlockKind, Grid, Host};
 use eframe::egui;
 
 struct Preview {
@@ -45,18 +45,18 @@ impl Host for Preview {
     fn set_grid(&mut self, grid: Grid) {
         self.grid = grid;
     }
-    fn irs(&self) -> &[String] {
+    fn files(&self, _: BlockKind) -> &[String] {
         &self.irs
     }
-    fn ir(&self) -> String {
+    fn file(&self, _: BlockKind) -> String {
         self.ir.clone()
     }
-    fn select_ir(&mut self, name: &str) {
+    fn select_file(&mut self, _: BlockKind, name: &str) {
         self.ir = name.to_owned();
     }
-    fn rescan_irs(&mut self) {}
-    fn open_ir_folder(&self) {}
-    fn ir_status(&self) -> String {
+    fn rescan_files(&mut self, _: BlockKind) {}
+    fn open_folder(&self, _: BlockKind) {}
+    fn file_status(&self, _: BlockKind) -> String {
         format!("Loaded {}", self.ir)
     }
 }
