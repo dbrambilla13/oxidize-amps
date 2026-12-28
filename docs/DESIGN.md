@@ -1660,12 +1660,12 @@ were fitted to and are compared with.
 | Green 25, Vintage 30, British 75, American 50; the four microphones; the cone's geometry; the box's standing wave | fitted together on 160 measured IRs of four cabinets (`docs/CALIBRATION.md`) |
 | Alnico 15 | fitted on two measured cabinets whose microphone places are not written down |
 | Silver 50 (Oxford 12T6) | fitted on an open 2x12: four microphones, four places, two cones |
-| Cream 65 (G12M-65) | fitted on a 2x12 and a 4x12, one microphone; resonance and power from the datasheet |
+| Cream 65 (G12M-65) | fitted on a 2x12 and a 4x12, one microphone; resonance and power from the datasheet, `qts` held at 1.25 (the 2x12 alone asks for more) |
 | Black 200 (EVM12L) | fitted on a closed 2x12 of the later 300 W version, three microphones, and five IRs of the 1980s one; resonance, `vas` and power from the datasheet |
 | Shadow 90 (C90) | fitted on a closed 4x12, one microphone; resonance and power from the maker, `vas` estimated |
-| Neo 50 | estimate, moved by the average correction the first four needed |
+| Neo 100 (Jensen Tornado Special Edition) | fitted on a closed 1x12, one microphone, checked on two others; resonance, `vas` and power from the datasheet |
 | Ripple of the speakers with known microphone places | fitted on one cone each, and how it changes with the place on all of them (`docs/CALIBRATION.md`) |
-| Ripple of the Alnico 15 and Neo 50 | estimate: as deep as the measured ones, at made-up notes |
+| Ripple of the Alnico 15 | estimate: as deep as the measured ones, at made-up notes |
 | Speaker drive | estimates, except the shape over frequency and the rated powers |
 | Wood and floor | estimates, except the floor's delay and level (geometry) |
 | Box volumes, smaller boxes, semi-open back | estimates |

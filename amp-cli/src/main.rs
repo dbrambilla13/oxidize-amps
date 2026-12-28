@@ -13,12 +13,15 @@
 //! docs/CALIBRATION.md).
 
 mod bench;
+mod benchmark;
 mod cab;
 mod cab_set;
 mod fit;
 mod fit_set;
 mod probe;
 mod spectral;
+#[path = "../../amp-core/tests/stray/mod.rs"]
+mod stray;
 mod synth;
 
 use std::path::{Path, PathBuf};
@@ -114,6 +117,21 @@ enum Command {
         #[arg(long)]
         save: Option<PathBuf>,
         /// A previous `--save`, to print the change per amp and overall.
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+    },
+    /// A vote from 0 to 100 for every channel and amp, in itself and against the captures of the
+    /// given fit-set manifests; the worst case counts (docs/CALIBRATION.md, "The benchmark").
+    Benchmark {
+        /// The guitar DI for loudness and CPU (Daniele's DI.wav is the reference one).
+        di: PathBuf,
+        /// The manifests.
+        #[arg(required = true)]
+        manifests: Vec<PathBuf>,
+        /// Write the votes here (TSV: capture, channel or amp; vote; value).
+        #[arg(long)]
+        save: Option<PathBuf>,
+        /// A previous `--save`, to list the votes that moved.
         #[arg(long)]
         baseline: Option<PathBuf>,
     },
@@ -662,6 +680,19 @@ fn main() -> Result<()> {
             save,
             baseline,
         } => run_score(&manifests, save.as_deref(), baseline.as_deref()),
+        Command::Benchmark {
+            di,
+            manifests,
+            save,
+            baseline,
+        } => {
+            let (x, rate) = read_mono(&di)?;
+            let mut sets = Vec::new();
+            for manifest in &manifests {
+                sets.push((stem(manifest), read_set(manifest)?));
+            }
+            benchmark::run(&sets, &x, rate, save.as_deref(), baseline.as_deref())
+        }
         Command::ScoreCab {
             manifests,
             fit,
@@ -678,7 +709,8 @@ fn main() -> Result<()> {
     }
 }
 
-fn run_fit_set(manifest: &Path, oversampling: usize, rounds: usize) -> Result<()> {
+/// A fit-set manifest and its captures, at 4x oversampling.
+fn read_set(manifest: &Path) -> Result<fit_set::Set> {
     let text = std::fs::read_to_string(manifest)
         .with_context(|| format!("reading {}", manifest.display()))?;
     let dir = manifest.parent().unwrap_or(Path::new("."));
@@ -688,6 +720,12 @@ fn run_fit_set(manifest: &Path, oversampling: usize, rounds: usize) -> Result<()
         |name| Style::from_str(name, true).ok().map(Into::into),
         read_mono,
     )?;
+    set.setup.oversampling = Factor::X4;
+    Ok(set)
+}
+
+fn run_fit_set(manifest: &Path, oversampling: usize, rounds: usize) -> Result<()> {
+    let mut set = read_set(manifest)?;
     set.setup.oversampling = Factor::from_ratio(oversampling).expect("validated by clap");
     set.search(rounds)?;
     set.setup.oversampling = Factor::X4;
@@ -742,15 +780,7 @@ fn stem(manifest: &Path) -> String {
 fn run_score(manifests: &[PathBuf], save: Option<&Path>, baseline: Option<&Path>) -> Result<()> {
     let mut sets = Vec::new();
     for manifest in manifests {
-        let text = std::fs::read_to_string(manifest)
-            .with_context(|| format!("reading {}", manifest.display()))?;
-        let mut set = fit_set::parse(
-            &text,
-            manifest.parent().unwrap_or(Path::new(".")),
-            |name| Style::from_str(name, true).ok().map(Into::into),
-            read_mono,
-        )?;
-        set.setup.oversampling = Factor::X4;
+        let set = read_set(manifest)?;
         let distances = set.distances()?;
         let names = set.captures.iter().map(|c| c.name.clone());
         let stem = stem(manifest);

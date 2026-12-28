@@ -139,6 +139,39 @@ Each capture's Input (the level it was made at, usually not written down) is fit
 with `fit-set` and `free=input` on the starting model, then stays fixed in the manifests:
 refitting it at every change would hide regressions.
 
+### The benchmark
+
+`score` compares two versions of the engine; `benchmark` says how good an amp is, from 0 to 100, in
+itself and against the original:
+
+```sh
+amp-cli benchmark DI.wav sets/*.set --save base.tsv          # before the change
+amp-cli benchmark DI.wav sets/*.set --baseline base.tsv      # after: the votes that moved
+```
+
+**The worst case makes every vote** (Daniele, December 2026): of a channel's captures, of the three
+votes of a channel, of an amp's channels. A channel with no capture has no vote against the original.
+
+- **Against the original**: each measure of `score` is divided by its median distance between two
+  captures of the same channel at different settings (`scale` in `amp-cli/src/benchmark.rs`, from 48
+  captures). The mean `r` of a vote's ratios gives `100 · 2^-r`: 100 is identical, **50 is as near as
+  the same amp at another setting**, 25 twice as far. Tone is the response, quiet and loud, and the DI's
+  bands; distortion is the harmonics and the intermodulation; dynamics is the compression, plucks, palm
+  mutes, chord and the DI's envelopes. Sag and recovery are left out: a NAM capture has no memory of them.
+- **In itself**: aliasing is 50 at the Standard limit of `amp-core/tests/aliasing.rs` and 100 at 40 dB
+  under it; level loses a point for every 0.01 dB off the loudness rule; CPU is what the worst block
+  leaves free at 48 kHz / 128 samples with Gain and Master at 10.
+
+The scale is frozen: with other values the votes would not compare with the old ones. Every vote but
+CPU repeats exactly; CPU moves by about 2 points from run to run and depends on the machine, so take both
+runs on the same one. Leave out `modern.set`: it is a 5150 II, not the circuit of the Lead 6160. A full
+run takes about 5 minutes on 4 cores.
+
+How far to trust it: given two captures of one amp and two of different amps, tone votes the first
+pair higher 83 % of the time, distortion 73 %, dynamics 67 % (chance is 50 %). Distortion is the least
+certain on clean channels, whose harmonics are close to the noise. Whether 50 is a difference one can
+hear is not known until the blind tests (DBR-211).
+
 Last step, after every change: `amp-cli level DI.wav` (Daniele's DI, the whole one) checks
 that every amp with the knobs at 5 sounds at the same loudness, within 0.5 dB of −27 LUFS
 (see DESIGN.md, "Settings per style"). If it fails, it prints how many dB to add to each
@@ -328,10 +361,36 @@ alone did not come closer to the chime IR (3.2 to 3.3), so both went into the fi
 a check. The `first` clean stays at 3.1, and the Silver 50 is not nearer to it (3.5).
 
 The Cream 65 came from 5004 (`cream`, a 2x12 with one microphone at 2.5 to 60 cm) and one IR of 95971, a
-4x12. Over both, `cream` goes from 3.9 dB as a Green 25 to 3.0. It is the loosest fit of all: the 2x12
-falls below 100 Hz more steeply than the 4x12, so its lows were left out and the resonance is the datasheet's.
-Fitted on the 2x12 alone it was farther from the 4x12 (2.8) than the Green 25 is (2.2), so the 4x12
-went into the fit too. The 30 cm places, kept out, went from 3.6 to 2.7 (from 160 Hz up).
+4x12. It first stood at 2.9 dB, the loosest of all, for two reasons, both ours. The 45 degree IRs had been read as
+turned towards the cone's centre: at the middle and the edge of the cone the error by tilt has its minimum at 45
+degrees *away* from it, in all six, 0.7 to 1.7 dB under the other side. The Cab cannot turn that way, so they are in the
+fit (the scripts can) but not in the set. And the lows had been left out, though the 2x12 and the 4x12 both have a
+stronger resonance than the model had. With both put right, and the places fitted once more, the set went from 2.8
+to 2.1: 2.2 on the axis, 2.2 on the tilted ones, 2.1 on the 4x12.
+
+| Kept out of the fit | Before | After |
+| --- | --- | --- |
+| centre / middle / edge of the cone | 3.2 / 2.7 / 2.9 | 2.6 / 2.1 / 2.3 |
+| 2.5 / 5 / 15 / 30 cm | 3.1 / 2.9 / 2.8 / 3.0 | 2.4 / 2.2 / 2.2 / 2.4 |
+| every tilted IR | 3.0 | 2.4 |
+| the 4x12 | 2.4 | 2.4 |
+
+So the 2x12 is known better, and nothing was gained on a cabinet the fit has not seen. The 2x12 still falls faster
+below 80 Hz than any closed box should; `qts` is held at 1.25 so that the speaker does not take that on.
+
+The Neo 100 (called Neo 50 while it was an estimate) came from the IR Capture Project (GhostNoteAudio on GitHub, no licence
+written: reference only): a Jensen Tornado Special Edition in a ported closed 1x12, places and distances set with a
+fixture (`neo`). The same box, places and microphones were used on a Vintage 30, which the model knows: untouched, it is at
+2.3 (`neov30`, a cone, a box and a laboratory never fitted). Its error below 950 Hz is that box and room, not the
+speaker, so it was taken out of the Tornado's IRs, as were its places. Against the raw IRs the Neo 100 is at 2.9, most
+of it the port and the box's dip at 640 Hz. 45 degrees there also means away from the centre: left out.
+
+| `neo` | Before | After |
+| --- | --- | --- |
+| dynamic microphone, fitted | 3.2 | 2.0 |
+| two condensers, never fitted | 3.2, 3.4 | 2.1, 2.2 |
+| each distance kept out | 3.0 to 3.2 | 2.0 to 2.1 |
+| each place kept out | 2.7 to 3.5 | 1.5 to 2.3, the cone's edge 3.3 |
 
 The Shadow 90 came from 5735 and 5737 (`c90`): a C90 and a Vintage 30 in the same closed 4x12, 56 numbered
 places each and none written down. The same number is the same place on both (their differences from place to
