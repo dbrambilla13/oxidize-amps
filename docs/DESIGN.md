@@ -1411,15 +1411,17 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 **Two views.** In the **chain** view each block is a simple tile, one unit high and as wide
 as its format: name (for the amp, the model), a small drawing of the block, a line on how it
 is set (Drive, IR, gate, filters) and the power light, which bypasses it with a click (in
-grey). This is where the chain is arranged: drag a tile onto another cell to move it, ×
-removes it, the + of an empty cell adds a block and a right click on a block swaps it for another, from
-the same menu (a submenu of models per kind; a new block takes its kind's first free copy,
-switched on); In and Out can be removed and come
-back with "+ IN" / "+ OUT". Under the grid: "−" under an empty column removes it, "+ COLUMN"
-adds one before the Out, "+ BRANCH" adds a branch over every column before a reverb
-that ends the main row (all of them, if there is none). Above each branch, "‹ ›" move where it splits off and where
-it merges back; "×" removes an empty branch. Further down, for each path, level
-(−30…+6 dB) and pan, by dragging sideways (double click: default value). If the chain does
+grey). This is where the chain is arranged. There are no
+columns or rows to manage: a **+** opens the room it needs. It shows only near the pointer (and all of
+them while a block is dragged): on a wire it opens a column right there, on whichever side of a branch's
+split or merge it sits; under a block it opens a branch in parallel with that block, right under its row,
+even between two rows ("Dry signal" leaves it empty). Its menu has a submenu of models per kind; a new
+block takes its kind's first free copy, switched on. Drag a tile onto a + to move it there, or onto
+another tile to swap the two; × removes it and the hole closes, with its branch when it was the last block
+there; a right click swaps it for another from the same menu. In and Out can be removed and come back with
+"+ IN" / "+ OUT". The amber dots at a branch's corners, dragged sideways, move where it splits off and
+where it merges back. Each branch's level (−30…+6 dB) and pan sit over its end, the main row's under Out:
+drag sideways (double click: default value). If the chain does
 not fit in the window it scrolls along the x axis (wheel or drag). A click on a block grows
 it into the **module** view: its face, large and opaque, with live controls; around it the
 chain remains, blurred and translucent (egui has no blur: the chain is drawn once with
@@ -1481,6 +1483,12 @@ with the rack (`persist = "rack"`, kept only to open them) opens with
 does not read the text: it knows which blocks are there from an `AtomicU64` and takes the
 grid itself (it is `Copy`) with `try_lock`, keeping the previous one if the lock is busy.
 
+Every edit goes through `Grid::insert`, `relocate` and `take_out`, which close the columns left empty
+(`tidied`). A grid saved with empty columns is shown tidied and saved so at its first change; a column
+stays when closing it would change the sound (a dry branch's own, or the last one when it keeps a branch
+from running on to Out). Path level and pan belong to a row, so when a branch opens or goes the others'
+follow them to their new row (`Grid::rows_from`), in every scene too (`Preset::track`).
+
 **Paths** (`amp_ir::rig`, `amp_core::mix`). The plugin and the app run the grid with the
 same `Rig`: the gate, then column by column (`Grid::for_each_step`) the branches starting
 there take a copy of the main row's signal, the row's and branches' blocks run, and the
@@ -1511,7 +1519,7 @@ do in stereo is still open (DBR-292). An IR file with two channels is still aver
   60 Hz to 6 kHz, 500 Hz by default), lows left and highs right, and both go back to the centre.
   Each path has a level, before its blocks; the usual level and pan act where it merges. That
   pan starts from the path's own side and still reaches every place (`mix::pan_from`), and the
-  strip under the grid shows where it ends up. Where a branch merges before Out only the
+  pan control shows where it ends up. Where a branch merges before Out only the
   branch's pan counts: the main row keeps its side.
 - **Host parameters**: `split_mode`, `split_hz`, `split_l`, `split_r`; the second's are `split2_…`.
 - **Saved** beside the grid, never in it, so older versions still read the grid: `Grid::encode_wiring`
@@ -1583,7 +1591,7 @@ The faces do not know which copy they show: before drawing a tile or a face the 
 calls `Host::select` with the block, and the bindings, the amp model and the IR refer to that
 copy. Between frames the first copy of each type stays selected, or the block open in the
 module view: the bottom bar's Output belongs to that amp. Input, gate, cone load and filters
-remain one for all. The "+" of an empty cell adds the first free copy; the tiles of copies
+remain one for all. The + adds the first free copy; the tiles of copies
 after the first have the number in their name ("OVERDRIVE 2", "BRITISH LEAD 2").
 
 **In, Out and bypass** (`amp_core::gate`, `amp_core::filters`). The In block has a **noise

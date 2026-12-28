@@ -1164,6 +1164,33 @@ mod tests {
         Grid::decode_wired(blocks, wiring).expect("a valid grid")
     }
 
+    /// The window shows and saves a grid without its empty columns: it must sound the same.
+    #[test]
+    fn a_tidied_grid_sounds_the_same() {
+        let mut c = controls();
+        for pedal in &mut c.pedals {
+            pedal.on = true;
+        }
+        c.paths[0].pan = -0.5;
+        c.paths[1].pan = 0.8;
+        for text in [
+            "g1;5;io;o0,-,o1,-,-",
+            "g1;5;io;-,o0,-,-,-;1-1:o1",
+            "g1;5;io;-,o0,-,-,-;1-4:-,o1,-,-",
+            "g1;4;io;o0,-,-,o1;1-1:-",
+        ] {
+            let saved = grid(text, "w1");
+            assert_ne!(saved.tidied(), saved, "{text}");
+            let x = sine(2048);
+            let ([a, b], [ta, tb]) = (stereo(&saved, &c, &x), stereo(&saved.tidied(), &c, &x));
+            assert!(
+                a == ta && b == tb,
+                "{text} against {}",
+                saved.tidied().encode()
+            );
+        }
+    }
+
     fn near(a: &[f32], b: &[f32]) -> bool {
         a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5)
     }
