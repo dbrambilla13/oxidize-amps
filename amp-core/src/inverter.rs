@@ -174,8 +174,8 @@ const T_MAX: f64 = 5.3;
 const STEP: f64 = 2.0 * T_MAX / (POINTS - 1) as f64;
 /// One row of the table for each of these voltages on the second grid's capacitor, from
 /// `-REST_ROW · ROW_VOLTS` up.
-const ROWS: usize = 15;
-const REST_ROW: usize = 3;
+const ROWS: usize = 19;
+const REST_ROW: usize = 7;
 const ROW_VOLTS: f64 = 2.0;
 
 /// Unknowns of the circuit: cathode, first grid, inverting plate, non-inverting plate, second grid.
@@ -588,6 +588,8 @@ mod tests {
             (-3.0, -2.7),
             (0.4, -1.3),
             (6.0, 7.1),
+            // Where two loud notes held together take the American Clean.
+            (4.0, -11.3),
         ] {
             let x = direct(&v, u, g2);
             let [non, inv] = pi.process(u, g2).v;

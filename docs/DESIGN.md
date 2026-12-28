@@ -567,8 +567,8 @@ steeper than the Gain: about −30 dB at noon).
     the output's Newton solves both grids together, a 2×2, with what hangs on them: the small
     capacitors to ground, the one from plate to plate, and the Chime's Cut.
   - **Highs**: what drives the first grid meets the triode's Miller capacitance, one pole in the loop.
-  - **Table**: 513 points on an `asinh` grid of the signal by 15 rows, 2 V apart, of the second grid's
-    voltage: plates, the 2×2 of output resistances, cathode and grids. Within 0.6% of direct solves.
+  - **Table**: 513 points on an `asinh` grid of the signal by 19 rows, 2 V apart from −14 V, of the second
+    grid's voltage (loud held chords take the Clean's to −12 V): plates, the 2×2 of output resistances, cathode and grids. Within 0.6% of direct solves.
     Every amp in the process shares it (`PhaseInverter::shared`), so a style change
     copies nothing. The load acts as linear around the table's point, and the capacitors move one
     sample late.
@@ -599,13 +599,17 @@ steeper than the Gain: about −30 dB at noon).
   Master 5, and Gain 10 on the amps without a Master): **0.2 to 1.5% off on every amp**. The inverter as it was, with one set of
   typical values for most, was 8.7 to 45% off the drawings. At Gain and Master 8 the amps with a Master stay under 2%; the others would be
   up to 8% off (the Clean 43%, driven with 800 V), but their Master does not move from noon.
+  Two loud notes held together, the hardest case for the capacitors: under 2% on ten amps, 10% on the Crunch with Gain
+  at 10 (4% with its leaks as drawn: the table does not know what 100k draws from the tail).
   `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (4.4 and 2.4% on hard hits into clipping).
   `spice/phase_inverter.cir` checks the pair alone at rest within 0.01 V, `spice/phase_inverter_sweep.cir` its curve within 0.1 V from
   −40 to +40 V of input.
 
-  Against the 102 captures (`score`, lower is nearer, nothing refitted to them but what this section says): Clean 29.4 → 26.8, Chime 32.8 → 31.0, Bavarian
+  Against the 102 captures (`score`, lower is nearer, nothing refitted to them but what this section says): Clean 28.0 → 24.9, Chime 32.8 → 31.0, Bavarian
   22.1 → 21.8, Boutique Crunch 16.1 → 15.7, Crunch 37.7 → 37.4, the others within 0.5% except the Modern High Gain, about 2%
-  further on average. The Clean's two sources disagree: the 1971 Twin goes 3.6% further, the 1992 one 18% nearer.
+  further on average. The Clean's two sources disagree: the 1971 Twin goes 2% further, the 1992 one 21% nearer.
+  All of the Clean's captures lose distortion votes in `benchmark` (25 → 20 on the worst): two notes together make a
+  louder difference tone than on the captures, as the drawing's circuit does in ngspice.
   More feedback brings the Modern's captures 3% nearer, but its amount comes from the resistors: left to the feedback's own step.
 
   The pair now gains about 1.5 dB less at rest. `drive_db` makes it up where the captures agree or do not care (British,
