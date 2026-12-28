@@ -1516,7 +1516,7 @@ fn edit_branches(ui: &mut Ui, p: &Painter, scene: &Scene, id: Id) -> Option<Grid
     changed
 }
 
-/// Each path's level and pan: the main row's under Out, a branch's over its end, near where it
+/// Each path's level and pan: the main row's under Out once there is a branch, a branch's over its end, near where it
 /// merges (its pan counts when it runs on to Out or joins in stereo). A path of a Split shows the
 /// place it ends up, which starts from its own side.
 #[allow(clippy::too_many_arguments)]
@@ -1531,13 +1531,30 @@ fn mixer(
 ) {
     let (camera, layout, grid) = (&scene.camera, &scene.layout, &scene.grid);
     let s = camera.scale;
+    // Small, only the values fit between the branch's wires.
+    let named = s >= 0.8;
+    // Alone, the main row has nothing to be balanced with; but a value already set stays in sight.
+    let mains = [Binding::PathLevel(0), Binding::PathPan(0)];
+    let balanced = own.rows() > 1 || mains.iter().any(|&b| host.value(b) != b.default_travel());
+    let main = ui.ctx().animate_bool(id.with("main mix"), balanced);
     for (r, path) in grid.rows_from(own).into_iter().enumerate() {
         // A row just opened has none yet.
         let (Some(span), Some(path)) = (grid.span(r), path) else {
             continue;
         };
+        let mut p = p.clone();
+        if r == 0 {
+            if main == 0.0 {
+                continue;
+            }
+            p.multiply_opacity(main);
+        }
         let h = (16.0 * s).max(13.0);
-        let (level, pan) = ((52.0 * s).max(44.0), (36.0 * s).max(30.0));
+        let (level, pan) = if named {
+            (64.0 * s, 52.0 * s)
+        } else {
+            ((52.0 * s).max(44.0), (36.0 * s).max(30.0))
+        };
         let (level_box, pan_box) = if r == 0 {
             // One over the other: beside each other they would lie across a branch's wire.
             let at = camera.p(layout.output.center_bottom());
@@ -1561,20 +1578,23 @@ fn mixer(
                 from = amp_core::SplitMode::Sides.home(lane.right);
             }
         }
-        for (k, (rect, binding)) in [
-            (level_box, Binding::PathLevel(path as u8)),
-            (pan_box, Binding::PathPan(path as u8)),
+        for (k, (rect, binding, name)) in [
+            (level_box, Binding::PathLevel(path as u8), "VOL"),
+            (pan_box, Binding::PathPan(path as u8), "PAN"),
         ]
         .into_iter()
         .enumerate()
         {
-            drag_value(ui, host, p, rect, id.with(("mix", path, k)), binding, from);
+            let name = if named { name } else { "" };
+            let id = id.with(("mix", path, k));
+            drag_value(ui, host, &p, rect, id, binding, from, name);
         }
     }
 }
 
 /// A value dragged sideways; a double click brings it back to its default. A pan is shown as
 /// where it takes a path that starts at `from`.
+#[allow(clippy::too_many_arguments)]
 fn drag_value(
     ui: &mut Ui,
     host: &mut dyn Host,
@@ -1583,8 +1603,15 @@ fn drag_value(
     id: Id,
     binding: Binding,
     from: f32,
+    name: &str,
 ) {
-    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let response = ui
+        .interact(rect, id, Sense::click_and_drag())
+        .on_hover_text(if matches!(binding, Binding::PathPan(_)) {
+            "Pan of this row. Drag sideways, double click for the default"
+        } else {
+            "Volume of this row. Drag sideways, double click for the default"
+        });
     let mut value = host.value(binding);
     if response.drag_started() {
         host.begin(binding);
@@ -1617,11 +1644,23 @@ fn drag_value(
     } else {
         value
     };
+    let font = (rect.height() * 0.62).min(10.0);
+    let (at, align) = if name.is_empty() {
+        (rect.center(), Align2::CENTER_CENTER)
+    } else {
+        let at = rect.left_center() + vec2(font * 0.5, 0.0);
+        let small = FontId::proportional(font * 0.85);
+        p.text(at, Align2::LEFT_CENTER, name, small, GREY);
+        (
+            rect.right_center() - vec2(font * 0.5, 0.0),
+            Align2::RIGHT_CENTER,
+        )
+    };
     p.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
+        at,
+        align,
         scale.format(shown),
-        FontId::monospace((rect.height() * 0.62).min(10.0)),
+        FontId::monospace(font),
         WHITE,
     );
 }
@@ -2680,26 +2719,15 @@ fn nav_bar(
 ) {
     let p = ui.painter_at(nav);
     let y = nav.center().y;
-    p.line_segment(
-        [nav.left_bottom(), nav.right_bottom()],
-        Stroke::new(1.0_f32, RULE),
-    );
-    if t < 1.0 {
-        let mut p = p.clone();
-        p.multiply_opacity(1.0 - t);
-        p.text(
-            pos2(nav.left(), y),
-            Align2::LEFT_CENTER,
-            "CHAIN  ·  click a block to edit it, drag it to move it, right-click to swap it  ·  a + shows near the wires and under the blocks to add one",
-            FontId::proportional(11.0),
-            GREY,
-        );
-    }
     let Some(item) = view.focus.filter(|_| t > 0.0) else {
         return;
     };
     let mut p = p;
     p.multiply_opacity(t);
+    p.line_segment(
+        [nav.left_bottom(), nav.right_bottom()],
+        Stroke::new(1.0_f32, RULE),
+    );
     let font = FontId::proportional(11.0);
     let back = Rect::from_min_size(pos2(nav.left(), y - 14.0), vec2(84.0, 28.0));
     if label_button(ui, &p, back, id.with("back"), "‹  CHAIN", font.clone()) {

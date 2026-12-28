@@ -59,7 +59,7 @@
       <li><b>Add</b>: move the pointer near a wire and a <b>+</b> appears. Rest on it and the chain makes room, with a placeholder where the block will go. Click it, pick a category, then a model: the block goes right there and the others make room. <b>Drag</b> a block onto a <b>+</b> to move it, or onto another block to swap them. <b>×</b> takes it out and closes the gap.</li>
       <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, NAM, cab, IR, delay, modulation, reverb, split) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
-      <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. The <b>+</b> under a block adds one in parallel with it, on a new row right below. Drag a branch's amber dots to change where it leaves and comes back.</li>
+      <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own volume and pan (<b>VOL</b> and <b>PAN</b> over its end; the main row's are under Out). Drag them sideways. The <b>+</b> under a block adds one in parallel with it, on a new row right below. Drag a branch's amber dots to change where it leaves and comes back.</li>
       <li><b>Mono or stereo</b>: delay, modulation, reverb, EQ, cab and IR blocks can be either; choose above the block's panel. A new block starts mono. Pedals and amps are always mono. For now a stereo block treats both sides alike; only the reverb spreads out by itself.</li>
       <li><b>Stereo wires</b> are drawn double. When one enters a mono block, left and right are blended into one: the wire closes on a <b>Σ</b>.</li>
       <li><b>L and R</b>: a stereo block has two dots at each end, left above and right below. Click one to disconnect that side, click again to bring it back.</li>
@@ -207,7 +207,7 @@
     </div>
     <div class="card">
       <h3>Split</h3>
-      <p>Sends the signal down two paths, for example into two different amps, up to two in the chain. Adding one also adds the second path. <b>L / R</b> gives both paths the same mono signal, or takes a stereo one apart into left and right; where the paths meet again, the first is on the left and the second on the right. <b>Frequency</b> sends the lows down one path and the highs down the other, cut at <b>Crossover</b>, and brings both back to the centre. Each path has a level here, before its blocks, and its own <b>level</b> and <b>pan</b> under the chain, where it comes back: the pan moves the second path anywhere between left and right.</p>
+      <p>Sends the signal down two paths, for example into two different amps, up to two in the chain. Adding one also adds the second path. <b>L / R</b> gives both paths the same mono signal, or takes a stereo one apart into left and right; where the paths meet again, the first is on the left and the second on the right. <b>Frequency</b> sends the lows down one path and the highs down the other, cut at <b>Crossover</b>, and brings both back to the centre. Each path has a level here, before its blocks, and its own <b>VOL</b> and <b>PAN</b> in the chain, where it comes back: the pan moves the second path anywhere between left and right.</p>
     </div>
     <div class="card">
       <h3>Graphic EQ</h3>
