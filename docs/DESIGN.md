@@ -95,11 +95,11 @@ simplified:
 
 ## Speaker load
 
-The power amp works into the impedance of a generic speaker: a resonance peak in the bass
-(about 80–120 Hz) and impedance rising in the treble. It changes the power amp's response
+The power amp works into the impedance of a speaker in its box: a resonance peak in the bass
+(about 50–120 Hz with 12-inch speakers) and impedance rising in the treble. It changes the power amp's response
 and compression, even when a recorded IR (taken on a resistive load) follows. Model: an
-equivalent RLC network seen through the output transformer. It follows the Cab block: a closed
-or an open cabinet after the amp loads it as one ("Power supply and speaker"). With a real cabinet
+equivalent RLC network seen through the output transformer. It follows the Cab block: every
+speaker, box and back has its own curve ("Power supply and speaker"). With a real cabinet
 after a neutral power amp, switch it off (`Speaker load` off).
 
 ## How it is modelled
@@ -112,7 +112,7 @@ after a neutral power amp, switch it off (`Speaker load` off).
 | Push-pull power amp | simplified model: push-pull pentode/tetrode with crossover, feedback and presence as a filter in the loop |
 | Output transformer | saturating primary inductance in parallel with the load; no hysteresis or leakage inductance |
 | Power supply | sag with rectifier (tube or diodes), resistance and filter capacitor, driven by the power amp's mean current |
-| Speaker load | equivalent RLC |
+| Speaker load | equivalent RLC per speaker, box and back, from datasheets and measurements |
 
 Validation: every stage has an ngspice reference simulation of the same circuit. Tests
 compare the tone stacks' frequency responses and the non-linear stages' transfer curves and
@@ -791,47 +791,85 @@ the NAM the effect is minimal: a detail of realism, not a change of tone.
 On the Chime the sag adds to the cathode bias: it is the archetype that gives most under
 the fingers.
 
-**Speaker**: an 8 Ω speaker in its cabinet, the voice coil (6.5 Ω and 0.6 mH ∥ 30 Ω) in
+**Speaker**: an 8 Ω speaker in its cabinet, the voice coil (a resistance and two L ∥ R sections) in
 series with the cone resonance (R ∥ L ∥ C), seen through the transformer and scaled so
-that 8 Ω is worth `Raa/4`. Two cabinets, and the one each amp has of its own:
-
-| Cabinet | Styles | Resonance | Peak |
-| --- | --- | --- | --- |
-| `OPEN_BACK` (open combo) | Clean, Chime, California Lead | 100 Hz, Q 3 | about 41 Ω |
-| `CLOSED_4X12` | every other | 118 Hz, Q 2 | about 21 Ω |
+that 8 Ω is worth `Raa/4`.
 
 **It follows the Cab block** (`SimCab::load`, `Rig::loads`): the simulated cabinet after an amp loads
-its power amp, by its back: closed is `CLOSED_4X12`, open and semi-open are `OPEN_BACK`.
-Effects between the two do not matter; an amp that goes to two cabinets gets the first; blocks that
-are off are not there. With an IR block, whose cabinet nobody has declared, or nothing after it,
-an amp keeps its own. Only the coefficients change, once, and the voice coil's and the cone's
-currents carry on, so it costs nothing per sample and does not click. Swapping the two moves the
-loudness at noon by 0.43 dB at most (Double Recto; under 0.2 on the others), so there is no level to
-correct: `amp-cli level` checks both.
-A real amp does the same: captures of one low-watt amp on four loads (Lummerland Express, TONE3000 50720;
-0.1 V sines against its resistor) rise by 3.6 dB at 100 Hz on a speaker, 6.8 dB at 100 Hz and 7.8 dB at 130 Hz
-on two reactive loads, and by 2 to 3.5 dB at 5–8 kHz. The Wreck Express here gives 7 dB open and 5 dB
-closed in the lows, but 5.6 to 6.8 dB at 5–8 kHz: the voice coil is worth a look in that step. Still to do: a curve for each speaker and box, from their
-electrical data (DBR-305, step 5).
+its power amp with the curve of its speaker, box, volume and back. Effects between the two do not
+matter; an amp that goes to two cabinets gets the first; blocks that are off are not there. With an
+IR block, whose cabinet nobody has declared, or nothing after it, an amp keeps its own (below). Only
+the coefficients change, once, and the voice coil's and the cone's currents carry on, so it costs
+nothing per sample and does not click.
 
-The closed 4x12: the trapped air stiffens the cones and moves the resonance from the
-Greenback's 75 Hz in free air (Celestion datasheet) to the 118 Hz measured on a Marshall
-1960B; the cabinet's losses keep the peak lower and broader (estimated height). The Crunch
-used to have the 41 Ω peak: on palm mutes it swelled the fundamental for about 10 ms after
-the hit and softened the attack. Switching off only the resonance made the attack the same
-as on a resistor; switching off only the voice coil did not. Open combo impedance: about
-41 Ω at 100 Hz, 7 Ω at 400 Hz, 20 Ω at 5 kHz, 29 Ω at 10 kHz. The 30 Ω across the voice
-coil are the eddy-current losses: without them the impedance grows without limit at the top,
-and when the pentodes switch hard the output voltage jumps beyond what the solver can follow
-(it happened: the state diverged). Voice coil and resonance are trapezoidal companion
-models. Within the sample the load is linear, `i = g·v − j`, so it enters the output's
-Newton at no extra cost. The test compares the discrete impedance with the analytic one
-within 1%.
+Each speaker has a `Motor`, for 8 Ω and 12 inches: Re, coil, free-air resonance fs, its Q from
+friction Qms, Vas, and the moving mass over the force factor squared (the resonance's capacitor).
+These are separate from the values the sound is fitted with. "Stand-in" is a similar speaker whose data are published.
+
+| Speaker | Re, Ω | fs, Hz | Qms | Vas, L | Source |
+| --- | --- | --- | --- | --- | --- |
+| Green 25 | 6.73 | 80.8 | 8.8 | 30.8 | a G12M measured by its owner (The Gear Page, quoted on diyAudio) |
+| Vintage 30 | 7.3 | 75 | 9.7 | 37.5 | Celestion datasheet (Re, fs); motor of the WGS Retro 30, stand-in; Vas from a Mesa 4x12's 106 Hz |
+| British 75 | 6.77 | 85 | 8.8 | 35 | Celestion datasheet (Re, fs); Vas from a Marshall 1960B's 118 Hz; motor as the G12M, estimate |
+| Alnico 15 | 6.06 | 79.9 | 10.8 | 39 | a Celestion Blue measured by the same owner |
+| American 50 | 6.05 | 113 | 7.5 | 22.6 | Jensen C12N datasheet |
+| Neo 100 | 6.81 | 85.4 | 9.5 | 39.7 | Jensen N12/100TR datasheet |
+| Silver 50 | 7.47 | 95.7 | 14.6 | 38 | WGS G12C/S, stand-in: no Oxford data found |
+| Cream 65 | 6.7 | 75 | 5.4 | 37.5 | Celestion datasheet (Re, fs); motor of the WGS ET65, stand-in |
+| Black 200 | 5.71 | 55 | 4.4 | 82.9 | EVM12L datasheet (fs, Q, Vas); Re and coil of the Eminence Delta Pro-12A, stand-in |
+| Shadow 90 | 6.9 | 85 | 6.1 | 35 | Celestion Classic Lead 80 datasheet (Re, fs); motor of the WGS ET90, stand-in |
+
+- **Closed**: the box's air stiffens the cones by 1 + Vas·n/V. A Mesa 4x12 with Vintage 30s comes out at
+  106 Hz and its oversize one at 103, a Marshall 1960B at 118, as measured (ML Sound Lab's curves on the
+  Fractal forum; the 1960B's peak). Losses in the wood and leaks hold the peak at a Q of about 2, from the
+  same curves: 24 Ω with Green 25s.
+- **Open**: no spring, but air that moves along: a measured speaker went from 112 to 96 Hz, and from
+  68 to 41 Ω, in an open box (Zollner, *Physics of the Electric Guitar*, fig. 11.8). Peaks are taller and,
+  with most speakers, lower than a closed box's. **Semi-open** is an estimate between the two.
+- **8 and 10 inches**: scaled from the 12-inch speaker as a G10 measured by the same owner is from its G12:
+  fs with the diameter's power −1.7, inductance with its square, the capacitor with the root of its inverse.
+- **Voice coil**: eddy currents in the iron make the impedance rise slower than an inductor's. Two sections
+  follow the G12M's and the Blue's measured rise within 0.35 dB from 100 Hz to 12 kHz: about 12 Ω at 1 kHz,
+  25 at 5 kHz, 36 at 10 kHz. The old single 0.6 mH had 7 Ω at 1 kHz. The resistors across the sections also
+  stop the growth at the top: without them the output voltage jumps, when the pentodes switch hard, beyond
+  what the solver can follow. A first fit with 71 Ω there did diverge on the Boutique Crunch; 36 Ω is
+  stable on every amp and cabinet at 44.1 to 192 kHz, with 1 kV of drive.
+
+**Each amp's own load**, with no Cab block after it, is its original's where the captures agree:
+
+| Own load | Styles | Resonance | Peak |
+| --- | --- | --- | --- |
+| `GREEN_4X12` | British Crunch, British Lead, Boutique Crunch | 109 Hz | 24 Ω |
+| `V30_4X12` | Boutique Lead, Rectified Lead | 106 Hz | 30 Ω |
+| `C12N_2X12` (open) | American Clean | 97 Hz | 31 Ω |
+| `CLOSED_4X12`, generic | Modern High Gain, American Lead, Bavarian Lead | 118 Hz | 21 Ω |
+| `OPEN_BACK`, generic | British Chime, California Lead | 100 Hz | 41 Ω |
+
+The two generic ones are the older curves with the simple coil. Captures of those amps, most of them on load
+boxes nobody describes, were nearer with them (Chime by 7–8 %), or did not tell. In front of a Cab block those amps
+get the real curves too.
+
+The load moves the loudness at noon, as on a real amp: at most 1.6 dB between an amp's own and the
+Cab block's (British Chime), 1.2 on Modern High Gain, under 1 dB on most. `level_db` puts the middle of
+the range at the target, so no load is more than 0.8 dB away; `amp-cli level` prints all three.
+
+A real amp on four loads (Lummerland Express, TONE3000 50720; 0.1 V sines against its resistor) rises by
+3.6 dB at 100 Hz on a speaker, 6.8 dB at 100 Hz and 7.8 dB at 130 Hz on two reactive loads, and by 2 to
+3.5 dB at 5–8 kHz. The Boutique Crunch here gives 5 dB in the lows on a closed 4x12, but still 5.4 to 6.5 dB
+at 5–8 kHz. Measured coils rise as much as ours there, so that gap is not the speaker's: the output
+transformer has no leakage inductance (DBR-305, step 17). Nor are Modern High Gain's lows, 10 to 14 dB over the
+captures at 125 Hz: the curve moves them by about 0.5 dB (step 6, its Resonance pot).
+
+A tall, narrow peak swells the fundamental of palm mutes for about 10 ms after the hit and softens the
+attack: the Crunch once had an open combo's 41 Ω, and lost it when the resonance alone was switched off.
+Voice coil and resonance are trapezoidal companion models. Within the sample the load is linear,
+`i = g·v − j`, so it enters the output's Newton at no extra cost. The test compares the discrete
+impedance with the analytic one within 1%.
 
 Effect against a resistive load, at small signal (100 Hz and 5 kHz against 400 Hz): on the
 Chime, without feedback, the pentodes are almost a current source and the output follows
-the impedance, +14 dB and +9 dB. With feedback much less: +4 and +4 dB on the Crunch, +2.5
-and +2.5 dB on the Clean.
+the impedance, +11 dB and +8 dB. With feedback much less: +2.7 and +3.2 dB on the Crunch, +1.7
+and +2.1 dB on the Clean.
 
 ## Calibration at noon
 
@@ -1167,7 +1205,7 @@ Output starts at 0 dB for every style: each archetype's own level (`Chain::level
 already brings them to the same loudness at noon. Rule (Daniele, December 2026): with every
 knob at 5 each amp must sound at the same loudness on its DI. The measurement is
 `amp-cli level <DI.wav>` (see CALIBRATION.md): Input as Input Auto sets it (peak at 1 V),
-knobs at noon, cabinet approximated by filters, BS.1770 loudness, with either speaker load; the target is −27 LUFS
+knobs at noon, cabinet approximated by filters, BS.1770 loudness, in the middle of three speaker loads (its own, the Cab block's 4x12, an open combo); the target is −27 LUFS
 there, and about the same through an IR; Output Auto aims 9 dB higher (`OUTPUT_TARGET_LUFS`, −18). Every
 style within ±0.5 dB, otherwise the command fails and prints the `level_db` correction. Redo
 it after every change that moves an amp's level, and for every new amp. With the synthetic

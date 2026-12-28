@@ -143,12 +143,14 @@ cs10 gf 0 0.5p
 cs11 kf 0 2p
 gh 0 h ipa ipb 0.02
 * Loudspeaker, reflected to half the primary
-rre h n1 345.3125
-lle n1 n2 0.031875
-rr2 n1 n2 1593.75
-rrm n2 0 796.875
-llm n2 0 0.5374008274421783
-ccm n2 0 3.385150002619243e-06
+rre h n1 357.53125
+lle n1 nx 0.034
+rr1 n1 nx 1912.5
+lls nx n2 0.06215625
+rr2 nx n2 249.6875
+rrm n2 0 925.5485476798153
+llm n2 0 0.6435370311698008
+ccm n2 0 3.312941176470588e-06
 * Transformer: flux (flx) and magnetising current
 gfl 0 flx h 0 1
 cflx flx 0 1

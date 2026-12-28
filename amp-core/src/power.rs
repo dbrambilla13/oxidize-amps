@@ -116,16 +116,15 @@ impl Transformer {
     }
 }
 
-/// Equivalent circuit of an 8 Ω guitar loudspeaker in its cabinet: voice coil `re` + (`le` ∥
-/// `r2`) in series with the cone's resonance, `rm` ∥ `lm` ∥ `cm`. Above the resonance the
-/// impedance rises with the voice coil's inductance. `r2` stands for the coil's eddy-current
-/// losses: the impedance levels off in the top octaves instead of growing without bound, which
-/// also keeps the output solvable when the pentodes switch hard.
+/// Equivalent circuit of an 8 Ω guitar loudspeaker in its cabinet: voice coil `re` + two of
+/// (inductance ∥ resistor) in series with the cone's resonance, `rm` ∥ `lm` ∥ `cm`. Above the
+/// resonance the impedance rises with the voice coil's inductance, slower than an inductor's because
+/// of the eddy currents in the iron: two sections follow that rise, and the resistors level it off at
+/// the top, which also keeps the output solvable when the pentodes switch hard.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Speaker {
     pub re: f64,
-    pub le: f64,
-    pub r2: f64,
+    pub coil: [(f64, f64); 2],
     pub rm: f64,
     pub lm: f64,
     pub cm: f64,
@@ -134,27 +133,49 @@ pub struct Speaker {
 const SPEAKER_NOMINAL: f64 = 8.0;
 
 impl Speaker {
-    /// Open-back combo: the cone resonates near its free-air value, 100 Hz with Q 3, with a
+    /// Generic open-back combo: the cone resonates near its free-air value, 100 Hz with Q 3, with a
     /// peak of about 40 Ω.
     pub const OPEN_BACK: Speaker = Speaker::new(100.0, 35.0, 3.0);
 
-    /// Closed 4x12. The trapped air stiffens the cones and raises the resonance to 118 Hz, the
+    /// Generic closed 4x12. The trapped air stiffens the cones and raises the resonance to 118 Hz, the
     /// peak measured on a Marshall 1960B (Greenbacks resonate at 75 Hz in free air); cabinet
     /// losses keep the peak lower and broader: about 21 Ω with Q 2 (an estimate). The taller
     /// open-back peak swelled the fundamental of palm mutes for about 10 ms after the pick and
     /// softened the attack.
     pub const CLOSED_4X12: Speaker = Speaker::new(118.0, 15.0, 2.0);
 
-    /// Voice coil of a 12-inch guitar speaker and a resonance at `f0` with peak `rm` above the
-    /// coil and quality factor `q`: lm = rm / (q ω0), cm = 1 / (ω0² lm).
+    /// Closed 4x12 with four G12M, as [`crate::SimCab`] works it out.
+    pub const GREEN_4X12: Speaker = Speaker::resonant(6.73, 1.0, 109.0, 2.1, 176e-6);
+
+    /// Closed 4x12 with four Vintage 30s, likewise.
+    pub const V30_4X12: Speaker = Speaker::resonant(7.3, 1.0, 106.0, 2.1, 143e-6);
+
+    /// Open 2x12 with two C12N, likewise.
+    pub const C12N_2X12: Speaker = Speaker::resonant(6.05, 0.9, 97.0, 5.5, 369e-6);
+
+    /// A simple voice coil, 0.6 mH ∥ 30 Ω in two equal halves, and a resonance at `f0` with peak
+    /// `rm` above the coil and quality factor `q`.
     const fn new(f0: f64, rm: f64, q: f64) -> Speaker {
         Speaker {
             re: 6.5,
-            le: 0.6e-3,
-            r2: 30.0,
+            coil: [(0.3e-3, 15.0); 2],
             rm,
             lm: rm / (q * TAU * f0),
             cm: q / (rm * TAU * f0),
+        }
+    }
+
+    /// A voice coil of `re` ohms and `coil` times the inductance of a measured G12M's, on a cone
+    /// that resonates in its box at `f0` with quality factor `q`; `cm` is its moving mass over the
+    /// motor's force factor squared.
+    pub(crate) const fn resonant(re: f64, coil: f64, f0: f64, q: f64, cm: f64) -> Speaker {
+        let w0 = TAU * f0;
+        Speaker {
+            re,
+            coil: [(0.64e-3 * coil, 36.0 * coil), (1.17e-3 * coil, 4.7 * coil)],
+            rm: q / (w0 * cm),
+            lm: 1.0 / (w0 * w0 * cm),
+            cm,
         }
     }
 
@@ -170,20 +191,34 @@ impl Speaker {
         }
     }
 
+    /// The voice coil's inductance well below its eddy currents, in henries.
+    pub fn inductance(&self) -> f64 {
+        self.coil[0].0 + self.coil[1].0
+    }
+
+    /// The same voice coil with another inductance.
+    pub fn with_inductance(self, henries: f64) -> Speaker {
+        let k = henries / self.inductance();
+        Speaker {
+            coil: self.coil.map(|(l, r)| (l * k, r * k)),
+            ..self
+        }
+    }
+
     /// Impedance magnitude at `hz`, in ohms.
-    #[cfg(test)]
-    fn impedance(&self, hz: f64) -> f64 {
+    pub fn impedance(&self, hz: f64) -> f64 {
         let w = TAU * hz;
         // Motional branch: 1 / (1/rm + 1/(jω lm) + jω cm).
         let (yr, yi) = (1.0 / self.rm, w * self.cm - 1.0 / (w * self.lm));
         let d = yr * yr + yi * yi;
-        // Voice coil: jω le r2 / (r2 + jω le).
-        let (xl, r2) = (w * self.le, self.r2);
-        let e = r2 * r2 + xl * xl;
-        let (zr, zi) = (
-            self.re + xl * xl * r2 / e + yr / d,
-            xl * r2 * r2 / e - yi / d,
-        );
+        let (mut zr, mut zi) = (self.re + yr / d, -yi / d);
+        // Voice coil: jω l r / (r + jω l), twice.
+        for (l, r) in self.coil {
+            let xl = w * l;
+            let e = r * r + xl * xl;
+            zr += xl * xl * r / e;
+            zi += xl * r * r / e;
+        }
         (zr * zr + zi * zi).sqrt()
     }
 }
@@ -191,35 +226,55 @@ impl Speaker {
 /// Trapezoidal companion model of the loudspeaker, scaled to the reflected load.
 #[derive(Debug, Clone, Copy, Default)]
 struct SpeakerLoad {
-    g_le: f64,
-    /// Voice coil conductance this sample: inductance plus loss resistor.
-    g_e: f64,
+    coil: [Coil; 2],
     g_lm: f64,
     g_cm: f64,
     g_m: f64,
     z_total: f64,
-    // State: inductor currents and voltages, capacitor current and voltage.
-    i_le: f64,
-    v_le: f64,
+    // State: inductor and capacitor currents, and their voltage.
     i_lm: f64,
     i_cm: f64,
     v_m: f64,
 }
 
+/// One section of the voice coil: an inductance with its loss resistor across it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Coil {
+    g_l: f64,
+    /// Conductance this sample: inductance plus resistor.
+    g: f64,
+    // State: the inductor's current and voltage.
+    i: f64,
+    v: f64,
+}
+
+impl Coil {
+    /// History current of the inductance.
+    #[inline]
+    fn history(&self) -> f64 {
+        self.i + self.g_l * self.v
+    }
+}
+
 impl SpeakerLoad {
     fn new(s: Speaker, scale: f64, dt: f64) -> Self {
-        let g_le = dt / (2.0 * s.le * scale);
+        let coil = s.coil.map(|(l, r)| {
+            let g_l = dt / (2.0 * l * scale);
+            Coil {
+                g_l,
+                g: g_l + 1.0 / (r * scale),
+                ..Coil::default()
+            }
+        });
         let g_lm = dt / (2.0 * s.lm * scale);
         let g_cm = 2.0 * s.cm / scale / dt;
         let g_m = 1.0 / (s.rm * scale) + g_lm + g_cm;
-        let g_e = g_le + 1.0 / (s.r2 * scale);
         Self {
-            g_le,
-            g_e,
+            coil,
             g_lm,
             g_cm,
             g_m,
-            z_total: s.re * scale + 1.0 / g_e + 1.0 / g_m,
+            z_total: s.re * scale + 1.0 / coil[0].g + 1.0 / coil[1].g + 1.0 / g_m,
             ..Self::default()
         }
     }
@@ -227,49 +282,54 @@ impl SpeakerLoad {
     /// Another loudspeaker while playing: the currents and voltages of this one carry on, so the
     /// output does not jump.
     fn retune(&mut self, s: Speaker, scale: f64, dt: f64) {
-        *self = Self {
-            i_le: self.i_le,
-            v_le: self.v_le,
+        let mut new = Self {
             i_lm: self.i_lm,
             i_cm: self.i_cm,
             v_m: self.v_m,
             ..Self::new(s, scale, dt)
         };
+        for (new, old) in new.coil.iter_mut().zip(self.coil) {
+            (new.i, new.v) = (old.i, old.v);
+        }
+        *self = new;
     }
 
     fn reset(&mut self) {
-        (self.i_le, self.v_le, self.i_lm, self.i_cm, self.v_m) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        (self.i_lm, self.i_cm, self.v_m) = (0.0, 0.0, 0.0);
+        for c in &mut self.coil {
+            (c.i, c.v) = (0.0, 0.0);
+        }
     }
 
-    /// History currents of the voice coil inductance and of the motional branch.
+    /// History current of the motional branch.
     #[inline]
-    fn history(&self) -> (f64, f64) {
-        let j_le = self.i_le + self.g_le * self.v_le;
-        let j_m = (self.i_lm + self.g_lm * self.v_m) - (self.i_cm + self.g_cm * self.v_m);
-        (j_le, j_m)
+    fn history(&self) -> f64 {
+        (self.i_lm + self.g_lm * self.v_m) - (self.i_cm + self.g_cm * self.v_m)
     }
 
     /// The load as `current = g · voltage − j` for this sample.
     #[inline]
     fn linear(&self) -> (f64, f64) {
-        let (j_le, j_m) = self.history();
+        let [a, b] = &self.coil;
         let g = 1.0 / self.z_total;
-        (g, -(j_le / self.g_e + j_m / self.g_m) * g)
+        let back = a.history() / a.g + b.history() / b.g + self.history() / self.g_m;
+        (g, -back * g)
     }
 
     /// Advance the state once this sample's voltage `x` is known.
     #[inline]
     fn update(&mut self, x: f64) {
         let (g, j) = self.linear();
-        let (j_le, j_m) = self.history();
         let i = g * x - j;
-        let v_le = (i - j_le) / self.g_e;
-        let v_m = (i - j_m) / self.g_m;
+        let v_m = (i - self.history()) / self.g_m;
         self.i_lm = self.g_lm * v_m + (self.i_lm + self.g_lm * self.v_m);
         self.i_cm = self.g_cm * v_m - (self.i_cm + self.g_cm * self.v_m);
-        self.i_le = self.g_le * v_le + j_le;
-        self.v_le = v_le;
         self.v_m = v_m;
+        for c in &mut self.coil {
+            let past = c.history();
+            c.v = (i - past) / c.g;
+            c.i = c.g_l * c.v + past;
+        }
     }
 }
 
@@ -343,7 +403,8 @@ pub struct PowerValues {
     pub tube_rectifier: Option<f64>,
     pub transformer: Transformer,
     /// The loudspeaker and cabinet the output transformer drives when the load is on and no other
-    /// cabinet is plugged in ([`PowerAmp::set_speaker`]): the original's.
+    /// cabinet is plugged in ([`PowerAmp::set_speaker`]): the original's, or a generic one where
+    /// captures are nearer with it.
     pub speaker: Speaker,
 }
 
@@ -441,7 +502,7 @@ impl PowerValues {
             primary_h: 35.0,
             saturation: 300.0 / (TAU * 45.0),
         },
-        speaker: Speaker::CLOSED_4X12,
+        speaker: Speaker::GREEN_4X12,
     };
 
     /// Reference: Twin Reverb AB763. Four 6L6GCs in fixed bias, more feedback: lots of clean
@@ -482,7 +543,7 @@ impl PowerValues {
             primary_h: 25.0,
             saturation: 320.0 / (TAU * 30.0),
         },
-        speaker: Speaker::OPEN_BACK,
+        speaker: Speaker::C12N_2X12,
     };
 
     /// Reference: Peavey 5150 (1992), from the factory drawing. Not on it: B+ (496 V measured on
@@ -527,6 +588,7 @@ impl PowerValues {
         },
         // As heavy as the Twin's.
         transformer: Self::AMERICAN_CLEAN.transformer,
+        speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -555,6 +617,7 @@ impl PowerValues {
         source_r: 2.2e3,
         feedback_db: 22.0,
         depth: Some(Depth::SOLDANO),
+        speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -568,6 +631,7 @@ impl PowerValues {
         mismatch: 0.0,
         raa: 3_400.0,
         inverter: InverterValues::LEAD,
+        speaker: Speaker::V30_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -620,6 +684,7 @@ impl PowerValues {
         // Two 5U4s, about twice as stiff as one: 50 V at 250 mA in the tube, as much again for
         // the charging peaks.
         tube_rectifier: Some(250.0),
+        speaker: Speaker::V30_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -653,6 +718,7 @@ impl PowerValues {
             preamp_tau: 0.8,
         },
         transformer: Self::AMERICAN_CLEAN.transformer,
+        speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -1866,12 +1932,22 @@ mod tests {
         let closed = |hz| Speaker::CLOSED_4X12.impedance(hz);
         assert!((closed(118.0) - 21.5).abs() < 0.5, "{}", closed(118.0));
         assert!(closed(118.0) > closed(90.0) && closed(118.0) > closed(150.0));
+        // The measured voice coil of a G12M, above its resonance.
+        for (hz, want) in [
+            (1_000.0, 11.9),
+            (2_000.0, 16.0),
+            (5_000.0, 25.1),
+            (10_000.0, 36.2),
+        ] {
+            let z = Speaker::GREEN_4X12.impedance(hz);
+            assert!((z / want - 1.0).abs() < 0.05, "{hz} Hz: {z}, want {want}");
+        }
     }
 
     #[test]
     fn discrete_speaker_follows_the_analog_impedance() {
         // Drive the companion model with a sine voltage and read the current back.
-        for (spk, hz) in [Speaker::OPEN_BACK, Speaker::CLOSED_4X12]
+        for (spk, hz) in [Speaker::OPEN_BACK, Speaker::V30_4X12]
             .into_iter()
             .flat_map(|spk| [50.0, 100.0, 400.0, 2_000.0, 8_000.0].map(|hz| (spk, hz)))
         {

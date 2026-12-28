@@ -121,7 +121,7 @@ impl Param {
             Param::Drive => Some(chain.drive_db),
             Param::Feedback => Some(p.feedback_db),
             Param::Resonance => Some(p.speaker.rm),
-            Param::Coil => Some(p.speaker.le * 1e3),
+            Param::Coil => Some(p.speaker.inductance() * 1e3),
             Param::Taper => {
                 chain
                     .volume
@@ -154,7 +154,7 @@ impl Param {
             Param::Drive => chain.drive_db = v,
             Param::Feedback => p.feedback_db = v,
             Param::Resonance => p.speaker = p.speaker.with_peak(v),
-            Param::Coil => p.speaker.le = v * 1e-3,
+            Param::Coil => p.speaker = p.speaker.with_inductance(v * 1e-3),
             Param::Taper => {
                 let taper = if (v - 1.0).abs() < 1e-3 {
                     Taper::Linear
