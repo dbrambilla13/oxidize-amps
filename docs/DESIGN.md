@@ -840,18 +840,19 @@ These are separate from the values the sound is fitted with. "Stand-in" is a sim
 | Own load | Styles | Resonance | Peak |
 | --- | --- | --- | --- |
 | `GREEN_4X12` | British Crunch, British Lead, Boutique Crunch | 109 Hz | 24 Ω |
-| `V30_4X12` | Boutique Lead, Rectified Lead | 106 Hz | 30 Ω |
+| `V30_4X12` | Boutique Lead | 106 Hz | 30 Ω |
 | `C12N_2X12` (open) | American Clean | 97 Hz | 31 Ω |
-| `CLOSED_4X12`, generic | Modern High Gain, American Lead, Bavarian Lead | 118 Hz | 21 Ω |
+| `CLOSED_4X12`, generic | Modern High Gain, American Lead, Rectified Lead, Bavarian Lead | 118 Hz | 21 Ω |
 | `OPEN_BACK`, generic | British Chime, California Lead | 100 Hz | 41 Ω |
 
-The two generic ones are the older curves with the simple coil. Captures of those amps, most of them on load
-boxes nobody describes, were nearer with them (Chime by 7–8 %), or did not tell. In front of a Cab block those amps
-get the real curves too.
+The two generic ones are the older curves with the simple coil. Captures of those amps, on loads nobody
+describes, are nearer with them or do not tell: with its own cabinet's curve the Chime goes 14 % further, and one
+channel of the Rectified Lead 13 % (another 5 % nearer). The Clean's two sources disagree, by 2 % each way. In front of a
+Cab block every amp gets the real curves.
 
-The load moves the loudness at noon, as on a real amp: at most 1.6 dB between an amp's own and the
-Cab block's (British Chime), 1.2 on Modern High Gain, under 1 dB on most. `level_db` puts the middle of
-the range at the target, so no load is more than 0.8 dB away; `amp-cli level` prints all three.
+The load moves the loudness at noon, as on a real amp: at most 1.8 dB between an amp's own and the
+Cab block's (Rectified Lead), 1.6 on British Chime, about 1 dB or less on most. `level_db` puts the middle of
+the range at the target, so no load is more than 0.9 dB away; `amp-cli level` prints all three.
 
 A real amp on four loads (Lummerland Express, TONE3000 50720; 0.1 V sines against its resistor) rises by
 3.6 dB at 100 Hz on a speaker, 6.8 dB at 100 Hz and 7.8 dB at 130 Hz on two reactive loads, and by 2 to

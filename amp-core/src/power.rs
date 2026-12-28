@@ -684,7 +684,7 @@ impl PowerValues {
         // Two 5U4s, about twice as stiff as one: 50 V at 250 mA in the tube, as much again for
         // the charging peaks.
         tube_rectifier: Some(250.0),
-        speaker: Speaker::V30_4X12,
+        speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
 

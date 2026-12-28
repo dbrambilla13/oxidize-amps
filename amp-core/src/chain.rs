@@ -806,7 +806,7 @@ impl Chain {
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -18.5,
-        level_db: -8.38,
+        level_db: -8.03,
     };
 
     /// The same amp's orange channel in its vintage mode, from the same drawing: the red channel's
@@ -815,7 +815,7 @@ impl Chain {
     pub const RECTIFIED_ORANGE: Self = Self {
         stack: ToneStackValues::RECTIFIED_ORANGE,
         feedback: Some(1.0),
-        level_db: 2.13,
+        level_db: 2.26,
         ..Self::RECTIFIED_LEAD
     };
 
@@ -848,7 +848,7 @@ impl Chain {
         },
         feedback: Some(2.0),
         master_bypass: Some(82e3),
-        level_db: -8.62,
+        level_db: -8.36,
         ..Self::RECTIFIED_ORANGE
     };
 
