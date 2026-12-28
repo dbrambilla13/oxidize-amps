@@ -38,9 +38,9 @@ const NODE: f32 = 36.0;
 const PLUS: f32 = 8.0;
 const PLUS_DROP: f32 = 20.0;
 const PLUS_NEAR: f32 = 60.0;
-/// How long the chain takes to slide to a new shape, and the pointer rests on a + before it opens.
+/// How long the chain takes to slide to a new shape, and the pointer is still on a + before it opens.
 const MOVE_TIME: f32 = 0.24;
-const OPEN_AFTER: f32 = 0.15;
+const OPEN_AFTER: f32 = 0.08;
 /// How far from the pointer an opened cell may be centred, to keep the chain in the middle.
 const OPEN_SLACK: f32 = 36.0;
 /// How far the two lines of a stereo wire run from its centre, and their dots' radius.
@@ -375,6 +375,8 @@ struct Scene {
     /// How far it is, 0 to 1, and the blocks that appear meanwhile.
     k: f32,
     fresh: Vec<BlockId>,
+    /// When it stops.
+    stops: f64,
 }
 
 /// The chain's last move.
@@ -442,6 +444,7 @@ fn scene(
     }
     let (layout, camera) = m.now.clone();
     let fresh = m.fresh.clone();
+    let stops = m.since + f64::from(MOVE_TIME);
     ui.data_mut(|d| d.insert_temp(id, m));
     Scene {
         grid,
@@ -451,6 +454,7 @@ fn scene(
         settled,
         k,
         fresh,
+        stops,
     }
 }
 
@@ -1123,11 +1127,6 @@ fn draw_chain(
     }
 
     if live && dragging.is_none() {
-        if let Some(g) = edit_branches(ui, p, scene, id)
-            && answers
-        {
-            changed = Some(g);
-        }
         let pluses = match scene.open {
             Some(o) => vec![(o.at, o.spot)],
             None => pluses
@@ -1152,6 +1151,12 @@ fn draw_chain(
                 }
                 changed = Some(g);
             }
+        }
+        // After the +, so that a dry branch's × wins over the one it lies in.
+        if let Some(g) = edit_branches(ui, p, scene, id)
+            && grid == own
+        {
+            changed = Some(g);
         }
         for (k, &at) in sums.iter().enumerate() {
             let hit = Rect::from_center_size(at, Vec2::splat(14.0 * s));
@@ -1347,6 +1352,9 @@ fn add_here(
         None
     };
     let mut hit = Rect::from_center_size(at, Vec2::splat((28.0 * s).max(20.0)));
+    if let Spot::Cell { row, col } = spot {
+        hit = scene.camera.r(scene.layout.cell(grid, row, col));
+    }
     if let Some(open) = scene.open {
         let (layout, camera) = &scene.settled;
         hit = hit.union(camera.r(layout.cell(&open.grid, open.cell.0, open.cell.1)));
@@ -1363,14 +1371,18 @@ fn add_here(
             ui.data_mut(|d| d.remove::<Spot>(open_id));
         }
     } else {
-        // Only a pointer that moved there: what slides under a still one stays shut.
-        let moved =
-            scene.k == 1.0 && ui.input(|i| i.pointer.time_since_last_movement()) < OPEN_AFTER + 0.1;
-        let rests = refused.is_none() && response.hovered() && moved;
-        let rested = ui
-            .ctx()
-            .animate_bool_with_time(id.with("rest"), rests, OPEN_AFTER);
-        if rested == 1.0 || response.clicked() {
+        // Only a pointer that came to rest there: not one on its way past, nor a still one that the
+        // chain slid under.
+        let rests = refused.is_none() && response.hovered() && scene.k == 1.0;
+        let (still, since) = ui.input(|i| {
+            let still = i.pointer.time_since_last_movement();
+            (still, i.time - f64::from(still))
+        });
+        if rests && since > scene.stops {
+            let left = (OPEN_AFTER - still).max(0.0);
+            ui.ctx().request_repaint_after_secs(left);
+        }
+        if rests && since > scene.stops && still >= OPEN_AFTER || response.clicked() {
             ui.data_mut(|d| d.insert_temp(open_id, spot));
             ui.ctx().request_repaint();
         }
