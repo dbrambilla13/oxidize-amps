@@ -42,7 +42,7 @@ const PLUS_NEAR: f32 = 60.0;
 const MOVE_TIME: f32 = 0.24;
 const OPEN_AFTER: f32 = 0.08;
 /// How far from the pointer an opened cell may be centred, to keep the chain in the middle.
-const OPEN_SLACK: f32 = 36.0;
+const OPEN_SLACK: f32 = 48.0;
 /// How far the two lines of a stereo wire run from its centre, and their dots' radius.
 const SIDE: f32 = 8.0;
 const DOT: f32 = 3.8;
