@@ -123,6 +123,14 @@ impl Fader {
         }
     }
 
+    /// Put the stereo path `left` and `right` at its level and pan, in place.
+    pub fn place(&mut self, left: &mut [f32], right: &mut [f32]) {
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            *l *= self.left.next_value();
+            *r *= self.right.next_value();
+        }
+    }
+
     /// Add the stereo path `from` into `into`, at its level and with its balance set by the pan.
     pub fn add_pair(&mut self, from: [&[f32]; 2], into: [&mut [f32]; 2]) {
         let [left, right] = into;

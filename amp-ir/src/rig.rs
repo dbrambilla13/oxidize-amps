@@ -131,6 +131,8 @@ pub struct Rig {
     out_eq: [GraphicEq; 2],
     out_filters: [OutFilters; 2],
     faders: [Fader; MAX_ROWS],
+    /// The left path's of each Split, where it meets the right one again.
+    lefts: [Fader; SPLITS],
     paths: [PathControls; MAX_ROWS],
     /// Each branch's signal, or its left side (row 0, the main row, runs in the caller's buffer).
     branches: [Vec<f32>; MAX_ROWS],
@@ -177,6 +179,7 @@ impl Rig {
             out_eq: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
+            lefts: std::array::from_fn(|_| Fader::new(sample_rate)),
             paths: [PathControls::default(); MAX_ROWS],
             rights: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
             branches: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
@@ -238,7 +241,7 @@ impl Rig {
         for f in &mut self.out_filters {
             f.set_sample_rate(sample_rate);
         }
-        for f in &mut self.faders {
+        for f in self.faders.iter_mut().chain(&mut self.lefts) {
             f.set_sample_rate(sample_rate);
         }
         self.duck_down = 1.0 / (DUCK_DOWN_MS * 1e-3 * sample_rate);
@@ -350,6 +353,14 @@ impl Rig {
                 None => f.set_controls(path),
             }
         }
+        for (copy, (f, s)) in self.lefts.iter_mut().zip(&self.splitters).enumerate() {
+            let c = s.controls();
+            if self.wires.left_end(copy).is_some_and(|end| end.sided) {
+                f.set_split_controls(c.left_path, c.mode.home(false));
+            } else {
+                f.set_controls(c.left_path);
+            }
+        }
     }
 
     fn activate(&mut self, grid: Grid) {
@@ -438,7 +449,7 @@ impl Rig {
         for s in &mut self.splitters {
             s.reset();
         }
-        for f in &mut self.faders {
+        for f in self.faders.iter_mut().chain(&mut self.lefts) {
             f.reset();
         }
     }
@@ -520,6 +531,7 @@ impl Rig {
             nam_controls,
             nam_levels,
             faders,
+            lefts,
             branches,
             rights,
             wires,
@@ -629,11 +641,16 @@ impl Rig {
                     return;
                 }
                 if !wide[0] {
-                    match lane.take() {
-                        Some(copy) => splitters[copy].rejoin(l, r),
-                        None => r.copy_from_slice(l),
-                    }
+                    r.copy_from_slice(l);
                     wide[0] = true;
+                    lane = None;
+                }
+                let ends = |copy: &usize| {
+                    let end = wires.left_end(*copy);
+                    end.is_some_and(|e| usize::from(e.row) == row)
+                };
+                if let Some(copy) = (0..SPLITS).find(ends) {
+                    lefts[copy].place(l, r);
                 }
                 if wide[row] {
                     faders[row].add_pair([bl, br], [l, r]);
@@ -1312,6 +1329,38 @@ mod tests {
         c.paths[1].pan = -1.0;
         let [l, r] = stereo(&g, &c, &x);
         assert!(near(&l, &at(1.0 + quiet)) && near(&r, &at(0.0)));
+    }
+
+    /// The left path has its own level and pan there too, mono or made stereo on the way, and they
+    /// leave the right one alone.
+    #[test]
+    fn a_splits_left_path_has_its_own_level_and_pan() {
+        let x = sine(9_600);
+        let g = grid("g1;3;io;y0,-,d0;1-1:-", "w1;d0:bb");
+        let mut c = controls();
+        c.splits[0].left_path.level_db = -30.0;
+        let quiet = 10f32.powf(-30.0 / 20.0);
+        let at = |scale: f32| x.iter().map(|v| v * scale).collect::<Vec<_>>();
+        let [l, r] = stereo(&g, &c, &x);
+        assert!(near(&l, &at(quiet)) && near(&r, &x));
+        c.splits[0].left_path = PathControls {
+            level_db: 0.0,
+            pan: 1.0,
+        };
+        let [l, r] = stereo(&g, &c, &x);
+        assert!(near(&l, &at(0.0)) && near(&r, &at(2.0)));
+        // A stereo equalizer on the left path: both of its sides follow the level.
+        c.splits[0].left_path = PathControls {
+            level_db: -30.0,
+            pan: 0.0,
+        };
+        let g = grid("g1;3;io;y0,e0,d0;1-1:-", "w1;e0:bb;d0:bb");
+        let [l, r] = stereo(&g, &c, &x);
+        assert!(near(&l, &at(quiet)) && near(&r, &at(1.0 + quiet)));
+        // Made stereo and mono again, it has no side left: it stays in the middle.
+        let g = grid("g1;4;io;y0,e0,o0,d0;1-2:-,-", "w1;e0:bb;d0:bb");
+        let [l, r] = stereo(&g, &controls(), &x);
+        assert!(near(&l, &x) && near(&r, &at(2.0)));
     }
 
     /// Into a mono Out both sides are averaged.

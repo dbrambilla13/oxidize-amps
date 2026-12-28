@@ -248,6 +248,9 @@ pub enum Binding {
     SplitCrossover,
     SplitLeft,
     SplitRight,
+    /// The left path's level and pan where it meets the right one again.
+    SplitLeftPathLevel,
+    SplitLeftPathPan,
     /// A path's level where it merges: row 0 is the main row, at Out.
     PathLevel(u8),
     /// A path's pan, where it reaches Out.
@@ -438,8 +441,11 @@ impl Binding {
             | Binding::ToneMid
             | Binding::ToneTreble
             | Binding::ToneLevel => 0.5,
-            Binding::PathLevel(_) | Binding::SplitLeft | Binding::SplitRight => s.travel(0.0),
-            Binding::PathPan(_) => 0.5,
+            Binding::PathLevel(_)
+            | Binding::SplitLeft
+            | Binding::SplitRight
+            | Binding::SplitLeftPathLevel => s.travel(0.0),
+            Binding::PathPan(_) | Binding::SplitLeftPathPan => 0.5,
         }
     }
 
@@ -575,7 +581,10 @@ impl Binding {
                 max: filters::LOW_PASS_HZ_RANGE.1,
                 unit: "Hz",
             },
-            Binding::PathLevel(_) | Binding::SplitLeft | Binding::SplitRight => Scale::Linear {
+            Binding::PathLevel(_)
+            | Binding::SplitLeft
+            | Binding::SplitRight
+            | Binding::SplitLeftPathLevel => Scale::Linear {
                 min: amp_core::mix::LEVEL_DB_RANGE.0,
                 max: amp_core::mix::LEVEL_DB_RANGE.1,
                 unit: "dB",
@@ -585,7 +594,7 @@ impl Binding {
                 max: amp_core::nam::GAIN_DB_RANGE.1,
                 unit: "dB",
             },
-            Binding::PathPan(_) => Scale::Pan,
+            Binding::PathPan(_) | Binding::SplitLeftPathPan => Scale::Pan,
             Binding::Output => Scale::Linear {
                 min: amp_core::OUTPUT_DB_RANGE.0,
                 max: amp_core::OUTPUT_DB_RANGE.1,

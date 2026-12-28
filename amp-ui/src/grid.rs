@@ -291,6 +291,16 @@ pub struct Wires {
     before: [[bool; MAX_COLS]; MAX_ROWS],
     after: [[bool; MAX_COLS]; MAX_ROWS],
     lanes: [Option<Lane>; MAX_ROWS],
+    lefts: [Option<LeftEnd>; SPLITS],
+}
+
+/// Where a Split's left path, on the main row, meets its right one again before Out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeftEnd {
+    /// The branch that merges there.
+    pub row: u8,
+    /// Mono all along: it goes back to its side.
+    pub sided: bool,
 }
 
 impl Wires {
@@ -308,7 +318,14 @@ impl Wires {
     pub fn lane(&self, row: usize) -> Option<Lane> {
         self.lanes[row]
     }
+
+    /// Where the left path of the Split `copy` ends. `None` when it runs on to Out, as the main row.
+    pub fn left_end(&self, copy: usize) -> Option<LeftEnd> {
+        self.lefts[copy]
+    }
 }
+
+const SPLITS: usize = BlockKind::Split.copies() as usize;
 
 /// Most copies of any kind ([`BlockKind::copies`]).
 const MAX_COPIES: usize = 4;
@@ -597,6 +614,9 @@ impl Grid {
     pub fn wires(&self) -> Wires {
         let mut wires = Wires::default();
         let mut wide = [false; MAX_ROWS];
+        // The Split whose left path the main row is, and the one each branch comes from.
+        let mut left = None;
+        let mut origin = [None; MAX_ROWS];
         for col in 0..self.cols() {
             let lanes = &mut wires.lanes;
             self.starts(col, &mut |step| {
@@ -605,6 +625,8 @@ impl Grid {
                 };
                 if let Some(id) = splitter {
                     let split = id.copy;
+                    left = Some(split);
+                    origin[row] = left;
                     lanes[0] = Some(Lane {
                         split,
                         right: false,
@@ -632,6 +654,15 @@ impl Grid {
                 if let Step::Merge { row, at_end: false } = step
                     && (wide[row] || wide[0] || lanes[row].is_some())
                 {
+                    if let Some(split) = left
+                        && (origin[row] == left || !wide[0])
+                    {
+                        wires.lefts[usize::from(split)] = Some(LeftEnd {
+                            row: row as u8,
+                            sided: lanes[0].is_some(),
+                        });
+                        left = None;
+                    }
                     wide[0] = true;
                     lanes[0] = None;
                 }
@@ -1488,11 +1519,17 @@ mod tests {
         });
         assert_eq!(wires.lane(1), right);
         assert_eq!(wires.lane(0), None, "they met again");
+        let end = |sided| Some(LeftEnd { row: 1, sided });
+        assert_eq!(wires.left_end(0), end(true));
         // Up to Out, each stays on its side.
         assert!(g.set_span(1, Span { first: 2, last: 4 }));
         let wires = g.wires();
         assert_eq!(wires.lane(1), right);
         assert_eq!(wires.lane(0), None, "the delay made it stereo");
+        assert_eq!(wires.left_end(0), None, "it is the main row, up to Out");
+        let mut early = g;
+        assert!(early.set_span(1, Span { first: 2, last: 3 }));
+        assert_eq!(early.wires().left_end(0), end(false), "after the delay");
         assert!(g.remove(0, 3));
         assert!(g.wires().lane(0).is_some_and(|l| !l.right));
         // Without its Split it is a branch like any other.
