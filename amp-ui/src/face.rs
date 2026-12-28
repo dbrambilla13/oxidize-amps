@@ -2,6 +2,7 @@
 //! pedal is tall, an amp head wide); a renderer scales them all by the same factor, so modules
 //! keep their proportions to each other. Nothing here knows how it is drawn.
 
+use crate::BlockKind;
 use amp_core::SimControl;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -168,6 +169,10 @@ pub enum Binding {
     SimCabHighPassHz,
     SimCabLowPassOn,
     SimCabLowPassHz,
+    /// The NAM block on, or bypassed, and its gains in dB.
+    NamOn,
+    NamInput,
+    NamOutput,
     /// The In block's noise gate.
     GateOn,
     GateThreshold,
@@ -334,8 +339,12 @@ impl Binding {
         let delay = DelayControls::default();
         let modulation = amp_core::ModulationControls::default();
         match self {
-            Binding::AmpOn | Binding::CabOn | Binding::SimCabOn | Binding::SpeakerLoad => 1.0,
-            Binding::Output => s.travel(0.0),
+            Binding::AmpOn
+            | Binding::CabOn
+            | Binding::SimCabOn
+            | Binding::NamOn
+            | Binding::SpeakerLoad => 1.0,
+            Binding::Output | Binding::NamInput | Binding::NamOutput => s.travel(0.0),
             Binding::DelayKind => s.travel(delay_kind_index(delay.kind) as f32),
             Binding::DelayTime => s.travel(delay.time_ms),
             Binding::DelayFeedback => delay.feedback,
@@ -476,6 +485,7 @@ impl Binding {
             | Binding::PedalOn
             | Binding::CabOn
             | Binding::SimCabOn
+            | Binding::NamOn
             | Binding::SimCabHighPassOn
             | Binding::SimCabLowPassOn
             | Binding::GateOn
@@ -525,6 +535,11 @@ impl Binding {
             Binding::PathLevel(_) => Scale::Linear {
                 min: amp_core::mix::LEVEL_DB_RANGE.0,
                 max: amp_core::mix::LEVEL_DB_RANGE.1,
+                unit: "dB",
+            },
+            Binding::NamInput | Binding::NamOutput => Scale::Linear {
+                min: amp_core::nam::GAIN_DB_RANGE.0,
+                max: amp_core::nam::GAIN_DB_RANGE.1,
                 unit: "dB",
             },
             Binding::PathPan(_) => Scale::Pan,
@@ -592,13 +607,13 @@ pub enum ControlKind {
     /// The amp model, with a menu of the archetypes.
     ModelSelect,
     /// The cabinet's IR file.
-    IrSelect,
+    FileSelect(BlockKind),
     /// Open the IR folder.
-    OpenFolder,
+    OpenFolder(BlockKind),
     /// Read the IR folder again.
-    Rescan,
+    Rescan(BlockKind),
     /// One line on the IR's state.
-    IrStatus,
+    FileStatus(BlockKind),
     /// The cabinet from the front: the simulated one's speakers and its microphone, dragged
     /// from a cone's centre to its edge.
     CabFront,

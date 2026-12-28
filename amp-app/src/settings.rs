@@ -7,11 +7,11 @@ use std::path::PathBuf;
 
 use amp_core::{
     Archetype, Bright, Controls, DelayControls, DelayKind, EqControls, FilterControls,
-    GateControls, ModulationControls, ModulationKind, OverdriveControls, OverdriveKind,
-    PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
+    GateControls, ModulationControls, ModulationKind, NamControls, OverdriveControls,
+    OverdriveKind, PathControls, ReverbControls, ReverbKind, SimCab, SimControl, ToneEqControls,
 };
 use amp_ir::{
-    CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES,
+    CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, NAMS, PEDALS, REVERBS, RigControls, SIM_CABS, TONES,
 };
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
@@ -307,6 +307,8 @@ pub struct Amp {
     pub cab_filters: [Filters; CABS],
     /// Each simulated cabinet.
     pub sim_cabs: [SimCabSettings; SIM_CABS],
+    /// Each NAM block.
+    pub nams: [NamSettings; NAMS],
     /// Each row's level and pan where it merges: the main row first, then the branches.
     pub paths: [PathMix; MAX_ROWS],
 }
@@ -623,6 +625,28 @@ pub struct Filters {
     pub low_pass_hz: f32,
 }
 
+/// A NAM block: its file in `amp_ir::nam_dir()` (empty for none) and its gains.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NamSettings {
+    pub on: bool,
+    pub file: String,
+    pub input_db: f32,
+    pub output_db: f32,
+}
+
+impl Default for NamSettings {
+    fn default() -> Self {
+        let c = NamControls::default();
+        Self {
+            on: c.on,
+            file: String::new(),
+            input_db: c.input_db,
+            output_db: c.output_db,
+        }
+    }
+}
+
 /// A simulated cabinet: its controls in `SimControl::ALL`'s order (saved by name), and its own
 /// filters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -765,6 +789,7 @@ impl Default for Amp {
             eq: EqSettings::default(),
             eqs: Default::default(),
             five_bands: Default::default(),
+            nams: Default::default(),
             tones: Default::default(),
             filters: Filters::default(),
             cab_filters: Default::default(),
@@ -945,6 +970,14 @@ impl Amp {
             cabs_on: std::array::from_fn(|i| match i.checked_sub(CABS) {
                 None => self.cab(i).0 && has(BlockKind::Cab, i),
                 Some(i) => self.sim_cabs[i].on && has(BlockKind::SimCab, i),
+            }),
+            nams: std::array::from_fn(|i| {
+                let n = &self.nams[i];
+                NamControls {
+                    on: n.on && has(BlockKind::Nam, i),
+                    input_db: n.input_db,
+                    output_db: n.output_db,
+                }
             }),
             delays: std::array::from_fn(|i| {
                 let d = self.delay(i);

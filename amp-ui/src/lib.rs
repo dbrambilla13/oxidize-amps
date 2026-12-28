@@ -27,7 +27,7 @@ pub trait Host {
     fn set(&mut self, binding: Binding, value: f32);
     fn end(&mut self, binding: Binding);
 
-    /// The copy that bindings, the archetype and the IR refer to from now on: the renderer
+    /// The copy that bindings, the archetype and the file refer to from now on: the renderer
     /// calls it before drawing each block's tile or face. Hosts with one copy of each block
     /// can ignore it.
     fn select(&mut self, _block: BlockId) {}
@@ -38,12 +38,13 @@ pub trait Host {
     fn grid(&self) -> Grid;
     fn set_grid(&mut self, grid: Grid);
 
-    /// IR files to choose from, and the chosen one (empty: none).
-    fn irs(&self) -> &[String];
-    fn ir(&self) -> String;
-    fn select_ir(&mut self, name: &str);
-    fn rescan_irs(&mut self);
-    fn open_ir_folder(&self);
-    /// One line on the IR: loaded, failed, or where to put files.
-    fn ir_status(&self) -> String;
+    /// The files the blocks of `kind` (IR or NAM) can play, and the selected copy's (empty:
+    /// none).
+    fn files(&self, kind: BlockKind) -> &[String];
+    fn file(&self, kind: BlockKind) -> String;
+    fn select_file(&mut self, kind: BlockKind, name: &str);
+    fn rescan_files(&mut self, kind: BlockKind);
+    fn open_folder(&self, kind: BlockKind);
+    /// One line on the file: loaded, failed, or where to put files.
+    fn file_status(&self, kind: BlockKind) -> String;
 }

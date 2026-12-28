@@ -104,6 +104,8 @@ dependencies = [
  "amp-core",
  "amp-ui",
  "hound",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
