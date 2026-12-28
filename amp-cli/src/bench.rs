@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use amp_core::{Amp, Archetype, Controls};
+use amp_core::{Amp, Archetype, Channel, Controls};
 
 /// The DI resampled (linearly, good enough for timing) to `rate`, peaking at 1 V like Input Auto.
 fn at_rate(di: &[f32], from: u32, rate: u32, seconds: f64) -> Vec<f32> {
@@ -40,6 +40,21 @@ fn time_blocks(controls: Controls, x: &[f32], rate: u32, block: usize, passes: u
     }
     times.sort_by(f64::total_cmp);
     times
+}
+
+/// The worst block's share of the budget, in percent, with Gain and Master at 10: 5 s of `di` at
+/// 48 kHz in blocks of 128, best of 3 passes.
+pub fn worst_percent(archetype: Archetype, channel: Channel, di: &[f32], from: u32) -> f64 {
+    let (rate, block) = (48_000, 128);
+    let controls = Controls {
+        archetype,
+        channel,
+        gain: 1.0,
+        master: 1.0,
+        ..Controls::default()
+    };
+    let times = time_blocks(controls, &at_rate(di, from, rate, 5.0), rate, block, 3);
+    100.0 * times[times.len() - 1] / (block as f64 / rate as f64 * 1e6)
 }
 
 pub fn run(

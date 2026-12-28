@@ -218,22 +218,37 @@ fn param(name: &str) -> Result<Param> {
     Param::parse(name.trim()).with_context(|| format!("unknown parameter {name}"))
 }
 
-/// Distance of one capture with `values`: the probe's total (see [`probe::Distance::total`]),
-/// plus the DI's as `amp-cli fit` weighs it when the capture has one.
-pub fn distance(
+/// How far one capture is, part by part.
+pub struct Measure {
+    pub probe: probe::Distance,
+    /// Timbre, envelope and crest factor on the DI, when the capture has one.
+    pub di: Option<(f64, f64, f64)>,
+}
+
+impl Measure {
+    /// The probe's total (see [`probe::Distance::total`]), plus the DI's as `amp-cli fit` weighs it.
+    pub fn total(&self) -> f64 {
+        let di = self.di.map_or(0.0, |(timbre, envelope, crest)| {
+            timbre + 0.5 * envelope + 0.1 * crest
+        });
+        self.probe.total() + di
+    }
+}
+
+/// Measure one capture with `values`.
+pub fn measure(
     setup: &Setup,
     values: &Values,
     capture: &Capture,
     di: Option<&(Vec<f32>, u32)>,
-) -> Result<f64> {
+) -> Result<Measure> {
     let out = render(setup, values, &probe::signal(), probe::RATE);
-    let mut d = Profile::analyse(&out)?.distance(&capture.reference).total();
-    if let (Some(theirs), Some((x, rate))) = (&capture.phrase, di) {
+    let probe = Profile::analyse(&out)?.distance(&capture.reference);
+    let di = capture.phrase.as_ref().zip(di).map(|(theirs, (x, rate))| {
         let out = render(setup, values, x, *rate);
-        let (timbre, envelope, crest) = Phrase::analyse(&out, *rate).distance(theirs);
-        d += timbre + 0.5 * envelope + 0.1 * crest;
-    }
-    Ok(d)
+        Phrase::analyse(&out, *rate).distance(theirs)
+    });
+    Ok(Measure { probe, di })
 }
 
 /// The fit's score for the captures' distances: the worst plus [`MEAN_WEIGHT`] times the mean.
@@ -298,8 +313,7 @@ impl Set {
             .enumerate()
             .map(|(i, c)| (i, c.values.clone()))
             .collect();
-        let results = run(self, &jobs)?;
-        Ok(results)
+        Ok(run(self, &jobs)?.iter().map(Measure::total).collect())
     }
 
     /// The second opinion of [`spectral`] for every capture that has a `di-ref`, in parallel.
@@ -375,7 +389,7 @@ impl Set {
                 .map(|(k, m, range)| {
                     let mut d = current.clone();
                     for j in range.clone() {
-                        d[jobs[j].0] = results[j];
+                        d[jobs[j].0] = results[j].total();
                     }
                     (objective(&d), *k, *m, d)
                 })
@@ -441,15 +455,15 @@ impl Set {
 }
 
 /// Render and score `jobs` (capture index, values) on every core.
-fn run(set: &Set, jobs: &[(usize, Values)]) -> Result<Vec<f64>> {
+fn run(set: &Set, jobs: &[(usize, Values)]) -> Result<Vec<Measure>> {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut out = Vec::with_capacity(jobs.len());
     for chunk in jobs.chunks(threads) {
-        let results: Vec<Result<f64>> = std::thread::scope(|s| {
+        let results: Vec<Result<Measure>> = std::thread::scope(|s| {
             let handles: Vec<_> = chunk
                 .iter()
                 .map(|(i, v)| {
-                    s.spawn(move || distance(&set.setup, v, &set.captures[*i], set.di.as_ref()))
+                    s.spawn(move || measure(&set.setup, v, &set.captures[*i], set.di.as_ref()))
                 })
                 .collect();
             handles
