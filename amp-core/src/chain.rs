@@ -902,7 +902,7 @@ impl Chain {
             r_shunt: 39e3,
             ..NORMAL_VOLUME
         }),
-        level_db: 19.41,
+        level_db: 20.07,
         ..Self::AMERICAN_NORMAL
     };
 
