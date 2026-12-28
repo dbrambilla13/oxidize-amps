@@ -615,7 +615,8 @@ steeper than the Gain: about −30 dB at noon).
     Above the knee the median error is 2.6% and 1.1%. Points not used in the fit: the EL84's curves at
     300 V, median 3% (25% to 10% at worst). The JJ 6L6 grid curves read 9 to 15% higher than the
     same sheet's plate curves and table, so only their shape counts. What the model leaves out is the small
-    dip of the current at 20 to 40 V with the grid far negative (secondary emission).
+    dip of the current at 20 to 40 V with the grid far negative (secondary emission). It costs 5 to 12% of
+    the Chime's CPU time, about 5% of the Clean's, and nothing the bench can tell on EL34 amps.
 
     Koren's knee was an arctangent, far too early: with the grid at zero and 40 V on the plate the 6L6
     gave 308 mA, against 166 on the datasheet.

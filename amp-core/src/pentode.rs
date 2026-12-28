@@ -123,26 +123,27 @@ impl Fitted {
         // Flat below the 1 V floor and with the plate below the cathode.
         let (vp, up) = if vpk > 0.0 { (vpk, 1.0) } else { (0.0, 0.0) };
         let (vs, us) = if vg2k > 1.0 { (vg2k, 1.0) } else { (1.0, 0.0) };
+        let per_vs = 1.0 / vs;
         let pull = vgk + vp / self.mu_p;
         // The space-charge law in logarithms.
-        let (l, dl) = ln_softplus(self.kp * (1.0 / self.mu + pull / vs));
+        let (l, dl) = ln_softplus(self.kp * (1.0 / self.mu + pull * per_vs));
         let ik = (self.ex * ((vs / self.kp).ln() + l)).exp() / self.kg;
-        let g = self.ex * ik * dl * self.kp / vs;
+        let g = self.ex * ik * dl * self.kp * per_vs;
         let mut ik = D {
             v: ik,
             g,
             p: up * g / self.mu_p,
-            s: us * (self.ex * ik - g * pull) / vs,
+            s: us * (self.ex * ik - g * pull) * per_vs,
         };
-        let x = self.back_rate * vp / vs;
+        let x = self.back_rate * vp * per_vs;
         if x < FADED {
             let e = self.back * (-x).exp();
             ik = ik
                 * D {
                     v: 1.0 - e,
                     g: 0.0,
-                    p: up * e * self.back_rate / vs,
-                    s: -us * e * x / vs,
+                    p: up * e * self.back_rate * per_vs,
+                    s: -us * e * x * per_vs,
                 };
         }
         let x = vp / self.screen_v;
@@ -326,6 +327,10 @@ impl D {
             return a;
         }
         let q = (a.v / b.v).powi(8);
+        // Far apart, as they are away from the knee: no rounding to compute.
+        if q < 1e-9 {
+            return a;
+        }
         let m = 1.0 / (1.0 + q).sqrt().sqrt().sqrt();
         let v = a.v * m;
         let (da, db) = (m.powi(9), (v / b.v).powi(9));
