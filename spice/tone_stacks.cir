@@ -1,6 +1,6 @@
 * FMV tone stacks of the three archetypes, at two knob settings (bass, mid, treble).
 * Same circuit as amp-core/src/tonestack.rs; pot segments carry a 10 ohm end resistance.
-* Audio taper: fraction = (81^k - 1) / 80. Run: ngspice -b spice/tone_stacks.cir
+* Audio taper: fraction = (81^k - 1) / 80; the chime's Treble (20^k - 1) / 19. Run: ngspice -b spice/tone_stacks.cir
 
 .subckt fmv in out rs=1k r1=100k c1=250p c2=100n c3=47n rtu=125k rtl=125k rb=25k rm=1k rl=1meg
 Rs in n_in {rs}
@@ -15,13 +15,29 @@ C3 x m {c3}
 Rm m 0 {rm}
 .ends
 
+* Vox Top Boost, Jennings OS/010: the Bass pot's far end (rbl) on ground, 440k load.
+.subckt vox in out rtu=500k rtl=500k rb=100k rbl=900k rm=10010
+Rs in n_in 1k
+C1 n_in top 50p
+Rtu top out {rtu}
+Rtl out a {rtl}
+Rl out 0 440k
+R1 n_in x 100k
+C2 x a 22n
+Rb a m {rb}
+Rbl m 0 {rbl}
+C3 x m 22n
+Rm m 0 {rm}
+.ends
+
 V1 src 0 dc 0 ac 1
 Xclean_noon src o_clean_noon fmv rs=38000 r1=100000 c1=2.5e-10 c2=1e-07 c3=4.7e-08 rtu=225010 rtl=25010 rb=25010 rm=1010 rl=1e+06
 Xclean_set2 src o_clean_set2 fmv rs=38000 r1=100000 c1=2.5e-10 c2=1e-07 c3=4.7e-08 rtu=241456 rtl=8563.73 rb=101994 rm=186.028 rl=1e+06
 Xcrunch_noon src o_crunch_noon fmv rs=1000 r1=33000 c1=4.7e-10 c2=2.2e-08 c3=2.2e-08 rtu=110010 rtl=110010 rb=100010 rm=2510 rl=1e+06
 Xcrunch_set2 src o_crunch_set2 fmv rs=1000 r1=33000 c1=4.7e-10 c2=2.2e-08 c3=2.2e-08 rtu=154010 rtl=66010 rb=407944 rm=450.07 rl=1e+06
-Xchime_noon src o_chime_noon fmv rs=1000 r1=100000 c1=5e-11 c2=2.2e-08 c3=2.2e-08 rtu=500010 rtl=500010 rb=100010 rm=10010 rl=1e+06
-Xchime_set2 src o_chime_set2 fmv rs=1000 r1=100000 c1=5e-11 c2=2.2e-08 c3=2.2e-08 rtu=700010 rtl=300010 rb=407944 rm=4010 rl=1e+06
+Xchime_noon src o_chime_noon vox rtu=817266 rtl=182754 rb=100010 rbl=900010 rm=10010
+Xchime_set2 src o_chime_set2 vox rtu=923354.42 rtl=76665.582 rb=407944.19 rbl=592075.81 rm=4010
+Xchime_full src o_chime_full vox rtu=624125.23 rtl=375894.77 rb=1000010 rbl=10 rm=10010
 
 .control
 foreach f 100 300 1000 3000 8000
@@ -32,6 +48,7 @@ foreach f 100 300 1000 3000 8000
   print vdb(o_crunch_set2)
   print vdb(o_chime_noon)
   print vdb(o_chime_set2)
+  print vdb(o_chime_full)
 end
 .endc
 .end
