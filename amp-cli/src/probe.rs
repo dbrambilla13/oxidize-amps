@@ -3,7 +3,8 @@
 //! later version of the model:
 //!
 //! 1. A very quiet (−80 dBFS) exponential sine sweep, 30 Hz–16 kHz: the small-signal
-//!    frequency response. Driven amps compress even quiet notes, so it has to be this low.
+//!    frequency response. Part 10 replaces it in the distance: many NAM captures lose their highs
+//!    this low.
 //! 2. Steady sines at four pitches, each climbing in 3 dB steps from −72 to 0 dBFS (1 V at
 //!    0 dB of input gain): how the gain compresses with level and which harmonics appear.
 //! 3. A quiet (−70 dBFS) 1 kHz pilot tone with a loud 110 Hz burst laid over it: how far the pilot drops
@@ -21,9 +22,11 @@
 //!    and how far each hit recovers before the next.
 //! 9. An open E major chord strummed across six strings, quiet and loud: its envelope and its
 //!    timbre while it rings, where intermodulation between strings muddies a real chord.
+//! 10. The sweep of part 1 at −60 dBFS.
 //!
-//! Parts 8 and 9 came later, after the end of the original signal: a reference rendered from
-//! the shorter signal is still read, and those parts are then left out of the distance.
+//! Parts 8 to 10 came later, after the end of the original signal: a reference rendered from a
+//! shorter signal is still read. Parts 8 and 9 are then left out of the distance, and part 1
+//! stands in for part 10.
 //!
 //! Every analysis is relative (response against 1 kHz, harmonics against their fundamental,
 //! pilot against itself before the burst), except the compression curve, whose overall offset
@@ -37,7 +40,8 @@ const SR: f64 = RATE as f64;
 const SWEEP_SECS: f64 = 6.0;
 const SWEEP_LO: f64 = 30.0;
 const SWEEP_HI: f64 = 16_000.0;
-const SWEEP_AMP: f64 = 1e-4;
+const QUIET_SWEEP_AMP: f64 = 1e-4;
+const SWEEP_AMP: f64 = 1e-3;
 const GAP_SECS: f64 = 0.5;
 
 pub const STEP_FREQS: [f64; 4] = [82.4, 220.0, 880.0, 2_640.0];
@@ -117,12 +121,12 @@ fn n(secs: f64) -> usize {
     (secs * SR).round() as usize
 }
 
-fn sweep_start() -> usize {
+fn quiet_sweep_start() -> usize {
     n(GAP_SECS)
 }
 
 fn steps_start() -> usize {
-    sweep_start() + n(SWEEP_SECS) + n(GAP_SECS)
+    quiet_sweep_start() + n(SWEEP_SECS) + n(GAP_SECS)
 }
 
 fn tone_start(freq: usize, level: usize) -> usize {
@@ -170,8 +174,12 @@ fn chord_start(level: usize) -> usize {
     mute_start(MUTE_DB.len()) + level * n(CHORD_SECS + GAP_SECS)
 }
 
-fn total() -> usize {
+fn sweep_start() -> usize {
     chord_start(CHORD_DB.len())
+}
+
+fn total() -> usize {
+    sweep_start() + n(SWEEP_SECS) + n(GAP_SECS)
 }
 
 /// A fade in and out of `edge` seconds for a burst `len` seconds long, at time `t`.
@@ -244,7 +252,7 @@ pub fn step_db(level: usize) -> f64 {
     STEP_LO_DB + STEP_DB * level as f64
 }
 
-fn sweep(len: usize) -> impl Fn(usize) -> f64 {
+fn sweep(len: usize, amp: f64) -> impl Fn(usize) -> f64 {
     let t_end = len as f64 / SR;
     let k = (SWEEP_HI / SWEEP_LO).ln();
     move |i| {
@@ -252,7 +260,7 @@ fn sweep(len: usize) -> impl Fn(usize) -> f64 {
         let phase = TAU * SWEEP_LO * t_end / k * ((t / t_end * k).exp() - 1.0);
         // 10 ms fades so the ends do not click.
         let fade = (t / 0.01).min((t_end - t) / 0.01).clamp(0.0, 1.0);
-        SWEEP_AMP * fade * phase.sin()
+        amp * fade * phase.sin()
     }
 }
 
@@ -260,9 +268,9 @@ fn sweep(len: usize) -> impl Fn(usize) -> f64 {
 pub fn signal() -> Vec<f32> {
     let mut x = vec![0.0f64; total()];
     let len = n(SWEEP_SECS);
-    let s = sweep(len);
+    let s = sweep(len, QUIET_SWEEP_AMP);
     for i in 0..len {
-        x[sweep_start() + i] = s(i);
+        x[quiet_sweep_start() + i] = s(i);
     }
     let tone = n(TONE_SECS);
     for (fi, &f) in STEP_FREQS.iter().enumerate() {
@@ -337,6 +345,10 @@ pub fn signal() -> Vec<f32> {
             x[chord_start(l) + i] = a * v;
         }
     }
+    let s = sweep(len, SWEEP_AMP);
+    for i in 0..len {
+        x[sweep_start() + i] = s(i);
+    }
     x.into_iter().map(|v| v as f32).collect()
 }
 
@@ -361,8 +373,10 @@ fn db(x: f64) -> f64 {
 /// What the test signal reveals about one amp. All levels in dB.
 #[derive(Debug, Clone)]
 pub struct Profile {
-    /// Small-signal response per [`RESPONSE_BANDS`] band, relative to 1 kHz.
-    pub response: Vec<f64>,
+    /// Response at −80 dBFS per [`RESPONSE_BANDS`] band, relative to 1 kHz.
+    pub quiet_response: Vec<f64>,
+    /// The same at −60 dBFS, when the recording reaches it.
+    pub response: Option<Vec<f64>>,
     /// Output of the fundamental per pitch and step (absolute, so it carries the gain).
     pub fundamental: Vec<[f64; STEP_LEVELS]>,
     /// Second and third harmonics per pitch and step, relative to the fundamental.
@@ -409,26 +423,30 @@ impl Profile {
         let input: Vec<f32> = signal();
         let at = |i: usize, len: usize| &out[i.min(out.len())..(i + len).min(out.len())];
 
-        // 1. Response: output over input spectrum in each band, through the sweep.
-        let len = n(SWEEP_SECS + 0.2);
-        let (x, y) = (
-            &input[sweep_start()..sweep_start() + len.min(input.len() - sweep_start())],
-            at(sweep_start(), len),
-        );
-        let (px, py) = (power_spectrum(x), power_spectrum(y));
-        let bins = px.len();
-        let hz_per_bin = SR / (2.0 * (bins - 1) as f64);
-        let band = |c: f64| {
-            let (lo, hi) = (c / 2f64.powf(1.0 / 6.0), c * 2f64.powf(1.0 / 6.0));
-            let range = (lo / hz_per_bin) as usize..((hi / hz_per_bin) as usize).min(bins);
-            let (sx, sy) = range.fold((0.0, 0.0), |(a, b), k| (a + px[k], b + py[k]));
-            10.0 * (sy / sx.max(1e-30)).max(1e-30).log10()
+        // 1 and 10. Response: output over input spectrum in each band, through a sweep.
+        let response_at = |start: usize| -> Vec<f64> {
+            let len = n(SWEEP_SECS + 0.2);
+            let (px, py) = (
+                power_spectrum(&input[start..start + len]),
+                power_spectrum(at(start, len)),
+            );
+            let bins = px.len().min(py.len());
+            let band = |p: &[f64], c: f64| {
+                let hz_per_bin = SR / (2.0 * (p.len() - 1) as f64);
+                let (lo, hi) = (c / 2f64.powf(1.0 / 6.0), c * 2f64.powf(1.0 / 6.0));
+                p[(lo / hz_per_bin) as usize..((hi / hz_per_bin) as usize).min(bins)]
+                    .iter()
+                    .sum::<f64>()
+            };
+            let gain = |c: f64| 10.0 * (band(&py, c) / band(&px, c).max(1e-30)).max(1e-30).log10();
+            let reference = gain(1_000.0);
+            RESPONSE_BANDS
+                .iter()
+                .map(|&c| gain(c) - reference)
+                .collect()
         };
-        let reference = band(1_000.0);
-        let response = RESPONSE_BANDS
-            .iter()
-            .map(|&c| band(c) - reference)
-            .collect();
+        let quiet_response = response_at(quiet_sweep_start());
+        let response = (out.len() + n(0.05) >= total()).then(|| response_at(sweep_start()));
 
         // 2. Steps: the last 150 ms of each tone, once it has settled.
         let (skip, keep) = (n(TONE_SECS - 0.16), n(0.15));
@@ -514,9 +532,10 @@ impl Profile {
         let sag = SAG_AT.iter().map(|&t| sag_win(t) - sag_ref).collect();
 
         // 8 and 9: only when the recording reaches them.
-        let played = (out.len() + n(0.05) >= total()).then(|| Played::analyse(out));
+        let played = (out.len() + n(0.05) >= sweep_start()).then(|| Played::analyse(out));
 
         Ok(Self {
+            quiet_response,
             response,
             fundamental,
             h2,
@@ -531,19 +550,22 @@ impl Profile {
         })
     }
 
+    /// The responses of both at −60 dBFS, or at −80 when either recording stops before that.
+    fn responses<'a>(&'a self, other: &'a Self) -> (&'a [f64], &'a [f64]) {
+        match (&self.response, &other.response) {
+            (Some(a), Some(b)) => (a, b),
+            _ => (&self.quiet_response, &other.quiet_response),
+        }
+    }
+
     /// How far `self` is from `reference`, part by part, in dB (mean absolute differences).
     pub fn distance(&self, reference: &Self) -> Distance {
         let mean_abs = |d: &mut dyn Iterator<Item = f64>| {
             let (sum, count) = d.fold((0.0, 0), |(s, c), v| (s + v.abs(), c + 1));
             sum / count.max(1) as f64
         };
-        let response = mean_abs(
-            &mut self
-                .response
-                .iter()
-                .zip(&reference.response)
-                .map(|(a, b)| a - b),
-        );
+        let (ours, theirs) = self.responses(reference);
+        let response = mean_abs(&mut ours.iter().zip(theirs).map(|(a, b)| a - b));
         // The compression curve: remove the overall level offset (median difference), then
         // compare the shape. Steps where the reference is near its floor do not count.
         let pairs: Vec<(f64, f64)> = self
@@ -817,11 +839,8 @@ pub fn report(reference: &Profile, ours: &Profile) -> String {
         s,
         "\nsmall-signal response (dB re 1 kHz): band, reference, ours"
     );
-    for ((c, a), b) in RESPONSE_BANDS
-        .iter()
-        .zip(&reference.response)
-        .zip(&ours.response)
-    {
+    let (theirs, our_response) = reference.responses(ours);
+    for ((c, a), b) in RESPONSE_BANDS.iter().zip(theirs).zip(our_response) {
         let _ = writeln!(s, "  {c:>7.0} Hz {a:+6.1} {b:+6.1}");
     }
     for (fi, f) in STEP_FREQS.iter().enumerate() {
@@ -908,8 +927,10 @@ mod tests {
     #[test]
     fn a_wire_reads_flat_and_clean() {
         let p = Profile::analyse(&signal()).unwrap();
-        for (c, r) in RESPONSE_BANDS.iter().zip(&p.response) {
-            assert!(r.abs() < 0.5, "{c} Hz: {r:.2} dB");
+        for response in [&p.quiet_response, p.response.as_ref().unwrap()] {
+            for (c, r) in RESPONSE_BANDS.iter().zip(response) {
+                assert!(r.abs() < 0.5, "{c} Hz: {r:.2} dB");
+            }
         }
         for (fi, levels) in p.fundamental.iter().enumerate() {
             for (level, a) in levels.iter().enumerate() {
@@ -1011,6 +1032,19 @@ mod tests {
         let d = Profile::analyse(&full).unwrap().distance(&reference);
         assert!(d.mute.is_none() && d.chord.is_none() && d.chord_timbre.is_none());
         assert!(d.total() < 0.1, "{d:?}");
+        // One that stops before the last sweep keeps parts 8 and 9.
+        let reference = Profile::analyse(&full[..sweep_start()]).unwrap();
+        assert!(reference.played.is_some() && reference.response.is_none());
+    }
+
+    #[test]
+    fn highs_lost_only_in_the_quiet_sweep_do_not_count() {
+        let wire = Profile::analyse(&signal()).unwrap();
+        let mut capture = wire.clone();
+        capture.quiet_response[19] = -20.0;
+        assert!(wire.distance(&capture).response < 0.1);
+        capture.response.as_mut().unwrap()[19] = -20.0;
+        assert!(wire.distance(&capture).response > 0.8);
     }
 
     #[test]
