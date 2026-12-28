@@ -1597,15 +1597,15 @@ fn mixer(
             x,
             level,
             pan,
-            Some((end.mono, Lane { split, right })),
+            Some((end.sided, Lane { split, right })),
             id,
         ));
     }
     for (r, x, level, pan, lane, id) in marks {
         let mut from = 0.0;
-        if let Some((mono, lane)) = lane {
+        if let Some((sided, lane)) = lane {
             host.select(BlockId::new(BlockKind::Split, lane.split));
-            if mono && by_side(host) {
+            if sided && by_side(host) {
                 from = amp_core::SplitMode::Sides.home(lane.right);
             }
         }

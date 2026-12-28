@@ -355,7 +355,7 @@ impl Rig {
         }
         for (copy, (f, s)) in self.lefts.iter_mut().zip(&self.splitters).enumerate() {
             let c = s.controls();
-            if self.wires.left_end(copy).is_some_and(|end| end.mono) {
+            if self.wires.left_end(copy).is_some_and(|end| end.sided) {
                 f.set_split_controls(c.left_path, c.mode.home(false));
             } else {
                 f.set_controls(c.left_path);
@@ -1357,6 +1357,10 @@ mod tests {
         let g = grid("g1;3;io;y0,e0,d0;1-1:-", "w1;e0:bb;d0:bb");
         let [l, r] = stereo(&g, &c, &x);
         assert!(near(&l, &at(quiet)) && near(&r, &at(1.0 + quiet)));
+        // Made stereo and mono again, it has no side left: it stays in the middle.
+        let g = grid("g1;4;io;y0,e0,o0,d0;1-2:-,-", "w1;e0:bb;d0:bb");
+        let [l, r] = stereo(&g, &controls(), &x);
+        assert!(near(&l, &x) && near(&r, &at(2.0)));
     }
 
     /// Into a mono Out both sides are averaged.

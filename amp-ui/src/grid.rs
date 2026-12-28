@@ -299,8 +299,8 @@ pub struct Wires {
 pub struct LeftEnd {
     /// The branch that merges there.
     pub row: u8,
-    /// Still mono: it goes back to its side.
-    pub mono: bool,
+    /// Mono all along: it goes back to its side.
+    pub sided: bool,
 }
 
 impl Wires {
@@ -659,7 +659,7 @@ impl Grid {
                     {
                         wires.lefts[usize::from(split)] = Some(LeftEnd {
                             row: row as u8,
-                            mono: !wide[0],
+                            sided: lanes[0].is_some(),
                         });
                         left = None;
                     }
@@ -1519,7 +1519,7 @@ mod tests {
         });
         assert_eq!(wires.lane(1), right);
         assert_eq!(wires.lane(0), None, "they met again");
-        let end = |mono| Some(LeftEnd { row: 1, mono });
+        let end = |sided| Some(LeftEnd { row: 1, sided });
         assert_eq!(wires.left_end(0), end(true));
         // Up to Out, each stays on its side.
         assert!(g.set_span(1, Span { first: 2, last: 4 }));
