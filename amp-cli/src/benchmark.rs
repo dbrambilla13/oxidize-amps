@@ -14,7 +14,7 @@ use crate::{bench, stray, synth};
 /// Median distance between two captures of the same channel at different settings, in dB (48
 /// captures, December 2026). Frozen: with other values the votes no longer compare with old ones.
 mod scale {
-    pub const RESPONSE: f64 = 2.76;
+    pub const RESPONSE: f64 = 3.01;
     pub const LOUD_RESPONSE: f64 = 2.46;
     pub const DI_TIMBRE: f64 = 1.83;
     pub const HARMONICS: f64 = 7.18;
@@ -191,6 +191,13 @@ pub fn run(
         .iter()
         .flat_map(|(name, set)| set.captures.iter().map(move |c| (name, set, c)))
         .collect();
+    for (name, _, c) in &captures {
+        ensure!(
+            c.reference.response.is_some(),
+            "{name}/{}: rendered from an older test signal; make it again with `amp-cli probe`",
+            c.name
+        );
+    }
     let measured = parallel(&captures, |(_, set, c)| {
         fit_set::measure(&set.setup, &c.values, c, set.di.as_ref())
     });

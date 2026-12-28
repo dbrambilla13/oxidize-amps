@@ -10,11 +10,11 @@ amp recordings do not enter the repository: they stay on the disk of whoever cal
 amp-cli probe probe.wav
 ```
 
-`probe.wav` is a fixed test signal at 48 kHz, about 70 s (`amp-cli/src/probe.rs`):
+`probe.wav` is a fixed test signal at 48 kHz, about 76 s (`amp-cli/src/probe.rs`):
 
 | Part | What it measures |
 | --- | --- |
-| Sweep at −80 dBFS, 30 Hz–16 kHz | small-signal frequency response |
+| Sweeps at −80 and −60 dBFS, 30 Hz–16 kHz | small-signal frequency response; −60 counts, −80 stands in for it in older renders |
 | Tones at 82, 220, 880, 2640 Hz, from −72 to 0 dBFS in 3 dB steps | compression, 2nd and 3rd harmonic at every level |
 | 1 kHz pilot with a loud hit at 110 Hz | how much and for how long the pilot drops after a loud note (blocking, bias shift) |
 | Short tones on each band at −24 dBFS | frequency response while the amp distorts |
@@ -24,8 +24,8 @@ amp-cli probe probe.wav
 | Four palm mutes (low E, 60 ms decay) at −18 and −6 dBFS | whether the hit stays short and tight or swells (sag, fast blocking) |
 | Full E chord, 40 ms pick, at −18 and −6 dBFS | 1.5 s envelope and third-octave tone of a real chord |
 
-The last two parts were added later: a reference recorded with the shorter signal still
-reads, and those rows stay out of the distance. Regenerating the references with the new
+The palm mutes, the chord and the −60 dBFS sweep were added later: a reference recorded with a shorter
+signal still reads, and what it lacks stays out of the distance. Regenerating the references with the new
 signal is still worth it.
 
 1.0 in the file is 1 V at the amp's input with Input at 0 dB: the same reference as the
@@ -162,9 +162,14 @@ votes of a channel, of an amp's channels. A channel with no capture has no vote 
   under it; level loses a point for every 0.01 dB off the loudness rule; CPU is what the worst block
   leaves free at 48 kHz / 128 samples with Gain and Master at 10.
 
-The scale is frozen: with other values the votes would not compare with the old ones. Every vote but
+The scale is frozen: with other values the votes would not compare with the old ones. It moved once, on 28 December
+2026: the quiet response is read at −60 dBFS and no longer at −80, so votes saved before that do not compare. Many of
+the 102 captures have the same gain at both levels, so the amp is still linear there, yet lose highs at −80 (5 to 22 dB
+at 8 kHz on the 6505's clean, up to 18 on the 1971 Twin's): the capture fails, not the amp. At −60 two captures of one
+channel are told from two amps 80 % of the time, against 76; on the first 48, mostly pairs by one author, it is 80
+against 86. Older `.probe.wav` files must be rendered again; `score` still reads them. Every vote but
 CPU repeats exactly; CPU moves by about 2 points from run to run and depends on the machine, so take both
-runs on the same one. Use the manifests in `nam/sets-2026-12-28/` of the project files:
+runs on the same one. Use the manifests in `nam/sets-2026-12-28-v2/` of the project files:
 102 captures, every channel but the British Crunch's normal one; `modern.set`, a 5150 II and so not the circuit of
 the Lead 6160, is already left out. A full run takes about 13 minutes on 4 cores.
 
@@ -268,7 +273,10 @@ Where those two came from (roadmap step 13, the cascaded stages):
   captures, linear down there, ours are within 3 dB. Read small-signal highs on a capture that passes that check.
 - **The 1992 5150's input is not 12 dBu.** Over its Gain series our stages clip 10 to 20 dB before the captures at Input
   +12.8 dB, on every channel, and within a few dB at 0: scored there since (`sets-1992-input0/`). It is an estimate made
-  with the model; the 6505, whose level is declared, is not touched.
+  with the model; the 6505, whose level is declared, is not touched. Checked with the 6505 as the ruler: at its declared
+  level our stages start to clip within 0 to 6 dB of it (about 2), while at 12.8 the 1992 clips 9 to 24 dB later than
+  ours on its crunch and clean. The three channels do not agree on one number (about 4 on the crunch, −2.5 on the clean,
+  up to 10 on the lead), so 0 is a rounded estimate, good to about 5 dB, not a measure.
 - **California Lead's `dark` capture** seemed to distort much later than the model. Its knobs were fitted on an older
   Gain network with the 240 Hz slider at zero: refitted (Drive 8.5, Bass 3, 240 Hz +4.5 dB), the harmonics' distance
   over level goes from 7.2 to 2.5 dB with the circuit as it is.
