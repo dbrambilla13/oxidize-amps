@@ -421,7 +421,7 @@ impl Default for Grid {
 }
 
 impl Grid {
-    fn empty(cols: u8) -> Self {
+    pub(crate) fn empty(cols: u8) -> Self {
         Self {
             cols,
             cells: [[None; MAX_COLS]; MAX_ROWS],

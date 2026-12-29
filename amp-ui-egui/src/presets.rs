@@ -29,6 +29,8 @@ enum Act {
     Save,
     Paste,
     Clear,
+    /// An empty slot, clicked once: it offers a new preset.
+    New,
 }
 
 /// Edits thrown away by loading another preset, kept for [`UNDO_TIME`].
@@ -62,6 +64,8 @@ pub struct PresetBar {
     /// Opened by Save with no slot: the next slot clicked gets the sound.
     choose: bool,
     confirm: Option<(usize, usize, Act)>,
+    /// The slot a new preset waits for, until the edits in use are saved or discarded.
+    new_at: Option<(usize, usize)>,
     rename_slot: Option<(usize, usize, String)>,
     rename_now: Option<String>,
     clip: Option<Preset>,
@@ -112,6 +116,7 @@ impl PresetBar {
             open: false,
             choose: false,
             confirm: None,
+            new_at: None,
             rename_slot: None,
             rename_now: None,
             clip: None,
@@ -194,6 +199,25 @@ impl PresetBar {
         }
     }
 
+    /// Whether the sound in use is in no file.
+    fn unsaved(&self) -> bool {
+        self.dirty() || self.loaded.is_none()
+    }
+
+    /// Put a new preset, only In and Out, in an empty slot and load it.
+    fn create(&mut self, bank: usize, slot: usize, host: &mut dyn Host) {
+        self.close_browser();
+        // Another instance, or saving the edits, may have taken the slot.
+        if Bank::load(&self.dir, bank).slots[slot].is_some() {
+            self.say(format!("{} is not empty any more", label(bank, slot)));
+            return;
+        }
+        let new = Preset::empty(&format!("Preset {}", label(bank, slot)));
+        if self.write(bank, slot, Some(new)) {
+            self.load(bank, slot, host);
+        }
+    }
+
     /// Load the preset in a slot. Unsaved edits are kept for Undo.
     fn load(&mut self, bank: usize, slot: usize, host: &mut dyn Host) {
         let Some(p) = Bank::load(&self.dir, bank).slots[slot].clone() else {
@@ -204,7 +228,7 @@ impl PresetBar {
             return;
         }
         // A sound that was never saved is kept too.
-        self.undo = match (self.dirty() || self.loaded.is_none(), &self.work) {
+        self.undo = match (self.unsaved(), &self.work) {
             (true, Some(work)) => Some(Undo {
                 at: Instant::now(),
                 loc: self.loaded,
@@ -488,16 +512,17 @@ impl PresetBar {
         let r =
             ui.add(egui::Button::new(RichText::new(text).color(color)).min_size(vec2(220.0, 0.0)));
         if r.double_clicked() {
-            self.open = false;
+            self.close_browser();
             self.rename_now = Some(
                 self.work
                     .as_ref()
                     .map_or_else(String::new, |w| w.name.clone()),
             );
         } else if r.clicked() {
-            self.open = !self.open;
-            self.choose = false;
             if self.open {
+                self.close_browser();
+            } else {
+                self.open = true;
                 self.slots = Bank::load(&self.dir, self.view);
             }
         }
@@ -600,6 +625,10 @@ impl PresetBar {
                                 }
                             });
                         ui.add_space(8.0);
+                        if let Some(at) = self.new_at.filter(|_| !self.choose) {
+                            self.ask_first(ui, at, host);
+                            return;
+                        }
                         let folder = egui::Label::new(
                             RichText::new("Open presets folder").small().color(GREY),
                         )
@@ -639,7 +668,32 @@ impl PresetBar {
         }
     }
 
+    /// Before a new preset takes the place of unsaved edits: save them, discard them or stay.
+    fn ask_first(&mut self, ui: &mut Ui, (bank, slot): (usize, usize), host: &mut dyn Host) {
+        ui.horizontal(|ui| {
+            let what = match (self.loaded, &self.work) {
+                (Some((b, s)), Some(w)) => format!("Save changes to {} {}?", label(b, s), w.name),
+                _ => "Save the current sound?".to_string(),
+            };
+            ui.label(RichText::new(what).small().color(ACCENT));
+            if ui.small_button("Save").clicked() {
+                // With no slot of its own, the sound gets the next one clicked.
+                self.save_clicked(host);
+                if !self.unsaved() {
+                    self.create(bank, slot, host);
+                }
+            }
+            if ui.small_button("Discard").clicked() {
+                self.create(bank, slot, host);
+            }
+            if ui.small_button("Cancel").clicked() {
+                self.new_at = None;
+            }
+        });
+    }
+
     fn close_browser(&mut self) {
+        self.new_at = None;
         self.open = false;
         self.confirm = None;
         self.rename_slot = None;
@@ -658,8 +712,10 @@ impl PresetBar {
         let tag = label(self.view, slot);
         let here = self.loaded == Some((self.view, slot));
         let preset = self.slots.slots[slot].clone();
+        let offer_new = self.confirm == Some((self.view, slot, Act::New));
         if let Some((b, s, act)) = self.confirm
             && (b, s) == (self.view, slot)
+            && !offer_new
         {
             ui.allocate_ui(size, |ui| {
                 let verb = if act == Act::Clear {
@@ -705,23 +761,30 @@ impl PresetBar {
                 format!("{tag}\n{}", p.name),
                 if here { ACCENT } else { WHITE },
             ),
+            None if offer_new || self.new_at == Some((self.view, slot)) => {
+                (format!("{tag}\nNew"), ACCENT)
+            }
             None => (tag.clone(), DIM),
         };
         let main = egui::Button::new(RichText::new(text).color(color)).min_size(size);
         let r = ui.add(main).on_hover_text(if preset.is_some() {
             "Right-click for more"
+        } else if self.choose {
+            "Save the sound here"
         } else {
-            "Save the sound here (right-click for more)"
+            "New preset (right-click for more)"
         });
         if r.clicked() {
-            *pick = Some((
-                slot,
-                if preset.is_some() && !self.choose {
-                    Slot::Open
-                } else {
-                    Slot::Save
-                },
-            ));
+            if offer_new {
+                *answer = Some(true);
+            } else {
+                let what = match (self.choose, &preset) {
+                    (true, _) => Slot::Save,
+                    (false, Some(_)) => Slot::Open,
+                    (false, None) => Slot::New,
+                };
+                *pick = Some((slot, what));
+            }
         }
         r.context_menu(|ui| {
             let filled = preset.is_some();
@@ -747,7 +810,12 @@ impl PresetBar {
         match what {
             Slot::Open => {
                 self.load(bank, slot, host);
-                self.open = false;
+                self.close_browser();
+            }
+            Slot::New if filled => {}
+            Slot::New => {
+                self.new_at = None;
+                self.confirm = Some((bank, slot, Act::New));
             }
             Slot::Save | Slot::Paste if filled => {
                 let act = if what == Slot::Save {
@@ -757,10 +825,7 @@ impl PresetBar {
                 };
                 self.confirm = Some((bank, slot, act));
             }
-            Slot::Save => {
-                self.do_act(bank, slot, Act::Save, host);
-                self.open = false;
-            }
+            Slot::Save => self.do_act(bank, slot, Act::Save, host),
             Slot::Paste => self.do_act(bank, slot, Act::Paste, host),
             Slot::Clear => self.confirm = Some((bank, slot, Act::Clear)),
             Slot::Rename => {
@@ -776,8 +841,12 @@ impl PresetBar {
     fn do_act(&mut self, bank: usize, slot: usize, act: Act, host: &mut dyn Host) {
         match act {
             Act::Save => {
+                let new_at = self.new_at;
                 self.save_to(bank, slot, host);
-                self.open = false;
+                self.close_browser();
+                if let Some((b, s)) = new_at.filter(|_| !self.unsaved()) {
+                    self.create(b, s, host);
+                }
             }
             Act::Paste => {
                 let clip = self.clip.clone();
@@ -788,6 +857,8 @@ impl PresetBar {
                 }
             }
             Act::Clear => self.clear(bank, slot),
+            Act::New if self.unsaved() => self.new_at = Some((bank, slot)),
+            Act::New => self.create(bank, slot, host),
         }
         self.choose = false;
     }
@@ -797,6 +868,7 @@ impl PresetBar {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Slot {
     Open,
+    New,
     Save,
     Rename,
     Copy,
@@ -846,5 +918,101 @@ impl Dialog {
         if response.should_close() {
             self.open = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use amp_core::Archetype;
+    use amp_ui::{Binding, Grid};
+    use std::collections::HashMap;
+
+    #[derive(Default)]
+    struct Mock {
+        values: HashMap<Binding, f32>,
+        grid: Grid,
+    }
+
+    impl Host for Mock {
+        fn value(&self, b: Binding) -> f32 {
+            let set = self.values.get(&b).copied();
+            set.unwrap_or_else(|| b.default_travel())
+        }
+        fn default_value(&self, b: Binding) -> f32 {
+            b.default_travel()
+        }
+        fn begin(&mut self, _: Binding) {}
+        fn set(&mut self, b: Binding, value: f32) {
+            self.values.insert(b, value);
+        }
+        fn end(&mut self, _: Binding) {}
+        fn archetype(&self) -> Archetype {
+            Archetype::default()
+        }
+        fn set_archetype(&mut self, _: Archetype) {}
+        fn grid(&self) -> Grid {
+            self.grid
+        }
+        fn set_grid(&mut self, grid: Grid) {
+            self.grid = grid;
+        }
+        fn files(&self, _: BlockKind) -> &[String] {
+            &[]
+        }
+        fn file(&self, _: BlockKind) -> String {
+            String::new()
+        }
+        fn select_file(&mut self, _: BlockKind, _: &str) {}
+        fn rescan_files(&mut self, _: BlockKind) {}
+        fn open_folder(&self, _: BlockKind) {}
+        fn file_status(&self, _: BlockKind) -> String {
+            String::new()
+        }
+    }
+
+    #[test]
+    fn a_new_preset_never_loses_the_sound_in_use() {
+        let dir = std::env::temp_dir().join(format!("oxidize-new-preset-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut host = Mock::default();
+        let mut bar = PresetBar::new(dir.clone());
+        let bare = Preset::empty("").grid;
+        bar.sync(&mut host);
+
+        // A sound in no slot: it asks, and Save lets the player choose one first.
+        bar.do_act(0, 1, Act::New, &mut host);
+        assert_eq!(bar.new_at, Some((0, 1)));
+        assert_ne!(host.grid.encode(), bare);
+        bar.save_clicked(&mut host);
+        assert!(bar.choose && bar.unsaved());
+        bar.slot_action(0, Slot::Save, &mut host);
+        assert_eq!(bar.loaded, Some((0, 1)));
+        assert_eq!(host.grid.encode(), bare);
+        let bank = Bank::load(&dir, 0);
+        assert_ne!(bank.slots[0].as_ref().unwrap().grid, bare);
+        assert_eq!(bank.slots[1].as_ref().unwrap().grid, bare);
+
+        // Just loaded, it is not edited: the next one does not ask.
+        bar.sync(&mut host);
+        assert!(!bar.unsaved());
+        bar.do_act(0, 2, Act::New, &mut host);
+        assert_eq!((bar.loaded, bar.new_at), (Some((0, 2)), None));
+
+        // Edited: it asks, and a discarded edit can be undone.
+        bar.sync(&mut host);
+        host.set(Binding::OutEqLevel, 1.0);
+        bar.sync(&mut host);
+        bar.do_act(0, 3, Act::New, &mut host);
+        assert_eq!((bar.loaded, bar.new_at), (Some((0, 2)), Some((0, 3))));
+        bar.create(0, 3, &mut host);
+        assert_eq!(host.value(Binding::OutEqLevel), 0.5);
+        bar.undo(&mut host);
+        assert_eq!(host.value(Binding::OutEqLevel), 1.0);
+
+        // A slot filled meanwhile is left alone.
+        bar.create(0, 0, &mut host);
+        assert_ne!(Bank::load(&dir, 0).slots[0].as_ref().unwrap().grid, bare);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
