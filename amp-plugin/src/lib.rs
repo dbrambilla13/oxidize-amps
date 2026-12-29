@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use amp_core::{
     AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Channel, Controls,
     DEFAULT_INPUT_DB, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
-    ModulationControls, ModulationKind, NamControls, OverdriveControls, OverdriveKind,
-    Oversampling, PathControls, ReverbControls, ReverbKind, SimCab, SimControl, SplitControls,
-    SplitMode, ToneEqControls, delay, eq, filters, gate, mix, modulation, split,
+    INPUT_DB_RANGE, ModulationControls, ModulationKind, NamControls, OverdriveControls,
+    OverdriveKind, Oversampling, PathControls, ReverbControls, ReverbKind, SimCab, SimControl,
+    SplitControls, SplitMode, ToneEqControls, delay, eq, filters, gate, mix, modulation, split,
 };
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 use nice_plug::plugin::ParamValue;
@@ -1708,8 +1708,8 @@ impl Default for AmpParams {
                 "Input",
                 DEFAULT_INPUT_DB,
                 FloatRange::Linear {
-                    min: -12.0,
-                    max: 30.0,
+                    min: INPUT_DB_RANGE.0,
+                    max: INPUT_DB_RANGE.1,
                 },
             )
             .with_step_size(0.1)
@@ -2494,6 +2494,16 @@ mod tests {
         assert_eq!(load("g1;1;io;a0", Some(12.0), false), [12.0, 3.0, 3.0]);
         assert_eq!(load("g1;1;io;n0", Some(12.0), false), [12.0, 3.0, 3.0]);
         assert_eq!(load("g1;1;io;e0", Some(12.0), true), [12.0, 3.0, 3.0]);
+    }
+
+    #[test]
+    fn a_saved_input_above_todays_maximum_still_plays() {
+        use nice_plug::params::InternalParamMut;
+        let p = AmpParams::default();
+        // SAFETY: `p` owns the parameter; this is how a saved state is loaded.
+        unsafe { p.input_db._internal_set_plain_value(30.0) };
+        assert_eq!(p.rig().input_db, 30.0);
+        assert_eq!(p.input_db.unmodulated_plain_value(), 30.0);
     }
 
     #[test]

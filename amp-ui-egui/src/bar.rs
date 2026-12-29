@@ -231,6 +231,8 @@ pub fn fader(
 
     let number = egui::DragValue::new(value)
         .range(range)
+        // Input went up to +30 dB before 0.5.0: a higher value stays until the player moves it.
+        .clamp_existing_to_range(false)
         .speed(0.05)
         .fixed_decimals(1)
         .update_while_editing(false)
@@ -281,9 +283,9 @@ mod tests {
 
     /// Run the fader through frames of pointer moves (`x`, and the button's new state if it
     /// changes) and return the value and what each frame reported.
-    fn play(frames: &[(f32, Option<bool>)]) -> (f32, Vec<FaderEdit>) {
+    fn play(from: f32, frames: &[(f32, Option<bool>)]) -> (f32, Vec<FaderEdit>) {
         let ctx = egui::Context::default();
-        let mut value = 0.0;
+        let mut value = from;
         let mut edits = Vec::new();
         let mut frame = |events: Vec<Event>, i: usize| {
             let input = RawInput {
@@ -295,7 +297,7 @@ mod tests {
             let mut out = FaderEdit::default();
             let mut output = ctx.run_ui(input, |ui| {
                 ui.horizontal(|ui| {
-                    out = fader(ui, "INPUT", &mut value, -12.0..=30.0, 12.0, 180.0);
+                    out = fader(ui, "INPUT", &mut value, -24.0..=24.0, 0.0, 180.0);
                 });
             });
             output.textures_delta.clear();
@@ -318,27 +320,45 @@ mod tests {
 
     #[test]
     fn a_drag_is_one_gesture_and_a_click_another() {
-        let (value, edits) = play(&[
-            (100.0, None),
-            (100.0, Some(true)),
-            (130.0, None),
-            (900.0, None),
-            (900.0, Some(false)),
-        ]);
-        assert_eq!(value, 30.0);
+        let (value, edits) = play(
+            0.0,
+            &[
+                (100.0, None),
+                (100.0, Some(true)),
+                (130.0, None),
+                (900.0, None),
+                (900.0, Some(false)),
+            ],
+        );
+        assert_eq!(value, 24.0);
         assert_eq!(edits.iter().filter(|e| e.started).count(), 1);
         assert_eq!(edits.iter().filter(|e| e.ended).count(), 1);
         let started = edits.iter().position(|e| e.started);
         assert!(started <= edits.iter().position(|e| e.changed));
         assert!(started < edits.iter().position(|e| e.ended));
 
-        let (value, edits) = play(&[(100.0, None), (100.0, Some(true)), (100.0, Some(false))]);
-        assert!((-12.0..30.0).contains(&value) && value != 0.0);
+        let (value, edits) = play(
+            0.0,
+            &[(100.0, None), (100.0, Some(true)), (100.0, Some(false))],
+        );
+        assert!((-24.0..24.0).contains(&value) && value != 0.0);
         let once = FaderEdit {
             started: true,
             changed: true,
             ended: true,
         };
         assert_eq!(edits.last(), Some(&once));
+    }
+
+    #[test]
+    fn a_saved_value_past_the_end_stays_until_it_is_moved() {
+        let (value, edits) = play(30.0, &[(100.0, None), (300.0, None)]);
+        assert_eq!(value, 30.0);
+        assert!(edits.iter().all(|e| *e == FaderEdit::default()));
+        let (value, _) = play(
+            30.0,
+            &[(100.0, Some(true)), (900.0, None), (900.0, Some(false))],
+        );
+        assert_eq!(value, 24.0);
     }
 }
