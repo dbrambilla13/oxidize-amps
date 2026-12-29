@@ -905,33 +905,40 @@ const fn mod_switch(label: &'static str, x: f32, y: f32) -> Control {
     .bound(Binding::ModSwitch)
 }
 
-const fn two_knobs(rate: &'static str, depth: &'static str) -> [Control; 4] {
-    [
-        MOD_LED,
-        Control::knob(rate, 54.0, 112.0, 22.0, Binding::ModRate),
-        Control::knob(depth, 122.0, 112.0, 22.0, Binding::ModDepth),
-        MOD_FOOTSWITCH,
-    ]
-}
+/// The effect's share, on the types that add to the signal: their originals fix it at half.
+const MOD_MIX: Control = Control::knob("Mix", 88.0, 156.0, 15.0, Binding::ModMix);
 
 /// Reference: Boss CE-2.
-static CHORUS: [Control; 4] = two_knobs("Rate", "Depth");
-/// Reference: the tremolo channel of 1960s Fender amps.
-static TREMOLO: [Control; 4] = two_knobs("Speed", "Intensity");
-/// Reference: Electro-Harmonix Electric Mistress.
-static FLANGER: [Control; 6] = [
+static CHORUS: [Control; 5] = [
     MOD_LED,
-    Control::knob("Rate", 54.0, 80.0, 18.0, Binding::ModRate),
-    Control::knob("Range", 122.0, 80.0, 18.0, Binding::ModDepth),
-    Control::knob("Color", 54.0, 152.0, 18.0, Binding::ModTone),
-    mod_switch("Filter Matrix", 122.0, 152.0),
+    Control::knob("Rate", 54.0, 84.0, 20.0, Binding::ModRate),
+    Control::knob("Depth", 122.0, 84.0, 20.0, Binding::ModDepth),
+    MOD_MIX,
+    MOD_FOOTSWITCH,
+];
+/// Reference: the tremolo channel of 1960s Fender amps.
+static TREMOLO: [Control; 4] = [
+    MOD_LED,
+    Control::knob("Speed", 54.0, 112.0, 22.0, Binding::ModRate),
+    Control::knob("Intensity", 122.0, 112.0, 22.0, Binding::ModDepth),
+    MOD_FOOTSWITCH,
+];
+/// Reference: Electro-Harmonix Electric Mistress.
+static FLANGER: [Control; 7] = [
+    MOD_LED,
+    Control::knob("Rate", 54.0, 64.0, 16.0, Binding::ModRate),
+    Control::knob("Range", 122.0, 64.0, 16.0, Binding::ModDepth),
+    Control::knob("Color", 54.0, 124.0, 16.0, Binding::ModTone),
+    mod_switch("Filter Matrix", 122.0, 124.0),
+    Control::knob("Mix", 88.0, 184.0, 14.0, Binding::ModMix),
     MOD_FOOTSWITCH,
 ];
 /// Reference: MXR Phase 90, with the Phase 95's Script switch.
-static PHASER: [Control; 4] = [
+static PHASER: [Control; 5] = [
     MOD_LED,
     Control::knob("Speed", 88.0, 82.0, 24.0, Binding::ModRate),
-    mod_switch("Script", 88.0, 156.0),
+    mod_switch("Script", 54.0, 156.0),
+    Control::knob("Mix", 122.0, 156.0, 15.0, Binding::ModMix),
     MOD_FOOTSWITCH,
 ];
 /// Reference: Eventide micro-pitch patches, with one Pitch for both voices.
@@ -939,7 +946,7 @@ static DETUNE: [Control; 5] = [
     MOD_LED,
     Control::knob("Pitch", 54.0, 84.0, 20.0, Binding::ModDepth),
     Control::knob("Delay", 122.0, 84.0, 20.0, Binding::ModTone),
-    Control::knob("Mix", 88.0, 156.0, 15.0, Binding::ModMix),
+    MOD_MIX,
     MOD_FOOTSWITCH,
 ];
 /// Reference: Shin-ei Uni-Vibe; its speed is on a foot pedal.
@@ -2010,9 +2017,9 @@ mod tests {
         for (i, (kind, want)) in ModulationKind::ALL
             .into_iter()
             .zip([
-                &["Rate", "Depth"][..],
-                &["Rate", "Range", "Color", "Filter Matrix"],
-                &["Speed", "Script"],
+                &["Rate", "Depth", "Mix"][..],
+                &["Rate", "Range", "Color", "Filter Matrix", "Mix"],
+                &["Speed", "Script", "Mix"],
                 &["Pitch", "Delay", "Mix"],
                 &["Speed", "Intensity"],
                 &["Speed", "Intensity", "Volume", "Vibrato"],

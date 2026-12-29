@@ -13,6 +13,7 @@ use amp_core::{
     delay, eq, filters, gate, mix, modulation, split,
 };
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
+use nice_plug::plugin::ParamValue;
 use nice_plug::prelude::*;
 
 mod editor;
@@ -844,7 +845,7 @@ impl DelayParams {
             .with_value_to_string(formatters::v2s_f32_rounded(0)),
             feedback: knob_at(&format!("{name} feedback"), d.feedback),
             tone: knob_at(&format!("{name} tone"), d.tone),
-            mix: knob_at(&format!("{name} mix"), d.mix),
+            mix: mix_at(&format!("{name} mix"), d.mix),
         }
     }
 }
@@ -1296,7 +1297,7 @@ impl ModParams {
             .with_value_to_string(formatters::v2s_f32_rounded(2)),
             depth: knob_at(&format!("{name} depth"), d.depth),
             tone: knob_at(&format!("{name} color"), d.tone),
-            mix: knob_at(&format!("{name} mix"), d.mix),
+            mix: mix_at(&format!("{name} mix"), d.mix),
             switch: BoolParam::new(format!("{name} switch"), d.switch),
             volume: knob_at(&format!("{name} volume"), d.volume),
         }
@@ -1326,16 +1327,7 @@ impl ReverbParams {
             kind: EnumParam::new(format!("{name} type"), ReverbType::Spring),
             decay: knob(&format!("{name} decay")),
             tone: knob(&format!("{name} tone")),
-            mix: FloatParam::new(
-                format!("{name} mix"),
-                ReverbControls::default().mix * 10.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 10.0,
-                },
-            )
-            .with_step_size(0.1)
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            mix: mix_at(&format!("{name} mix"), ReverbControls::default().mix),
         }
     }
 }
@@ -1510,6 +1502,9 @@ struct AmpParams {
     /// The five-slot rack of projects saved before the grid: read only to open them.
     #[persist = "rack"]
     rack: Arc<AtomicU64>,
+    /// 1 where Mix is the effect's share ([`upgrade_mix`]); missing in older projects.
+    #[persist = "mix-law"]
+    mix_law: Arc<AtomicU64>,
     /// The block grid ([`Grid::encode`]), saved with the project; empty in projects saved with
     /// the rack.
     #[persist = "grid"]
@@ -1607,6 +1602,49 @@ fn knob_at(name: &str, default: f32) -> FloatParam {
     )
     .with_step_size(0.1)
     .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+
+/// The effect's share, read in percent. Stored 0–10, as when it was a knob like the others.
+fn mix_at(name: &str, default: f32) -> FloatParam {
+    knob_at(name, default)
+        .with_step_size(0.01)
+        .with_value_to_string(Arc::new(|v| format!("{:.0} %", v * 10.0)))
+        .with_string_to_value(Arc::new(|s| {
+            let percent: f32 = s.trim().trim_end_matches('%').trim().parse().ok()?;
+            Some(percent / 10.0)
+        }))
+}
+
+/// A project from when Mix was the gain of the effect over a whole dry signal (squared on the
+/// reverb) and only the detune read a modulation's: the same sound with Mix as a share. The host's
+/// automation of Mix is out of reach.
+fn upgrade_mix(state: &mut PluginState) {
+    if state.fields.contains_key("mix-law") {
+        return;
+    }
+    state.fields.insert("mix-law".into(), "1".into());
+    let detune = |id: &str| {
+        let kind = state.params.get(&id.replace("mod_mix", "mod_type"));
+        matches!(kind, Some(ParamValue::String(k)) if k == "detune")
+    };
+    let read: Vec<String> = state
+        .params
+        .keys()
+        .filter(|id| detune(id))
+        .cloned()
+        .collect();
+    for (id, value) in &mut state.params {
+        let ParamValue::F32(v) = value else {
+            continue;
+        };
+        if id.ends_with("dly_mix") {
+            *v = 10.0 * mix::mix_for_gain(*v / 10.0);
+        } else if id.ends_with("rev_mix") {
+            *v = 10.0 * mix::mix_for_gain((*v / 10.0).powi(2));
+        } else if id.ends_with("mod_mix") && !read.contains(id) {
+            *v = 5.0;
+        }
+    }
 }
 
 /// A 0–10 knob, as on the amp. `amp-core` smooths the changes, so no host smoother here.
@@ -1734,6 +1772,7 @@ impl Default for AmpParams {
             nam_file: Arc::new(RwLock::new(String::new())),
             nam2_file: Arc::new(RwLock::new(String::new())),
             rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
+            mix_law: Arc::new(AtomicU64::new(1)),
             grid: Arc::new(RwLock::new(String::new())),
             wiring: Arc::new(RwLock::new(String::new())),
             blocks: Arc::new(AtomicU64::new(Blocks::of(&Grid::default()))),
@@ -2213,6 +2252,10 @@ impl Plugin for AmpPlugin {
         self.params.clone()
     }
 
+    fn filter_state(state: &mut PluginState) {
+        upgrade_mix(state);
+    }
+
     fn task_executor(&mut self) -> TaskExecutor<Self> {
         let (params, shared) = (self.params.clone(), self.shared.clone());
         let busy = self.sim_busy.clone();
@@ -2393,6 +2436,52 @@ mod tests {
             (count(l.main_input_channels), count(l.main_output_channels))
         });
         assert_eq!(layouts.collect::<Vec<_>>(), [(2, 2), (1, 2), (1, 1)]);
+    }
+
+    #[test]
+    fn an_older_projects_mix_plays_as_it_did() {
+        let f = ParamValue::F32;
+        let text = |s: &str| ParamValue::String(s.into());
+        let mut state = PluginState {
+            version: "0.5.0-beta.2".into(),
+            params: [
+                ("dly_mix", f(10.0)),
+                ("dly2_dly_mix", f(2.5)),
+                ("rev3_rev_mix", f(5.0)),
+                ("mod_type", text("chorus")),
+                ("mod_mix", f(9.0)),
+                ("mod2_mod_type", text("detune")),
+                ("mod2_mod_mix", f(9.0)),
+            ]
+            .map(|(id, v)| (id.to_string(), v))
+            .into(),
+            fields: Default::default(),
+        };
+        // Every id is one the plugin has.
+        let ids: Vec<String> = AmpParams::default()
+            .param_map()
+            .into_iter()
+            .map(|(id, ..)| id)
+            .collect();
+        assert!(state.params.keys().all(|id| ids.contains(id)));
+        // Loading it twice converts it once.
+        AmpPlugin::filter_state(&mut state);
+        AmpPlugin::filter_state(&mut state);
+        for (id, want) in [
+            ("dly_mix", 5.0),
+            ("dly2_dly_mix", 2.0),
+            ("rev3_rev_mix", 2.0),
+            ("mod_mix", 5.0),
+            ("mod2_mod_mix", 9.0),
+        ] {
+            assert!(
+                matches!(state.params[id], ParamValue::F32(v) if (v - want).abs() < 1e-5),
+                "{id}"
+            );
+        }
+        // And what this version saves is not converted.
+        let saved = AmpParams::default().serialize_fields();
+        assert_eq!(saved["mix-law"], "1");
     }
 
     #[test]

@@ -1090,14 +1090,22 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
 - **Common**: Feedback sends the repeat back to the input through Tone (a low-pass from 1.2
   to 16 kHz; the analog originals have none, at 10 only their circuit remains) and a 90 Hz
   high-pass, so the repeats darken and thin out; the type's saturation keeps them bounded
-  even with Feedback at maximum. Mix is the level of the repeats over the dry signal, which
-  always passes whole (at 10 the first repeat is as loud as the note).
+  even with Feedback at maximum. Mix is described below.
 - **Off**: the block stops sending signal into the line and the repeats already on their
   way die away by themselves (trails). If it has never been on, the output equals the input,
   sample for sample. Changing type while it plays fades the block in 10 ms and restarts with
   empty lines.
 - **Host parameters**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
-  `dly_fb`, `dly_tone`, `dly_mix`. There is one Time for the three types: each limits it to
+  `dly_fb`, `dly_tone`, `dly_mix`.
+- **Mix** (delay and reverb, `mix::effect_gains`; decided by Daniele on 29/12/2026) is the effect's share of the
+  sum, in percent: at 0 the signal is dry, at 50 both are at unity (the first repeat is as loud as the note), at 100
+  only the effect passes, for a branch of effect alone (wet/dry/wet). The larger of the two stays at
+  unity, so up to 50 the dry signal passes whole. Before, Mix was only the gain of the effect over
+  the whole dry signal (squared on the reverb): every old value `g` has its place at `g / (1 + g)`
+  (`mix::mix_for_gain`), so saved sounds are converted when they are read and play the same. The plugin does it in
+  `filter_state` (field `mix-law`), presets by `version` 2, the app's settings by `mix_is_share`. A
+  host's automation of Mix cannot be converted. The parameters keep their ids and 0–10 range and read in %.
+  Switching the block off brings the dry signal back whole. There is one Time for the three types: each limits it to
   its range.
 - **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`.
 
@@ -1111,13 +1119,13 @@ fixed, read by each type its own way. Off by default.
 
 | Pedal | Controls (host parameter) | Held |
 | --- | --- | --- |
-| Chorus | Rate, Depth | Mix 5 |
-| Flanger | Rate, Range (depth), Color, Filter Matrix (switch: the sweep stops, Range places the comb) | Mix 5 |
-| Phaser | Speed (rate), Script (switch: no regeneration, from the Phase 95) | full depth, Mix 5 |
+| Chorus | Rate, Depth, Mix | |
+| Flanger | Rate, Range (depth), Color, Filter Matrix (switch: the sweep stops, Range places the comb), Mix | |
+| Phaser | Speed (rate), Script (switch: no regeneration, from the Phase 95), Mix | full depth |
 | Detune | Pitch (depth: one knob for both voices, where the original has two), Delay (color), Mix | |
-| Tremolo | Speed (rate), Intensity (depth) | Mix 10 |
-| Vibe | Speed (rate), Intensity (depth), Volume, Vibrato (switch: down is Chorus) | Mix 5, or 10 on Vibrato |
-| Rotary | Fast (switch: 0.8 or 6.7 Hz), Balance (color: horn against drum, the mics' job) | full depth, Mix 10 |
+| Tremolo | Speed (rate), Intensity (depth) | Mix 100% |
+| Vibe | Speed (rate), Intensity (depth), Volume, Vibrato (switch: down is Chorus) | Mix 50%, or 100% on Vibrato |
+| Rotary | Fast (switch: 0.8 or 6.7 Hz), Balance (color: horn against drum, the mics' job) | full depth, Mix 100% |
 
 `ModulationControls::as_built` holds what a pedal lacks: Color at its default, the rest as above.
 
@@ -1131,10 +1139,11 @@ fixed, read by each type its own way. Off by default.
 | Vibe | Uni-Vibe | four all-pass stages with the pedal's capacitors (15 nF, 220 nF, 470 pF, 4.7 nF) on photocells from 250k to 10k, each stage with the gains measured on a unit (DAFx 2019, paper 31) | how long the lamp lingers dark before it flashes |
 | Rotary | Leslie 122/147 | split at 800 Hz (6 dB per octave) into horn and drum; path, level and the horn's brightness peak together as the rotor faces the mic. The drum runs at 85% of the horn; they settle in about 1.2 s and 5.5 s. Mono, no cabinet reflections | horn against drum |
 
-- **Mix** goes from the dry signal to the effect alone; at 5 they are equal, as in the pedals. For
+- **Mix** is on the pedals that add to the signal, whose originals fix it at half (the detune apart): asked by Daniele on
+  29/12/2026 for branches of effect alone. It goes from the dry signal to the effect alone; at 50% they are equal, as in the pedals. For
   the types that sum a second voice the crossfade has equal power, so switching the block on does
-  not change the loudness; at 10 the chorus and the vibe are a vibrato. The tremolo and the rotary
-  are the signal itself, moved: a straight crossfade, complete at 10.
+  not change the loudness; at 100% the chorus and the vibe are a vibrato. The tremolo and the rotary
+  are the signal itself, moved: a straight crossfade, always complete.
 - **Regeneration** (flanger, phaser): only the fed-back signal is soft-clipped, so the input stays
   clean; a 100 Hz high-pass in the loop keeps the lows from piling up; the level follows
   `sqrt(1 − feedback²)`. The dry side of the sum takes the fed-back signal too, so the notches
@@ -1154,8 +1163,8 @@ fixed, read by each type its own way. Off by default.
 
 The reverb block (`amp-core/src/reverb.rs`) sits wherever it is placed in the grid, before
 the Out filters. In stereo (see "Mono and stereo") each
-side reads the reverb from its own decorrelated taps, fed by the average of the two inputs. The dry signal always passes whole; Mix
-adds the reverb (squared curve: at noon the reverb is at −12 dB). Off by default; in the grid
+side reads the reverb from its own decorrelated taps, fed by the average of the two inputs. Mix is the
+reverb's share of the sum, as on the delay. Off by default; in the grid
 it is a pedal 1 wide, up to 4 copies, in any row and column. In mono it is like a
 reverb pedal in front of the amp or in a branch.
 
@@ -1189,7 +1198,7 @@ problem as the cabinet.
   and the block computes nothing more (no trails, unlike the delay).
 - **Host parameters**: `rev_on`, `rev_type` (spring, room, plate, hall), `rev_decay`,
   `rev_tone`, `rev_mix`.
-- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --reverb spring --rev-mix 5` (stereo
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --reverb spring --rev-mix 2` (stereo
   WAV, with the tail).
 
 ## Settings per style
