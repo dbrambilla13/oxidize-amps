@@ -2,8 +2,10 @@
 //!
 //! - **Chain**: every block a plain tile, one unit high and as wide as its [`Width`]: its name,
 //!   a small drawing, what it is set to and its power switch (off is bypass). Tiles are moved by
-//!   dragging them onto another cell, taken out with ×, added with the + of an empty cell. In and
-//!   Out sit at the two ends and can be taken out too. A stereo wire is drawn double, and a
+//!   dragging them onto a + or another tile and taken out with ×. A + shows near the pointer: on a
+//!   wire it opens a column there, under a tile a branch in parallel with it. On it, the chain makes
+//!   that room at once, with a placeholder where the block goes; every change slides into place.
+//!   In and Out sit at the two ends and can be taken out too. A stereo wire is drawn double, and a
 //!   stereo block has a dot per side at each end: L above, R below, a click turns one on or off.
 //! - **Module**: a click on a tile zooms it into the block's face, which fills the view and is the
 //!   only thing shown; its controls work, with Mono or Stereo above it. ‹ › (or the arrow keys) go to the next block, Chain
@@ -11,30 +13,52 @@
 
 use amp_core::{Archetype, SimControl};
 use amp_ui::grid::END_WIDTH;
-use amp_ui::{Binding, BlockId, BlockKind, Face, Grid, Host, Ports, Side, Span, Wires, faces};
+use amp_ui::{
+    Binding, BlockId, BlockKind, Face, Grid, Host, Lane, Node, Ports, Side, Spot, Wires, faces,
+};
 use egui::{
     Align2, CornerRadius, FontId, Id, Key, LayerId, Mesh, Order, Painter, Pos2, Rect, Response,
     Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
-    epaint::{TessellationOptions, Tessellator},
+    epaint::{RoundedRect, TessellationOptions, Tessellator, tessellator::path},
     pos2, vec2,
 };
 
 use crate::theme::{ACCENT, BLACK, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
-use crate::{Draw, NO_FILE, Xf, draw_face, file_missing, gesture, label_button};
+use crate::{DRAG_RANGE, Draw, NO_FILE, SWEEP, Xf, draw_face, file_missing, gesture, label_button};
 
 /// The bar above the stage (screen pixels).
 const NAV_H: f32 = 40.0;
 /// In chain units: the base tile's side, the wire between tiles, the gap between rows.
 const UNIT: f32 = 100.0;
-const WIRE: f32 = 28.0;
-const ROW_GAP: f32 = 36.0;
+const WIRE: f32 = 36.0;
+const ROW_GAP: f32 = 62.0;
+/// How much longer a wire is where branches merge, and where they split off.
+const NODE: f32 = 36.0;
+/// A +: its radius, how far under a tile it sits, and how near the pointer shows it.
+const PLUS: f32 = 8.0;
+const PLUS_DROP: f32 = 20.0;
+const PLUS_NEAR: f32 = 60.0;
+/// How long the chain takes to slide to a new shape, and the pointer is still on a + before it opens.
+const MOVE_TIME: f32 = 0.24;
+const OPEN_AFTER: f32 = 0.08;
+/// How far from the pointer an opened cell may be centred, to keep the chain in the middle.
+const OPEN_SLACK: f32 = 48.0;
 /// How far the two lines of a stereo wire run from its centre, and their dots' radius.
 const SIDE: f32 = 8.0;
 const DOT: f32 = 3.8;
 /// Room left of In and right of Out when they are taken out: the + that brings them back.
 const STUB: f32 = 30.0;
-/// Under the rows: the column and branch buttons, then each path's level and pan.
-const FOOT: f32 = 76.0;
+/// Under the rows: the last row's +.
+const FOOT: f32 = 32.0;
+/// Room on the wire for a row's level and pan: after a branch's last block, and before Out.
+const MIX: f32 = 36.0;
+/// The mark there, and each of the knobs it opens into.
+const MARK: f32 = 6.0;
+/// Room for a knob's name (screen pixels).
+const CAPTION: f32 = 13.0;
+const DIAL: f32 = 34.0;
+/// Left free around the chain, both sides together (screen pixels).
+const MARGIN: f32 = 40.0;
 /// The chain is drawn between these scales; past the window it pans.
 const CHAIN_SCALE: (f32, f32) = (0.6, 1.4);
 /// How much of the stage a zoomed module may fill, and how far it may grow.
@@ -70,14 +94,66 @@ struct View {
 }
 
 /// Where everything sits, in chain units: x from the left end, y from the main row's top.
+#[derive(Clone)]
 struct Layout {
     input: Rect,
     output: Rect,
     /// Left edge and width of each column.
     cols: Vec<(f32, f32)>,
-    rows: usize,
+    /// The wire before each column, and before Out.
+    gaps: Vec<Gap>,
+    /// Top of each row.
+    tops: Vec<f32>,
     width: f32,
     height: f32,
+}
+
+/// The wire before a column: branches merge near its start, then others split off near its end.
+#[derive(Clone, Copy)]
+struct Gap {
+    from: f32,
+    to: f32,
+    merge: Option<f32>,
+    split: Option<f32>,
+}
+
+impl Gap {
+    /// The wire before column `col`, from `from`.
+    fn new(grid: &Grid, col: usize, from: f32) -> Self {
+        let spans = || (1..grid.rows()).filter_map(|r| grid.span(r));
+        let merge = spans()
+            .any(|s| s.last as usize + 1 == col)
+            .then_some(from + MIX + NODE);
+        let mid = merge.unwrap_or(from) + WIRE;
+        let split = spans().any(|s| s.first as usize == col).then_some(mid);
+        let mut to = split.map_or(mid, |x| x + NODE);
+        if col == grid.cols() && grid.rows() > 1 && merge.is_none() {
+            to += MIX;
+        }
+        Self {
+            from,
+            to,
+            merge,
+            split,
+        }
+    }
+
+    /// Where a + goes on the main row, on the given side of the branches.
+    fn plus(&self, node: Node) -> f32 {
+        let (a, b) = match node {
+            Node::BeforeMerge => match self.merge {
+                Some(merge) => (merge - NODE, merge),
+                None => (self.from, self.to),
+            },
+            // As long as it was without the main row's own mark, before Out.
+            Node::Between => {
+                let from = self.merge.unwrap_or(self.from);
+                (from, self.split.unwrap_or(self.to).min(from + WIRE))
+            }
+            Node::AfterSplit => (self.split.unwrap_or(self.from), self.to),
+        };
+        (a + b) / 2.0
+    }
 }
 
 impl Layout {
@@ -95,8 +171,11 @@ impl Layout {
         };
         let rows = grid.rows();
         let mut cols = Vec::with_capacity(grid.cols());
+        let mut gaps = Vec::with_capacity(grid.cols() + 1);
         for c in 0..grid.cols() {
-            x += WIRE;
+            let gap = Gap::new(grid, c, x);
+            x = gap.to;
+            gaps.push(gap);
             let w = (0..rows)
                 .filter_map(|r| grid.get(r, c))
                 .map(|id| id.kind.width().units())
@@ -105,7 +184,9 @@ impl Layout {
             cols.push((x, w));
             x += w;
         }
-        x += WIRE;
+        let gap = Gap::new(grid, grid.cols(), x);
+        x = gap.to;
+        gaps.push(gap);
         let out_w = if grid.has_output() { end } else { STUB };
         let output = Rect::from_min_size(pos2(x, 0.0), vec2(out_w, UNIT));
         x += out_w;
@@ -113,28 +194,105 @@ impl Layout {
             input,
             output,
             cols,
-            rows,
+            gaps,
+            tops: (0..rows).map(|r| r as f32 * (UNIT + ROW_GAP)).collect(),
             width: x,
             height: rows as f32 * UNIT + (rows - 1) as f32 * ROW_GAP + FOOT,
         }
     }
 
-    /// The bottom of the last row.
-    fn rows_bottom(&self) -> f32 {
-        self.row_top(self.rows - 1) + UNIT
+    /// This layout of `old` as the start of a move to `target`, the layout of `new`: what is in
+    /// both stays where it is, a new column opens from nothing and a new row from the one above.
+    /// The block `moving` counts as in neither.
+    fn aligned(&self, old: &Grid, new: &Grid, target: &Layout, moving: Option<BlockId>) -> Self {
+        let from = cols_from(new, old, moving);
+        // The wire after the last column before `c` that was there, and before the first from `c`.
+        let after = |c: usize| {
+            let was = from[..c].iter().rev().find_map(|&o| o);
+            self.gaps[was.map_or(0, |o| o + 1)]
+        };
+        let before = |c: usize| self.gaps[from[c..].iter().find_map(|&o| o).unwrap_or(old.cols())];
+        let cols: Vec<_> = (0..new.cols())
+            .map(|c| match from[c] {
+                Some(o) => self.cols[o],
+                None => {
+                    // On the wire, on its side of the branches.
+                    let (l, r) = (after(c), before(c));
+                    let a = match &target.gaps[c] {
+                        gap if gap.split.is_some() => r.split.unwrap_or(l.from),
+                        gap if gap.merge.is_some() => l.merge.unwrap_or(l.from),
+                        _ => l.from,
+                    };
+                    let b = match &target.gaps[c + 1] {
+                        gap if gap.merge.is_some() => l.merge.unwrap_or(r.to),
+                        gap if gap.split.is_some() => r.split.unwrap_or(r.to),
+                        _ => r.to,
+                    };
+                    ((a + b) / 2.0, 0.0)
+                }
+            })
+            .collect();
+        let gaps = target.gaps.iter().enumerate().map(|(c, gap)| {
+            let from = c
+                .checked_sub(1)
+                .map_or(self.input.right(), |c| cols[c].0 + cols[c].1);
+            let to = cols.get(c).map_or(self.output.left(), |&(x, _)| x);
+            let within = |x: f32| x.max(from).min(to);
+            Gap {
+                from,
+                to,
+                merge: gap.merge.map(|_| within(after(c).merge.unwrap_or(from))),
+                split: gap.split.map(|_| within(before(c).split.unwrap_or(to))),
+            }
+        });
+        let mut tops = Vec::with_capacity(new.rows());
+        for was in new.rows_from(old).into_iter().take(new.rows()) {
+            let above = tops.last().map_or(0.0, |y| y + (UNIT + ROW_GAP) / 2.0);
+            tops.push(was.map_or(above, |r| self.tops[r]));
+        }
+        Self {
+            gaps: gaps.collect(),
+            cols,
+            tops,
+            ..self.clone()
+        }
+    }
+
+    /// `k` of the way (0 to 1) to `to`, which has as many rows and columns.
+    fn towards(&self, to: &Layout, k: f32) -> Self {
+        let mix = |a: f32, b: f32| egui::lerp(a..=b, k);
+        let some = |a: Option<f32>, b: Option<f32>| Some(mix(a?, b?));
+        let pair = |(a, b): (&(f32, f32), &(f32, f32))| (mix(a.0, b.0), mix(a.1, b.1));
+        let gap = |(a, b): (&Gap, &Gap)| Gap {
+            from: mix(a.from, b.from),
+            to: mix(a.to, b.to),
+            merge: some(a.merge, b.merge),
+            split: some(a.split, b.split),
+        };
+        let tops = self.tops.iter().zip(&to.tops);
+        Self {
+            input: self.input.lerp_towards(&to.input, k),
+            output: self.output.lerp_towards(&to.output, k),
+            cols: self.cols.iter().zip(&to.cols).map(pair).collect(),
+            gaps: self.gaps.iter().zip(&to.gaps).map(gap).collect(),
+            tops: tops.map(|(&a, &b)| mix(a, b)).collect(),
+            width: mix(self.width, to.width),
+            height: mix(self.height, to.height),
+        }
     }
 
     fn row_top(&self, row: usize) -> f32 {
-        row as f32 * (UNIT + ROW_GAP)
+        self.tops[row]
     }
 
     /// The cell at (`row`, `col`): as wide as its block, or one unit when empty, centred in the
-    /// column.
+    /// column. A column still opening squeezes it.
     fn cell(&self, grid: &Grid, row: usize, col: usize) -> Rect {
         let (x, cw) = self.cols[col];
         let w = grid
             .get(row, col)
-            .map_or(UNIT, |id| id.kind.width().units() * UNIT);
+            .map_or(UNIT, |id| id.kind.width().units() * UNIT)
+            .min(cw);
         Rect::from_min_size(pos2(x + (cw - w) / 2.0, self.row_top(row)), vec2(w, UNIT))
     }
 
@@ -147,6 +305,38 @@ impl Layout {
     }
 }
 
+/// Which column of `old` each column of `new` was, in order: the match that keeps the most blocks,
+/// then the most columns. The block `moving` does not count.
+fn cols_from(new: &Grid, old: &Grid, moving: Option<BlockId>) -> Vec<Option<usize>> {
+    let shares = |i: usize, j: usize| {
+        (0..new.rows())
+            .filter_map(|r| new.get(r, i))
+            .any(|id| Some(id) != moving && (0..old.rows()).any(|r| old.get(r, j) == Some(id)))
+    };
+    let (n, m) = (new.cols(), old.cols());
+    let pair = |i, j| if shares(i, j) { 100 } else { 1 };
+    let mut best = vec![vec![0; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            let both = best[i + 1][j + 1] + pair(i, j);
+            best[i][j] = both.max(best[i + 1][j]).max(best[i][j + 1]);
+        }
+    }
+    let mut from = vec![None; n];
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if best[i][j] == best[i + 1][j + 1] + pair(i, j) {
+            from[i] = Some(j);
+            (i, j) = (i + 1, j + 1);
+        } else if best[i][j] == best[i + 1][j] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    from
+}
+
 /// Chain units to screen: `cam` (in units) lands on the stage's centre.
 #[derive(Clone, Copy)]
 struct Camera {
@@ -156,12 +346,172 @@ struct Camera {
 }
 
 impl Camera {
+    /// The whole chain in the middle of `stage`, or as much of it as fits, `pan` along it.
+    fn over(stage: Rect, layout: &Layout, pan: f32) -> Self {
+        let room = stage.size() - Vec2::splat(MARGIN);
+        let fit = (room.x / layout.width).min(room.y / layout.height);
+        Self {
+            center: stage.center(),
+            cam: vec2(layout.width / 2.0 + pan, layout.height / 2.0),
+            scale: fit.clamp(CHAIN_SCALE.0, CHAIN_SCALE.1),
+        }
+    }
+
     fn p(&self, p: Pos2) -> Pos2 {
         self.center + (p.to_vec2() - self.cam) * self.scale
     }
     fn r(&self, r: Rect) -> Rect {
         Rect::from_min_max(self.p(r.min), self.p(r.max))
     }
+}
+
+/// Room opened in the chain before anything changes: for the + under the pointer, or for the block
+/// being dragged.
+#[derive(Clone, Copy)]
+struct Open {
+    spot: Spot,
+    /// The chain with that room, and which cell it is.
+    grid: Grid,
+    cell: (usize, usize),
+    /// Where its + is on screen.
+    at: Pos2,
+}
+
+/// What a frame draws: the musician's chain, or with `open` that one, on its way from the shape
+/// it had before.
+struct Scene {
+    grid: Grid,
+    open: Option<Open>,
+    layout: Layout,
+    camera: Camera,
+    /// The same once it stops.
+    settled: (Layout, Camera),
+    /// How far it is, 0 to 1, and the blocks that appear meanwhile.
+    k: f32,
+    fresh: Vec<BlockId>,
+    /// When it stops.
+    stops: f64,
+}
+
+/// The chain's last move.
+#[derive(Clone)]
+struct Motion {
+    /// What it goes to: the chain and the + opened in it.
+    to: (Grid, Option<Spot>),
+    from: (Layout, Camera),
+    now: (Layout, Camera),
+    since: f64,
+    fresh: Vec<BlockId>,
+}
+
+/// This frame's scene. A new shape starts from what is on screen, so a change in the middle of
+/// another is as smooth.
+fn scene(
+    ui: &Ui,
+    id: Id,
+    grid: Grid,
+    open: Option<Open>,
+    settled: (Layout, Camera),
+    moving: Option<BlockId>,
+) -> Scene {
+    let id = id.with("motion");
+    let time = ui.input(|i| i.time);
+    let to = (grid, open.map(|o| o.spot));
+    let mut m = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| Motion {
+        to,
+        from: settled.clone(),
+        now: settled.clone(),
+        since: f64::NEG_INFINITY,
+        fresh: Vec::new(),
+    });
+    if m.to != to {
+        let old = m.to.0;
+        let (rows, cols) = (grid.rows_from(&old), cols_from(&grid, &old, moving));
+        let stayed = |id: BlockId| {
+            let (r, c) = grid.position(id)?;
+            Some(old.position(id)? == (rows[r]?, cols[c]?))
+        };
+        m.fresh = items(&grid)
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::Block(id) if stayed(id) != Some(true) => Some(id),
+                _ => None,
+            })
+            .collect();
+        m.from = (m.now.0.aligned(&old, &grid, &settled.0, moving), m.now.1);
+        m.since = time;
+        m.to = to;
+    }
+    let t = ((time - m.since) as f32 / MOVE_TIME).clamp(0.0, 1.0);
+    let k = 1.0 - (1.0 - t).powi(3);
+    if k < 1.0 {
+        ui.ctx().request_repaint();
+        let (from, to) = (m.from.1, settled.1);
+        let camera = Camera {
+            center: to.center,
+            cam: from.cam + (to.cam - from.cam) * k,
+            scale: egui::lerp(from.scale..=to.scale, k),
+        };
+        m.now = (m.from.0.towards(&settled.0, k), camera);
+    } else {
+        m.now = settled.clone();
+    }
+    let (layout, camera) = m.now.clone();
+    let fresh = m.fresh.clone();
+    let stops = m.since + f64::from(MOVE_TIME);
+    ui.data_mut(|d| d.insert_temp(id, m));
+    Scene {
+        grid,
+        open,
+        layout,
+        camera,
+        settled,
+        k,
+        fresh,
+        stops,
+    }
+}
+
+/// The + of `grid` to open now: the one a dragged block is nearest to, or the one the pointer
+/// rested on. An empty chain keeps its own open.
+fn opened(ui: &Ui, id: Id, grid: &Grid, layout: &Layout, camera: &Camera) -> Option<Open> {
+    let pluses = pluses(layout, grid);
+    let open = |spot, at, grid, cell| Open {
+        spot,
+        grid,
+        cell,
+        at: camera.p(at),
+    };
+    if let Some(from) = ui.data(|d| d.get_temp::<(usize, usize)>(id.with("drag"))) {
+        let pointer = ui.input(|i| i.pointer.interact_pos())?;
+        let block = grid.get(from.0, from.1)?;
+        return pluses
+            .into_iter()
+            .map(|(at, spot)| (camera.p(at).distance(pointer), at, spot))
+            .filter(|&(d, ..)| d < PLUS_NEAR * camera.scale)
+            .filter_map(|(d, at, spot)| {
+                let mut g = *grid;
+                let cell = g.relocate(from, spot).then(|| g.position(block))??;
+                Some((d, open(spot, at, g, cell)))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, open)| open);
+    }
+    let bare = grid.cols() == 1 && grid.rows() == 1 && grid.is_empty(0, 0);
+    let spot = if bare {
+        Spot::Cell { row: 0, col: 0 }
+    } else {
+        ui.data(|d| d.get_temp(id.with("open")))?
+    };
+    let (at, _) = pluses.into_iter().find(|&(_, s)| s == spot)?;
+    let mut g = *grid;
+    g.insert(None, spot).then(|| {
+        let cell = match spot {
+            Spot::Cell { row, col } | Spot::Wire { row, col, .. } => (row, col),
+            Spot::Below { row, col } => (row + 1, col),
+        };
+        open(spot, at, g, cell)
+    })
 }
 
 /// Every item in the chain's order: In, the blocks column by column (main row first), Out.
@@ -387,13 +737,14 @@ fn blurred(shapes: impl IntoIterator<Item = Shape>, width: f32, ppp: f32) -> Vec
 pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
     let id = ui.scope_id().with("amp-ui-chain");
     let mut view: View = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    let grid = host.grid();
-    let layout = Layout::new(&grid);
+    // Columns left empty by an older version are not shown, and go with the first change.
+    let grid = host.grid().tidied();
+    let own = Layout::new(&grid);
     // A block taken out since the last frame cannot stay zoomed.
-    if view.focus.is_some_and(|f| layout.rect(&grid, f).is_none()) {
+    if view.focus.is_some_and(|f| own.rect(&grid, f).is_none()) {
         view.focus = None;
     }
-    if view.last.is_some_and(|f| layout.rect(&grid, f).is_none()) {
+    if view.last.is_some_and(|f| own.rect(&grid, f).is_none()) {
         view.last = None;
     }
 
@@ -402,21 +753,35 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
     let stage = Rect::from_min_max(pos2(area.left(), nav.bottom()), area.max);
 
     // The chain view's camera.
-    let margin = 40.0;
-    let fit =
-        ((stage.width() - margin) / layout.width).min((stage.height() - margin) / layout.height);
-    let scale = fit.clamp(CHAIN_SCALE.0, CHAIN_SCALE.1);
-    let spare = (layout.width - (stage.width() - margin) / scale).max(0.0) / 2.0;
+    let scale = Camera::over(stage, &own, 0.0).scale;
+    let spare = (own.width - (stage.width() - MARGIN) / scale).max(0.0) / 2.0;
     view.pan = view.pan.clamp(-spare, spare);
-    let camera = Camera {
-        center: stage.center(),
-        cam: vec2(layout.width / 2.0 + view.pan, layout.height / 2.0),
-        scale,
-    };
+    let camera = Camera::over(stage, &own, view.pan);
 
     let ctx = ui.ctx().clone();
     let t = ctx.animate_bool_with_time(id.with("zoom"), view.focus.is_some(), ZOOM_TIME);
     let chain_live = t == 0.0;
+    if !chain_live {
+        ui.data_mut(|d| d.remove::<Spot>(id.with("open")));
+    }
+    let open = opened(ui, id, &grid, &own, &camera).filter(|_| chain_live);
+    let dragging: Option<(usize, usize)> = ui.data(|d| d.get_temp(id.with("drag")));
+    let settled = match open {
+        // The room opens where the pointer is; a dragged block is already there.
+        Some(o) => {
+            let layout = Layout::new(&o.grid);
+            let mut camera = Camera::over(stage, &layout, view.pan);
+            if dragging.is_none() {
+                let x = layout.cell(&o.grid, o.cell.0, o.cell.1).center().x;
+                let under = x - (o.at.x - camera.center.x) / camera.scale;
+                camera.cam.x = camera.cam.x.clamp(under - OPEN_SLACK, under + OPEN_SLACK);
+            }
+            (layout, camera)
+        }
+        None => (own, camera),
+    };
+    let moving = dragging.and_then(|(r, c)| grid.get(r, c));
+    let scene = scene(ui, id, open.map_or(grid, |o| o.grid), open, settled, moving);
     let painter = ui.painter_at(stage);
     let mut new_view = view;
 
@@ -426,17 +791,7 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
         let mut p = painter.clone().with_layer_id(scratch);
         p.multiply_opacity(BACKDROP_ALPHA * t);
         let mut ignored = view;
-        draw_chain(
-            ui,
-            host,
-            &p,
-            &camera,
-            &layout,
-            &grid,
-            false,
-            &mut ignored,
-            id,
-        );
+        draw_chain(ui, host, &p, &scene, &grid, false, &mut ignored, id);
         let sharp = ctx.graphics_mut(|g| std::mem::take(g.entry(scratch)));
         let shapes = sharp.all_entries().map(|s| s.shape.clone());
         painter.extend(blurred(shapes, BACKDROP_BLUR * t, ctx.pixels_per_point()));
@@ -456,24 +811,18 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
         }
         let mut p = painter.clone();
         p.multiply_opacity(1.0 - t);
-        if let Some(changed) = draw_chain(
-            ui,
-            host,
-            &p,
-            &camera,
-            &layout,
-            &grid,
-            chain_live,
-            &mut new_view,
-            id,
-        ) {
+        if let Some(changed) =
+            draw_chain(ui, host, &p, &scene, &grid, chain_live, &mut new_view, id)
+        {
+            keep_paths(host, &grid, &changed);
             host.set_grid(changed);
+            ui.data_mut(|d| d.remove::<Spot>(id.with("open")));
         }
     }
 
     // The module view: the face grows out of its tile.
     if let Some(item) = view.focus.or(view.last).filter(|_| t > 0.0)
-        && let Some(tile) = layout.rect(&grid, item)
+        && let Some(tile) = scene.layout.rect(&scene.grid, item)
     {
         pick(host, item);
         let face = face_of(item, host);
@@ -481,7 +830,7 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
             .min(stage.height() * ZOOM_FILL.1 / face.height)
             .min(ZOOM_MAX);
         let full = Rect::from_center_size(stage.center(), vec2(face.width, face.height) * s);
-        let from = camera.r(tile);
+        let from = scene.camera.r(tile);
         let rect = Rect::from_min_max(from.min.lerp(full.min, t), from.max.lerp(full.max, t));
         let mut p = painter.clone();
         p.multiply_opacity(t);
@@ -587,20 +936,22 @@ fn neighbour(grid: &Grid, item: Item, step: isize) -> Option<Item> {
     all.get(i.checked_add_signed(step)?).copied()
 }
 
-/// The chain view: wires, tiles, empty cells and the ends. Returns the new grid when the
-/// musician changed it.
+/// The chain view: wires, tiles, empty cells and the ends. `own` is the musician's chain, without
+/// the room the scene may have open. Returns the new one when they changed it.
 #[allow(clippy::too_many_arguments)]
 fn draw_chain(
     ui: &mut Ui,
     host: &mut dyn Host,
     p: &Painter,
-    camera: &Camera,
-    layout: &Layout,
-    grid: &Grid,
+    scene: &Scene,
+    own: &Grid,
     live: bool,
     view: &mut View,
     id: Id,
 ) -> Option<Grid> {
+    let (camera, layout, grid) = (&scene.camera, &scene.layout, &scene.grid);
+    // With room open the chain on screen is not the musician's: nothing else in it answers.
+    let answers = live && scene.open.is_none();
     let s = camera.scale;
     let wires = grid.wires();
     let sums = draw_wires(host, p, camera, layout, grid, &wires);
@@ -613,7 +964,7 @@ fn draw_chain(
     ] {
         let screen = camera.r(rect);
         if present {
-            if let Some(action) = tile(ui, host, p, screen, s, item, live, id.with(item), None) {
+            if let Some(action) = tile(ui, host, p, screen, s, item, answers, id.with(item), None) {
                 match action {
                     Action::Open => {
                         view.focus = Some(item);
@@ -658,13 +1009,34 @@ fn draw_chain(
     let dragging: Option<(usize, usize)> = ui.data(|d| d.get_temp(drag_id));
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let mut drop_on = None;
-    for r in 0..layout.rows {
+    let pluses = pluses(layout, grid);
+    // While a block is dragged every + that would take it shows, until one opens.
+    if let (Some(from), None) = (dragging, scene.open) {
+        for &(q, spot) in &pluses {
+            if { *grid }.relocate(from, spot) {
+                draw_plus(p, camera.p(q), s, ACCENT, false);
+            }
+        }
+    }
+    for r in 0..grid.rows() {
         let Some(span) = grid.span(r) else { continue };
         for c in span.first as usize..=span.last as usize {
             let rect = camera.r(layout.cell(grid, r, c));
             let cell_id = id.with(("cell", r, c));
+            if let Some(open) = scene.open.filter(|o| o.cell == (r, c)) {
+                let mut p = p.clone();
+                p.multiply_opacity(scene.k);
+                draw_placeholder(ui, &p, rect, s);
+                if dragging.is_none() {
+                    let hot = open.grid != *own || ui.rect_contains_pointer(rect);
+                    draw_plus(&p, rect.center(), s, ACCENT, hot);
+                }
+                continue;
+            }
             if let (Some(from), Some(at)) = (dragging, pointer)
                 && from != (r, c)
+                && scene.open.is_none()
+                && !grid.is_empty(r, c)
                 && rect.contains(at)
             {
                 let mut g = *grid;
@@ -682,12 +1054,14 @@ fn draw_chain(
             match grid.get(r, c) {
                 Some(block) => {
                     let item = Item::Block(block);
-                    let lifted = dragging == Some((r, c));
+                    let lifted = scene.open.is_none() && dragging == Some((r, c));
                     let mut tp = p.clone();
                     if lifted {
                         tp.multiply_opacity(0.3);
+                    } else if scene.fresh.contains(&block) {
+                        tp.multiply_opacity(scene.k);
                     }
-                    match tile(ui, host, &tp, rect, s, item, live, cell_id, Some(grid)) {
+                    match tile(ui, host, &tp, rect, s, item, answers, cell_id, Some(grid)) {
                         Some(Action::Lift) => {
                             ui.data_mut(|d| d.insert_temp(drag_id, (r, c)));
                         }
@@ -697,7 +1071,7 @@ fn draw_chain(
                         }
                         Some(Action::Remove) => {
                             let mut g = *grid;
-                            if g.remove(r, c) {
+                            if g.take_out(r, c) {
                                 changed = Some(g);
                             }
                         }
@@ -724,7 +1098,7 @@ fn draw_chain(
                         None => {}
                     }
                     if let Some(ports) = grid.ports(block)
-                        && let Some(ports) = port_dots(ui, &tp, rect, s, ports, live, cell_id)
+                        && let Some(ports) = port_dots(ui, &tp, rect, s, ports, answers, cell_id)
                     {
                         let mut g = *grid;
                         if g.set_ports(block, Some(ports)) {
@@ -744,11 +1118,11 @@ fn draw_chain(
                         tp.multiply_opacity(0.3);
                     }
                     let mut g = *grid;
-                    match missing_tile(ui, host, &tp, rect, s, live, cell_id, grid, r == 0) {
+                    match missing_tile(ui, host, &tp, rect, s, answers, cell_id, grid, r == 0) {
                         Some(Action::Lift) => {
                             ui.data_mut(|d| d.insert_temp(drag_id, (r, c)));
                         }
-                        Some(Action::Remove) if g.remove(r, c) => changed = Some(g),
+                        Some(Action::Remove) if g.take_out(r, c) => changed = Some(g),
                         Some(Action::Swap(kind, i)) => {
                             if let Some(id) = g.replace(r, c, kind) {
                                 if kind == BlockKind::Split {
@@ -761,29 +1135,43 @@ fn draw_chain(
                         _ => {}
                     }
                 }
-                None => {
-                    if let Some((kind, i)) = empty(ui, host, p, rect, grid, live, cell_id, r == 0)
-                        && let Some(block) = grid.free_copy(kind)
-                    {
-                        let mut g = *grid;
-                        if g.place(block, r, c) {
-                            if kind == BlockKind::Split {
-                                g.give_branch(c);
-                            }
-                            set_up(host, block, i);
-                            changed = Some(g);
-                        }
-                    }
-                }
+                None => {}
             }
         }
     }
 
     if live && dragging.is_none() {
-        if let Some(g) = edit_grid(ui, p, camera, layout, grid, id) {
+        let pluses = match scene.open {
+            Some(o) => vec![(o.at, o.spot)],
+            None => pluses
+                .into_iter()
+                .map(|(q, spot)| (camera.p(q), spot))
+                .collect(),
+        };
+        for (at, spot) in pluses {
+            let Some(added) = add_here(ui, host, p, at, scene, own, spot, id) else {
+                continue;
+            };
+            let mut g = *own;
+            let block = added.and_then(|(kind, _)| own.free_copy(kind));
+            if (added.is_none() || block.is_some()) && g.insert(block, spot) {
+                if let (Some(block), Some((_, i))) = (block, added) {
+                    if block.kind == BlockKind::Split
+                        && let Some((_, c)) = g.position(block)
+                    {
+                        g.give_branch(c);
+                    }
+                    set_up(host, block, i);
+                }
+                changed = Some(g);
+            }
+        }
+        // After the +, so that a dry branch's × wins over the one it lies in.
+        if let Some(g) = edit_branches(ui, p, scene, id)
+            && grid == own
+        {
             changed = Some(g);
         }
-        mixer(ui, host, p, camera, layout, grid, &wires, id);
         for (k, &at) in sums.iter().enumerate() {
             let hit = Rect::from_center_size(at, Vec2::splat(14.0 * s));
             ui.interact(hit, id.with(("sum", k)), Sense::hover())
@@ -791,16 +1179,29 @@ fn draw_chain(
         }
     }
 
+    if live {
+        mixer(
+            ui,
+            host,
+            p,
+            scene,
+            own,
+            &wires,
+            answers && dragging.is_none(),
+            id,
+        );
+    }
+
     // The tile being dragged follows the pointer; letting go over a cell moves it there.
     if let Some(from) = dragging {
         let released = ui.input(|i| i.pointer.any_released());
-        if let (Some(at), Some(block)) = (pointer, grid.get(from.0, from.1)) {
-            let size = camera.r(layout.cell(grid, from.0, from.1)).size();
+        if let (Some(at), Some(block)) = (pointer, own.get(from.0, from.1)) {
+            let size = vec2(block.kind.width().units(), 1.0) * UNIT * s;
             let ghost = Rect::from_center_size(at, size);
             let mut gp = ui
                 .ctx()
                 .layer_painter(egui::LayerId::new(egui::Order::Tooltip, id.with("ghost")));
-            gp.multiply_opacity(0.85);
+            gp.multiply_opacity(0.6);
             let item = Item::Block(block);
             pick(host, item);
             let on = face_of(item, host)
@@ -814,12 +1215,14 @@ fn draw_chain(
                 item,
                 on,
                 false,
-                grid.ports(block).is_some(),
+                own.ports(block).is_some(),
             );
         }
         if released || !live {
             ui.data_mut(|d| d.remove::<(usize, usize)>(drag_id));
-            if let (Some(to), true) = (drop_on, released) {
+            if let (Some(open), true) = (scene.open, released) {
+                changed = Some(open.grid);
+            } else if let (Some(to), true) = (drop_on, released) {
                 let mut g = *grid;
                 if g.move_block(from, to) {
                     changed = Some(g);
@@ -830,160 +1233,443 @@ fn draw_chain(
     changed
 }
 
-/// A small button at `center` (chain units), `size` screen pixels wide.
-fn small_button(
-    ui: &mut Ui,
-    p: &Painter,
-    camera: &Camera,
-    center: Pos2,
-    size: Vec2,
-    id: Id,
-    label: &str,
-) -> bool {
-    let rect = Rect::from_center_size(camera.p(center), size);
-    label_button(ui, p, rect, id, label, FontId::proportional(10.0))
+/// Every place a block can be added, in chain units: an empty stretch of a row has one, and so does
+/// each wire between two blocks, on each side of the branches that meet it. Under each block, one
+/// more for a branch.
+fn pluses(layout: &Layout, grid: &Grid) -> Vec<(Pos2, Spot)> {
+    let mut all = Vec::new();
+    for row in 0..grid.rows() {
+        let Some(span) = grid.span(row) else { continue };
+        let (first, last) = (span.first as usize, span.last as usize);
+        let y = layout.row_top(row) + UNIT / 2.0;
+        let empty = |c: usize| (first..=last).contains(&c) && grid.is_empty(row, c);
+        for col in (first..=last).filter(|&c| empty(c) && (c == first || !empty(c - 1))) {
+            let end = (col..=last).take_while(|&c| empty(c)).last().unwrap_or(col);
+            let col = (col + end) / 2;
+            let (x, w) = layout.cols[col];
+            all.push((pos2(x + w / 2.0, y), Spot::Cell { row, col }));
+        }
+        for (col, gap) in layout.gaps.iter().enumerate() {
+            if !(first..=last + 1).contains(&col) {
+                continue;
+            }
+            let (before, after) = (col > first && empty(col - 1), empty(col));
+            let mut wire = |x: f32, node| all.push((pos2(x, y), Spot::Wire { row, col, node }));
+            if row > 0 {
+                // A branch's ends are inside where it leaves the main row and comes back.
+                if !before && !after {
+                    let node = match col {
+                        c if c == first => Node::AfterSplit,
+                        c if c == last + 1 => Node::BeforeMerge,
+                        _ => Node::Between,
+                    };
+                    let x = if node == Node::Between {
+                        (gap.from + gap.to) / 2.0
+                    } else {
+                        gap.plus(node)
+                    };
+                    wire(x, node);
+                }
+                continue;
+            }
+            if gap.merge.is_some() && !before {
+                wire(gap.plus(Node::BeforeMerge), Node::BeforeMerge);
+            }
+            // A Split's branches leave from the block itself.
+            let split = col > 0 && grid.has_split_branch(col - 1);
+            if !(split || before && gap.merge.is_none() || after && gap.split.is_none()) {
+                wire(gap.plus(Node::Between), Node::Between);
+            }
+            if gap.split.is_some() && !after {
+                wire(gap.plus(Node::AfterSplit), Node::AfterSplit);
+            }
+        }
+        for col in first..=last {
+            if grid
+                .get(row, col)
+                .is_some_and(|b| b.kind != BlockKind::Split)
+            {
+                let (x, w) = layout.cols[col];
+                let at = pos2(x + w / 2.0, layout.row_top(row) + UNIT + PLUS_DROP);
+                all.push((at, Spot::Below { row, col }));
+            }
+        }
+    }
+    all
 }
 
-/// Columns and branches: − under an empty column, + COLUMN and + BRANCH under the grid, and
-/// on each branch ‹ › to move where it splits off and merges back, × to take an empty one out.
-fn edit_grid(
-    ui: &mut Ui,
-    p: &Painter,
-    camera: &Camera,
-    layout: &Layout,
-    grid: &Grid,
-    id: Id,
-) -> Option<Grid> {
-    let try_edit = |edit: &dyn Fn(&mut Grid) -> bool| {
-        let mut g = *grid;
-        edit(&mut g).then_some(g)
+fn draw_plus(p: &Painter, c: Pos2, s: f32, colour: egui::Color32, hot: bool) {
+    let r = (PLUS * s).max(6.5) * if hot { 1.35 } else { 1.0 };
+    let (fill, ink) = if hot {
+        (ACCENT, egui::Color32::BLACK)
+    } else {
+        (egui::Color32::BLACK, colour)
     };
+    p.circle(c, r, fill, Stroke::new(1.2_f32, colour));
+    let (u, stroke) = (r * 0.5, Stroke::new(1.4_f32, ink));
+    p.line_segment([c - vec2(u, 0.0), c + vec2(u, 0.0)], stroke);
+    p.line_segment([c - vec2(0.0, u), c + vec2(0.0, u)], stroke);
+}
+
+/// Where a block is about to go: its outline and its texts as grey bars, breathing.
+fn draw_placeholder(ui: &Ui, p: &Painter, rect: Rect, s: f32) {
+    let breath = (ui.input(|i| i.time) * 4.0).sin() as f32;
+    ui.ctx().request_repaint();
+    let corner = CornerRadius::same((6.0 * s) as u8);
+    p.rect_filled(rect, corner, egui::Color32::BLACK);
+    p.rect_filled(rect, corner, ACCENT.gamma_multiply(0.09 + 0.03 * breath));
+    let mut outline = Vec::new();
+    let round = RoundedRect::new(rect.shrink(1.0), 6.0 * s);
+    path::rounded_rectangle(&mut outline, round);
+    outline.extend(outline.first().copied());
+    let stroke = Stroke::new(1.5_f32, ACCENT);
+    p.extend(Shape::dashed_line(&outline, stroke, 5.0 * s, 4.0 * s));
+    let grey = WHITE.gamma_multiply(0.16 + 0.06 * breath);
+    let (pad, h) = (9.0 * s, 7.0 * s);
+    for (y, w) in [(rect.top() + pad, 0.45), (rect.bottom() - pad - h, 0.6)] {
+        let bar = Rect::from_min_size(
+            pos2(rect.left() + pad, y),
+            vec2((rect.width() - 2.0 * pad).max(0.0) * w, h),
+        );
+        p.rect_filled(bar, CornerRadius::same(2), grey);
+    }
+    p.circle_filled(
+        pos2(rect.right() - pad - h / 2.0, rect.top() + pad + h / 2.0),
+        h / 2.0,
+        grey,
+    );
+}
+
+/// The + at `at`, hidden until the pointer comes near; resting on it opens its room, and then the
+/// whole placeholder answers. Returns what was chosen in its menu: a
+/// block, or `None` for a branch with nothing in it.
+#[allow(clippy::too_many_arguments)]
+fn add_here(
+    ui: &mut Ui,
+    host: &dyn Host,
+    p: &Painter,
+    at: Pos2,
+    scene: &Scene,
+    grid: &Grid,
+    spot: Spot,
+    id: Id,
+) -> Option<Option<(BlockKind, usize)>> {
+    let s = scene.camera.scale;
+    let open_id = id.with("open");
+    let id = id.with(("plus", spot));
+    let below = matches!(spot, Spot::Below { .. });
+    let main = matches!(spot, Spot::Cell { row: 0, .. } | Spot::Wire { row: 0, .. });
+    let blocks = BlockKind::ALL
+        .into_iter()
+        .any(|kind| grid.free_copy(kind).is_some());
+    let mut trial = *grid;
+    let refused = if !trial.insert(None, spot) {
+        Some(if below {
+            "The chain is full: 4 rows at most"
+        } else {
+            "The chain is full: 8 columns at most"
+        })
+    } else if !blocks && !below {
+        Some("Every block is already in the chain")
+    } else {
+        None
+    };
+    let mut hit = Rect::from_center_size(at, Vec2::splat((28.0 * s).max(20.0)));
+    if let Spot::Cell { row, col } = spot {
+        hit = scene.camera.r(scene.layout.cell(grid, row, col));
+    }
+    if let Some(open) = scene.open {
+        let (layout, camera) = &scene.settled;
+        hit = hit.union(camera.r(layout.cell(&open.grid, open.cell.0, open.cell.1)));
+    }
+    let sense = if refused.is_none() {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let mut response = ui.interact(hit, id, sense);
+    let menu = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    if scene.open.is_some() {
+        if !menu && !response.clicked() && !ui.rect_contains_pointer(hit) {
+            ui.data_mut(|d| d.remove::<Spot>(open_id));
+        }
+    } else {
+        // Only a pointer that came to rest there: not one on its way past, nor a still one that the
+        // chain slid under.
+        let rests = refused.is_none() && response.hovered() && scene.k == 1.0;
+        let (still, since) = ui.input(|i| {
+            let still = i.pointer.time_since_last_movement();
+            (still, i.time - f64::from(still))
+        });
+        if rests && since > scene.stops {
+            let left = (OPEN_AFTER - still).max(0.0);
+            ui.ctx().request_repaint_after_secs(left);
+        }
+        if rests && since > scene.stops && still >= OPEN_AFTER || response.clicked() {
+            ui.data_mut(|d| d.insert_temp(open_id, spot));
+            ui.ctx().request_repaint();
+        }
+        let around = Rect::from_center_size(at, Vec2::splat(PLUS_NEAR * s * 2.0));
+        let near = ui.rect_contains_pointer(around);
+        let shown = ui.ctx().animate_bool(id.with("near"), near);
+        if shown > 0.0 {
+            let mut p = p.clone();
+            p.multiply_opacity(shown);
+            let colour = if refused.is_some() { OFF } else { GREY };
+            draw_plus(&p, at, s, colour, false);
+        }
+    }
+    if let Some(why) = refused {
+        response = response.on_hover_text(why);
+    }
+    egui::Popup::menu(&response)
+        .show(|ui| {
+            let picked = block_menu(ui, host, grid, None, main).map(Some);
+            if below && ui.button("Dry signal").clicked() {
+                ui.close();
+                return Some(None);
+            }
+            picked
+        })?
+        .inner
+}
+
+/// After a change from `old` to `new`, the level and pan of each branch follow it to its new row; a
+/// new branch starts from the defaults.
+fn keep_paths(host: &mut dyn Host, old: &Grid, new: &Grid) {
+    let from = new.rows_from(old);
+    for binding in [Binding::PathLevel, Binding::PathPan] {
+        let was: [f32; amp_ui::grid::MAX_ROWS] =
+            std::array::from_fn(|r| host.value(binding(r as u8)));
+        for (row, from) in from.into_iter().enumerate() {
+            let b = binding(row as u8);
+            let value = from.map_or(b.default_travel(), |r| was[r]);
+            if value != was[row] {
+                gesture(host, b, value);
+            }
+        }
+    }
+}
+
+/// The branches' own controls: a dot at each corner, dragged sideways to move where the branch
+/// splits off or merges back, and × on one with nothing in it.
+fn edit_branches(ui: &mut Ui, p: &Painter, scene: &Scene, id: Id) -> Option<Grid> {
+    let (camera, layout, grid) = (&scene.camera, &scene.layout, &scene.grid);
+    let s = camera.scale;
     let mut changed = None;
-    let below = layout.rows_bottom() + 16.0;
-    let small = vec2(20.0, 18.0);
-    for (c, &(x, w)) in layout.cols.iter().enumerate() {
-        let empty = (0..grid.rows()).all(|r| grid.is_empty(r, c));
-        if empty && grid.cols() > 1 {
-            let at = pos2(x + w / 2.0, below);
-            if small_button(ui, p, camera, at, small, id.with(("col-", c)), "−") {
-                changed = try_edit(&|g| g.remove_col(c));
-            }
-        }
-    }
-    let last = layout
-        .cols
-        .last()
-        .map_or(layout.input.right(), |&(x, w)| x + w);
-    let wide = vec2(84.0, 20.0);
-    if grid.cols() < amp_ui::grid::MAX_COLS {
-        let at = pos2(last + WIRE / 2.0, below + 26.0);
-        if small_button(ui, p, camera, at, wide, id.with("col+"), "+ COLUMN") {
-            changed = try_edit(&|g| g.insert_col(Some(g.cols() - 1)));
-        }
-    }
-    if grid.rows() < amp_ui::grid::MAX_ROWS {
-        let at = pos2(layout.input.left() + 50.0, below + 26.0);
-        if small_button(ui, p, camera, at, wide, id.with("row+"), "+ BRANCH") {
-            // Over every column before a reverb at the end, so that it hears both paths.
-            let end = grid
-                .last_reverb()
-                .and_then(|id| grid.position(id))
-                .map_or(grid.cols(), |(_, c)| c);
-            if end > 0 {
-                let span = Span {
-                    first: 0,
-                    last: end as u8 - 1,
-                };
-                changed = try_edit(&|g| g.add_branch(span));
-            }
-        }
-    }
     for r in 1..grid.rows() {
         let Some(span) = grid.span(r) else { continue };
-        let (x0, _) = layout.cols[span.first as usize];
-        let (x1, w1) = layout.cols[span.last as usize];
-        let (a, b) = (x0 - WIRE / 2.0, x1 + w1 + WIRE / 2.0);
-        let gap = layout.row_top(r) - ROW_GAP / 2.0;
-        let moves = [
-            (a, -1, 0, "‹"),
-            (a, 1, 0, "›"),
-            (b, -1, 1, "‹"),
-            (b, 1, 1, "›"),
-        ];
-        for (k, &(x, step, end, label)) in moves.iter().enumerate() {
-            let at = pos2(x + step as f32 * 13.0, gap);
-            if small_button(ui, p, camera, at, small, id.with(("span", r, k)), label) {
-                let mut next = span;
-                let field = if end == 0 {
-                    &mut next.first
+        let (first, last) = (span.first as usize, span.last as usize);
+        let y = layout.row_top(r) + UNIT / 2.0;
+        let start = layout.gaps[first].split.unwrap_or_default();
+        let end = layout.gaps[last + 1].merge.unwrap_or_default();
+        for (is_end, x) in [(false, start), (true, end)] {
+            // A Split's branch starts at the Split.
+            if !is_end && first > 0 && grid.has_split_branch(first - 1) {
+                continue;
+            }
+            let c = camera.p(pos2(x, y));
+            let hit = Rect::from_center_size(c, Vec2::splat((16.0 * s).max(14.0)));
+            let response = ui
+                .interact(hit, id.with(("corner", r, is_end)), Sense::drag())
+                .on_hover_text(if is_end {
+                    "Drag to move where the branch merges back"
                 } else {
-                    &mut next.last
-                };
-                *field = field.saturating_add_signed(step);
-                changed = try_edit(&|g| g.set_span(r, next));
+                    "Drag to move where the branch splits off"
+                });
+            let hot = response.hovered() || response.dragged();
+            if hot {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+            p.circle_filled(c, DOT * s * if hot { 1.6 } else { 1.0 }, ACCENT);
+            let Some(at) = response
+                .interact_pointer_pos()
+                .filter(|_| response.dragged())
+            else {
+                continue;
+            };
+            // To the wire nearest the pointer, among those its blocks leave free.
+            let (layout, camera) = &scene.settled;
+            let distance = |k: usize| {
+                let gap = &layout.gaps[k];
+                (camera.p(pos2((gap.from + gap.to) / 2.0, y)).x - at.x).abs()
+            };
+            let here = distance(if is_end { last + 1 } else { first });
+            let best = (0..grid.cols())
+                .filter_map(|c| {
+                    let mut next = span;
+                    *(if is_end {
+                        &mut next.last
+                    } else {
+                        &mut next.first
+                    }) = c as u8;
+                    let mut g = *grid;
+                    let ok = next != span && g.set_span(r, next);
+                    ok.then(|| (distance(if is_end { c + 1 } else { c }), g))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            // The wires move as the branch does: only a clear step, or it would flicker.
+            if let Some((d, g)) = best
+                && d + 20.0 * s < here
+            {
+                changed = Some(g);
             }
         }
-        if (0..grid.cols()).all(|c| grid.is_empty(r, c)) {
-            let at = pos2(a - 16.0, layout.row_top(r) + UNIT / 2.0);
-            if small_button(ui, p, camera, at, small, id.with(("row-", r)), "×") {
-                changed = try_edit(&|g| g.remove_branch(r));
+        let opened =
+            matches!(scene.open, Some(o) if o.cell.0 == r && matches!(o.spot, Spot::Below { .. }));
+        if !opened && (first..=last).all(|c| grid.is_empty(r, c)) {
+            let at = camera.p(pos2(layout.cols[first].0 + 10.0, y - 26.0));
+            p.text(
+                at,
+                Align2::LEFT_CENTER,
+                "DRY",
+                FontId::proportional((9.5 * s).max(8.0)),
+                GREY,
+            );
+            let rect = Rect::from_center_size(at + vec2(36.0 * s.max(0.8), 0.0), Vec2::splat(18.0));
+            let font = FontId::proportional(10.0);
+            if label_button(ui, p, rect, id.with(("row-", r)), "×", font) {
+                let mut g = *grid;
+                if g.remove_branch(r) {
+                    changed = Some(g.tidied());
+                }
             }
         }
     }
     changed
 }
 
-/// Each path's level and pan, in a strip under the grid: the main row's at Out, a branch's
-/// where it merges (its pan counts when it runs on to Out or joins in stereo). A path of a
-/// Split shows the place it ends up, which starts from its own side.
+/// Each row's level and pan, where it comes back: a small knob drawn on the wire, amber once one of
+/// them is set. Under the pointer it opens into the two of them, level over the wire and pan under
+/// it. The main row has its own before Out, while there is a branch to balance it with or once they
+/// are set, and the left path of a Split where it meets the right one again. A path of a Split
+/// shows the place it ends up, which starts from its own side.
 #[allow(clippy::too_many_arguments)]
 fn mixer(
     ui: &mut Ui,
     host: &mut dyn Host,
     p: &Painter,
-    camera: &Camera,
-    layout: &Layout,
-    grid: &Grid,
+    scene: &Scene,
+    own: &Grid,
     wires: &Wires,
+    answers: bool,
     id: Id,
 ) {
-    let y = layout.rows_bottom() + 60.0;
-    let font = FontId::proportional(9.5);
-    for r in 0..grid.rows() {
-        let x = layout.input.left() + 8.0 + r as f32 * 230.0;
-        let name = if r == 0 {
-            "MAIN".to_string()
-        } else {
-            format!("BRANCH {r}")
+    let (camera, layout, grid) = (&scene.camera, &scene.layout, &scene.grid);
+    let s = camera.scale;
+    let ctx = ui.ctx().clone();
+    let after = |col: usize| layout.gaps[col + 1].from + MIX / 2.0;
+    // Each one's row and place on it, its bindings, and the side of a Split it brings back.
+    let mut marks = Vec::new();
+    for (r, path) in grid.rows_from(own).into_iter().enumerate() {
+        // A row just opened has none yet.
+        let (Some(span), Some(path)) = (grid.span(r), path) else {
+            continue;
         };
-        p.text(
-            camera.p(pos2(x, y)),
-            Align2::LEFT_CENTER,
-            name,
-            font.clone(),
-            GREY,
-        );
+        // The main row's acts on it alone where a branch joins it at Out.
+        let x = if r == 0 && layout.gaps[grid.cols()].merge.is_none() {
+            layout.output.left() - MIX / 2.0
+        } else {
+            after(span.last as usize)
+        };
+        let (level, pan) = (Binding::PathLevel(path as u8), Binding::PathPan(path as u8));
+        marks.push((
+            r,
+            x,
+            level,
+            pan,
+            wires.lane(r).map(|l| (true, l)),
+            id.with(("mix", path)),
+        ));
+    }
+    for split in 0..BlockKind::Split.copies() {
+        let Some(end) = wires.left_end(usize::from(split)) else {
+            continue;
+        };
+        let Some(span) = grid.span(usize::from(end.row)) else {
+            continue;
+        };
+        let (level, pan) = (Binding::SplitLeftPathLevel, Binding::SplitLeftPathPan);
+        let right = false;
+        let (x, id) = (after(span.last as usize), id.with(("mix left", split)));
+        marks.push((
+            0,
+            x,
+            level,
+            pan,
+            Some((end.sided, Lane { split, right })),
+            id,
+        ));
+    }
+    for (r, x, level, pan, lane, id) in marks {
         let mut from = 0.0;
-        if let Some(lane) = wires.lane(r) {
+        if let Some((sided, lane)) = lane {
             host.select(BlockId::new(BlockKind::Split, lane.split));
-            if by_side(host) {
+            if sided && by_side(host) {
                 from = amp_core::SplitMode::Sides.home(lane.right);
             }
         }
-        for (k, binding) in [Binding::PathLevel(r as u8), Binding::PathPan(r as u8)]
-            .into_iter()
-            .enumerate()
-        {
-            let center = camera.p(pos2(x + 110.0 + k as f32 * 70.0, y));
-            let rect = Rect::from_center_size(center, vec2(58.0, 18.0));
-            drag_value(ui, host, p, rect, id.with(("mix", r, k)), binding, from);
+        let set = [level, pan]
+            .iter()
+            .any(|&b| host.value(b) != b.default_travel());
+        if level == Binding::PathLevel(0) && own.rows() == 1 && !set {
+            continue;
         }
+        let at = camera.p(pos2(x, layout.row_top(r) + UNIT / 2.0));
+
+        // Open while the pointer is on the mark or on the knobs, or turns one.
+        let hit = Rect::from_center_size(at, Vec2::splat((20.0 * s).max(18.0)));
+        let d = (DIAL * s).max(28.0);
+        // From the wire to a knob's centre, past the two lines of a stereo one.
+        let off = (SIDE + 3.0) * s + d / 2.0;
+        let panel = Rect::from_center_size(at, vec2(d + 8.0, 2.0 * off + d + 2.0 * CAPTION));
+        let was: bool = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        let turning = [level, pan]
+            .iter()
+            .any(|&b| ctx.is_being_dragged(id.with(b)));
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let on = pointer.is_some_and(|q| panel.union(hit).contains(q));
+        let open = answers && (turning || ui.rect_contains_pointer(hit) || was && on);
+        ui.data_mut(|d| d.insert_temp(id, open));
+        let k = ctx.animate_bool_with_time(id.with("open"), open, 0.14);
+
+        let ring = if set || open { ACCENT } else { GREY };
+        let (radius, value) = (MARK * s, host.value(level));
+        p.circle(at, radius, BLACK, Stroke::new(1.3_f32, ring));
+        let tip = at + turn(value) * (radius - 1.5);
+        p.line_segment([at, tip], Stroke::new(1.5_f32, WHITE));
+        if k == 0.0 {
+            continue;
+        }
+        // They come out of the mark, over what is beside it.
+        egui::Area::new(id.with("knobs"))
+            .order(Order::Foreground)
+            .fixed_pos(panel.min)
+            .constrain(false)
+            .show(&ctx, |ui| {
+                ui.allocate_rect(panel, Sense::hover());
+                let mut p = ui.painter().clone();
+                p.multiply_opacity(k);
+                for (side, binding, name) in [(-1.0, level, "VOL"), (1.0, pan, "PAN")] {
+                    let c = at + vec2(0.0, side * off * (0.5 + 0.5 * k));
+                    let rect = Rect::from_center_size(c, Vec2::splat(d));
+                    let id = id.with(binding);
+                    dial(ui, host, &p, rect, id, binding, from, name, side);
+                }
+            });
     }
 }
 
-/// A value dragged sideways; a double click brings it back to its default. A pan is shown as
-/// where it takes a path that starts at `from`.
-fn drag_value(
+/// Which way a knob at `v` (0 to 1) points.
+fn turn(v: f32) -> Vec2 {
+    Vec2::angled((-90.0 - SWEEP / 2.0 + v * SWEEP).to_radians())
+}
+
+/// A knob in outline, dragged up or down, with an arc for how far it is: a level's from its
+/// lowest, a pan's from the centre. Its name is over it or under it (`side`, −1 or 1), or its value
+/// under the pointer and once it is set. A pan is shown as where it takes a path that starts at `from`.
+#[allow(clippy::too_many_arguments)]
+fn dial(
     ui: &mut Ui,
     host: &mut dyn Host,
     p: &Painter,
@@ -991,47 +1677,55 @@ fn drag_value(
     id: Id,
     binding: Binding,
     from: f32,
+    name: &str,
+    side: f32,
 ) {
     let response = ui.interact(rect, id, Sense::click_and_drag());
+    let default = binding.default_travel();
     let mut value = host.value(binding);
     if response.drag_started() {
         host.begin(binding);
     }
     if response.dragged() {
-        value = (value + response.drag_delta().x / 200.0).clamp(0.0, 1.0);
+        value = (value - response.drag_delta().y / DRAG_RANGE).clamp(0.0, 1.0);
         host.set(binding, value);
     }
     if response.drag_stopped() {
         host.end(binding);
     }
     if response.double_clicked() {
-        value = binding.default_travel();
+        value = default;
         gesture(host, binding, value);
     }
-    let edge = if response.hovered() || response.dragged() {
-        ACCENT
-    } else {
-        BORDER
-    };
-    p.rect_stroke(
-        rect,
-        CornerRadius::same(2),
-        Stroke::new(1.0_f32, edge),
-        StrokeKind::Inside,
-    );
+    let busy = response.hovered() || response.dragged();
     let scale = binding.scale();
-    let shown = if matches!(binding, Binding::PathPan(_)) {
-        scale.travel(amp_core::mix::pan_from(from, scale.plain(value)))
+    let (shown, rest) = if matches!(binding, Binding::PathPan(_)) {
+        let place = amp_core::mix::pan_from(from, scale.plain(value));
+        (scale.travel(place), 0.5)
     } else {
-        value
+        (value, 0.0)
     };
-    p.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        scale.format(shown),
-        FontId::monospace(10.0),
-        WHITE,
-    );
+
+    let (c, r) = (rect.center(), rect.width() / 2.0 - 2.0);
+    p.circle_filled(c, r + 2.0, BLACK);
+    let arc = |a: f32, b: f32, stroke: Stroke| {
+        let points = (0..=32).map(|i| c + turn(egui::lerp(a..=b, i as f32 / 32.0)) * r);
+        p.add(Shape::line(points.collect(), stroke));
+    };
+    arc(0.0, 1.0, Stroke::new(2.0_f32, RULE));
+    arc(rest, shown, Stroke::new(2.0_f32, ACCENT));
+    let ring = if busy { ACCENT } else { WHITE };
+    p.circle_stroke(c, r - 4.5, Stroke::new(1.4_f32, ring));
+    let hand = [c + turn(shown) * (r * 0.25), c + turn(shown) * (r - 7.5)];
+    p.line_segment(hand, Stroke::new(1.8_f32, WHITE));
+
+    let text_at = c + vec2(0.0, side * (rect.height() + CAPTION) / 2.0);
+    let (text, font, ink) = if busy || value != default {
+        (scale.format(shown), FontId::monospace(10.0), WHITE)
+    } else {
+        (name.to_owned(), FontId::proportional(9.5), GREY)
+    };
+    p.text(text_at, Align2::CENTER_CENTER, text, font, ink);
 }
 
 /// Lines between two points of the chain, in its units.
@@ -1083,8 +1777,13 @@ fn draw_wires(
     let pen = Pen { p, camera };
     let cols = grid.cols();
     let y_of = |r: usize| layout.row_top(r) + UNIT / 2.0;
-    // The middle of the space before a column, where branches leave and join.
-    let mid = |c: usize| layout.cols.get(c).map_or(layout.output.left(), |c| c.0) - WIRE / 2.0;
+    // Where the main row changes before a column, and where branches leave it and join it.
+    let mid = |c: usize| {
+        let gap = &layout.gaps[c];
+        gap.merge.or(gap.split).unwrap_or((gap.from + gap.to) / 2.0)
+    };
+    let leave = |c: usize| layout.gaps[c].split.unwrap_or(mid(c));
+    let join = |c: usize| layout.gaps[c].merge.unwrap_or(mid(c));
     let left = |r: usize, c: usize| match layout.cols.get(c) {
         None => layout.output.left(),
         Some(&(x, _)) if grid.is_empty(r, c) => x,
@@ -1143,12 +1842,7 @@ fn draw_wires(
                 }
             }
         } else if !wide {
-            arrow(
-                p,
-                camera.p(pos2(start, y)),
-                camera.p(pos2(x - 2.0, y)),
-                Stroke::new(1.3_f32, GREY),
-            );
+            pen.line(&[pos2(start, y), pos2(x, y)], GREY);
         } else if block.is_some_and(|id| id.kind != BlockKind::Split) {
             let at = x - 5.0;
             for side in [-SIDE, SIDE] {
@@ -1208,7 +1902,7 @@ fn draw_wires(
         let Some(span) = grid.span(r) else { continue };
         let (first, last) = (span.first as usize, span.last as usize);
         let yr = y_of(r);
-        let m = mid(first);
+        let m = leave(first);
         if first > 0 && grid.has_split_branch(first - 1) {
             let x = right(0, first - 1);
             let points = [pos2(x, y + SIDE), pos2(m, y + SIDE), pos2(m, yr)];
@@ -1227,7 +1921,7 @@ fn draw_wires(
             pen.line(&[pos2(m, y), pos2(m, yr)], GREY);
             arrive(r, first, m, false);
         }
-        let m = mid(last + 1);
+        let m = join(last + 1);
         if wires.after(r, last) {
             depart(r, last, m - d, &[]);
             pen.line(&[pos2(m - d, yr - SIDE), pos2(m - d, y - SIDE)], ACCENT);
@@ -1371,15 +2065,6 @@ fn mono_stereo(ui: &mut Ui, p: &Painter, center: Pos2, stereo: bool, id: Id) -> 
         }
     }
     picked
-}
-
-fn arrow(p: &Painter, a: Pos2, b: Pos2, stroke: Stroke) {
-    if b.x - a.x < 4.0 {
-        return;
-    }
-    p.line_segment([a, b], stroke);
-    p.line_segment([b, b + vec2(-5.0, -4.0)], stroke);
-    p.line_segment([b, b + vec2(-5.0, 4.0)], stroke);
 }
 
 /// Where a tile's power light and × go: top right and bottom right on a wide tile; on a
@@ -2084,65 +2769,6 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
     }
 }
 
-/// An empty cell: a dashed box with a + that opens the [`block_menu`]. Returns what was
-/// chosen there.
-#[allow(clippy::too_many_arguments)]
-fn empty(
-    ui: &mut Ui,
-    host: &dyn Host,
-    p: &Painter,
-    cell: Rect,
-    grid: &Grid,
-    live: bool,
-    id: Id,
-    main: bool,
-) -> Option<(BlockKind, usize)> {
-    let any = BlockKind::ALL
-        .into_iter()
-        .any(|kind| grid.free_copy(kind).is_some());
-    let response = live.then(|| {
-        let sense = if any { Sense::click() } else { Sense::hover() };
-        ui.interact(cell, id, sense)
-    });
-    let open = response
-        .as_ref()
-        .is_some_and(|r| egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(r)));
-    let colour = if !any {
-        OFF
-    } else if open || response.as_ref().is_some_and(Response::hovered) {
-        ACCENT
-    } else {
-        MUTED
-    };
-    p.extend(egui::Shape::dashed_line(
-        &[
-            cell.left_top(),
-            cell.right_top(),
-            cell.right_bottom(),
-            cell.left_bottom(),
-            cell.left_top(),
-        ],
-        Stroke::new(1.0_f32, if open { ACCENT } else { DIM }),
-        5.0,
-        4.0,
-    ));
-    let c = cell.center();
-    let u = 9.0;
-    let stroke = Stroke::new(1.2_f32, colour);
-    p.line_segment([c - vec2(u, 0.0), c + vec2(u, 0.0)], stroke);
-    p.line_segment([c - vec2(0.0, u), c + vec2(0.0, u)], stroke);
-
-    let hint = if any {
-        "Add a block"
-    } else {
-        "Every block is already in the chain"
-    };
-    let response = response?.on_hover_text(hint);
-    egui::Popup::menu(&response)
-        .show(|ui| block_menu(ui, host, grid, None, main))?
-        .inner
-}
-
 /// The bar over the stage: a hint in the chain view; in the module view, the way back, a map of
 /// the chain, the block's name and the way to its neighbours.
 fn nav_bar(
@@ -2156,26 +2782,15 @@ fn nav_bar(
 ) {
     let p = ui.painter_at(nav);
     let y = nav.center().y;
-    p.line_segment(
-        [nav.left_bottom(), nav.right_bottom()],
-        Stroke::new(1.0_f32, RULE),
-    );
-    if t < 1.0 {
-        let mut p = p.clone();
-        p.multiply_opacity(1.0 - t);
-        p.text(
-            pos2(nav.left(), y),
-            Align2::LEFT_CENTER,
-            "CHAIN  ·  click a block to edit it, drag it to move it, right-click to swap it",
-            FontId::proportional(11.0),
-            GREY,
-        );
-    }
     let Some(item) = view.focus.filter(|_| t > 0.0) else {
         return;
     };
     let mut p = p;
     p.multiply_opacity(t);
+    p.line_segment(
+        [nav.left_bottom(), nav.right_bottom()],
+        Stroke::new(1.0_f32, RULE),
+    );
     let font = FontId::proportional(11.0);
     let back = Rect::from_min_size(pos2(nav.left(), y - 14.0), vec2(84.0, 28.0));
     if label_button(ui, &p, back, id.with("back"), "‹  CHAIN", font.clone()) {
@@ -2256,5 +2871,59 @@ mod tests {
         }
         let reach = mesh.vertices.iter().map(|v| v.pos.y).fold(0.0, f32::max);
         assert!((reach - 5.0).abs() < 0.5, "{reach}");
+    }
+
+    /// Drive, amp and cab on the main row, a delay in parallel with the amp.
+    fn example() -> Grid {
+        let mut g = Grid::decode("g1;3;io;o0,a0,s0").expect("a grid");
+        let delay = BlockId::new(BlockKind::Delay, 0);
+        assert!(g.insert(Some(delay), Spot::Below { row: 0, col: 1 }));
+        g
+    }
+
+    #[test]
+    fn a_move_starts_from_what_is_on_screen() {
+        let old = example();
+        let was = Layout::new(&old);
+        for (_, spot) in pluses(&was, &old) {
+            let mut new = old;
+            assert!(new.insert(None, spot), "{spot:?}");
+            // There and back: every block starts where it was, and no wire runs backwards.
+            for (a, b) in [(old, new), (new, old)] {
+                let (from, to) = (Layout::new(&a), Layout::new(&b));
+                let start = from.aligned(&a, &b, &to, None);
+                for item in items(&old) {
+                    assert_eq!(
+                        start.rect(&b, item),
+                        from.rect(&a, item),
+                        "{spot:?} {item:?}"
+                    );
+                }
+                for gap in &start.gaps {
+                    let split = gap.split.unwrap_or(gap.to);
+                    let merge = gap.merge.unwrap_or(gap.from);
+                    assert!(
+                        gap.from <= merge && merge <= split && split <= gap.to,
+                        "{spot:?}"
+                    );
+                }
+                let end = start.towards(&to, 1.0);
+                assert_eq!((end.cols, end.tops), (to.cols, to.tops), "{spot:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_dragged_block_opens_a_column_and_leaves_the_others_theirs() {
+        let old = example();
+        let mut new = old;
+        let spot = Spot::Wire {
+            row: 0,
+            col: 3,
+            node: Node::Between,
+        };
+        assert!(new.relocate((0, 0), spot));
+        let moving = Some(BlockId::new(BlockKind::Overdrive, 0));
+        assert_eq!(cols_from(&new, &old, moving), [Some(1), Some(2), None]);
     }
 }

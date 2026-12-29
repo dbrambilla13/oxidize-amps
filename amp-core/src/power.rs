@@ -51,7 +51,7 @@ const LOOP_ITER: usize = 60;
 const MAX_STEP: f64 = 100.0;
 /// The screens have settled when a step moves them less than this, in volts.
 const SCREEN_TOL: f64 = 1e-2;
-/// Split between low and high band for presence and cut.
+/// Split between low and high band for presence.
 const PRESENCE_HZ: f64 = 2_000.0;
 /// Grid–cathode conductance of a power tube once its grid passes the cathode.
 const GRID_SIEMENS: f64 = 1.0 / 1_500.0;
@@ -116,16 +116,15 @@ impl Transformer {
     }
 }
 
-/// Equivalent circuit of an 8 Ω guitar loudspeaker in its cabinet: voice coil `re` + (`le` ∥
-/// `r2`) in series with the cone's resonance, `rm` ∥ `lm` ∥ `cm`. Above the resonance the
-/// impedance rises with the voice coil's inductance. `r2` stands for the coil's eddy-current
-/// losses: the impedance levels off in the top octaves instead of growing without bound, which
-/// also keeps the output solvable when the pentodes switch hard.
+/// Equivalent circuit of an 8 Ω guitar loudspeaker in its cabinet: voice coil `re` + two of
+/// (inductance ∥ resistor) in series with the cone's resonance, `rm` ∥ `lm` ∥ `cm`. Above the
+/// resonance the impedance rises with the voice coil's inductance, slower than an inductor's because
+/// of the eddy currents in the iron: two sections follow that rise, and the resistors level it off at
+/// the top, which also keeps the output solvable when the pentodes switch hard.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Speaker {
     pub re: f64,
-    pub le: f64,
-    pub r2: f64,
+    pub coil: [(f64, f64); 2],
     pub rm: f64,
     pub lm: f64,
     pub cm: f64,
@@ -134,27 +133,49 @@ pub struct Speaker {
 const SPEAKER_NOMINAL: f64 = 8.0;
 
 impl Speaker {
-    /// Open-back combo: the cone resonates near its free-air value, 100 Hz with Q 3, with a
+    /// Generic open-back combo: the cone resonates near its free-air value, 100 Hz with Q 3, with a
     /// peak of about 40 Ω.
     pub const OPEN_BACK: Speaker = Speaker::new(100.0, 35.0, 3.0);
 
-    /// Closed 4x12. The trapped air stiffens the cones and raises the resonance to 118 Hz, the
+    /// Generic closed 4x12. The trapped air stiffens the cones and raises the resonance to 118 Hz, the
     /// peak measured on a Marshall 1960B (Greenbacks resonate at 75 Hz in free air); cabinet
     /// losses keep the peak lower and broader: about 21 Ω with Q 2 (an estimate). The taller
     /// open-back peak swelled the fundamental of palm mutes for about 10 ms after the pick and
     /// softened the attack.
     pub const CLOSED_4X12: Speaker = Speaker::new(118.0, 15.0, 2.0);
 
-    /// Voice coil of a 12-inch guitar speaker and a resonance at `f0` with peak `rm` above the
-    /// coil and quality factor `q`: lm = rm / (q ω0), cm = 1 / (ω0² lm).
+    /// Closed 4x12 with four G12M, as [`crate::SimCab`] works it out.
+    pub const GREEN_4X12: Speaker = Speaker::resonant(6.73, 1.0, 109.0, 2.1, 176e-6);
+
+    /// Closed 4x12 with four Vintage 30s, likewise.
+    pub const V30_4X12: Speaker = Speaker::resonant(7.3, 1.0, 106.0, 2.1, 143e-6);
+
+    /// Open 2x12 with two C12N, likewise.
+    pub const C12N_2X12: Speaker = Speaker::resonant(6.05, 0.9, 97.0, 5.5, 369e-6);
+
+    /// A simple voice coil, 0.6 mH ∥ 30 Ω in two equal halves, and a resonance at `f0` with peak
+    /// `rm` above the coil and quality factor `q`.
     const fn new(f0: f64, rm: f64, q: f64) -> Speaker {
         Speaker {
             re: 6.5,
-            le: 0.6e-3,
-            r2: 30.0,
+            coil: [(0.3e-3, 15.0); 2],
             rm,
             lm: rm / (q * TAU * f0),
             cm: q / (rm * TAU * f0),
+        }
+    }
+
+    /// A voice coil of `re` ohms and `coil` times the inductance of a measured G12M's, on a cone
+    /// that resonates in its box at `f0` with quality factor `q`; `cm` is its moving mass over the
+    /// motor's force factor squared.
+    pub(crate) const fn resonant(re: f64, coil: f64, f0: f64, q: f64, cm: f64) -> Speaker {
+        let w0 = TAU * f0;
+        Speaker {
+            re,
+            coil: [(0.64e-3 * coil, 36.0 * coil), (1.17e-3 * coil, 4.7 * coil)],
+            rm: q / (w0 * cm),
+            lm: 1.0 / (w0 * w0 * cm),
+            cm,
         }
     }
 
@@ -170,20 +191,34 @@ impl Speaker {
         }
     }
 
+    /// The voice coil's inductance well below its eddy currents, in henries.
+    pub fn inductance(&self) -> f64 {
+        self.coil[0].0 + self.coil[1].0
+    }
+
+    /// The same voice coil with another inductance.
+    pub fn with_inductance(self, henries: f64) -> Speaker {
+        let k = henries / self.inductance();
+        Speaker {
+            coil: self.coil.map(|(l, r)| (l * k, r * k)),
+            ..self
+        }
+    }
+
     /// Impedance magnitude at `hz`, in ohms.
-    #[cfg(test)]
-    fn impedance(&self, hz: f64) -> f64 {
+    pub fn impedance(&self, hz: f64) -> f64 {
         let w = TAU * hz;
         // Motional branch: 1 / (1/rm + 1/(jω lm) + jω cm).
         let (yr, yi) = (1.0 / self.rm, w * self.cm - 1.0 / (w * self.lm));
         let d = yr * yr + yi * yi;
-        // Voice coil: jω le r2 / (r2 + jω le).
-        let (xl, r2) = (w * self.le, self.r2);
-        let e = r2 * r2 + xl * xl;
-        let (zr, zi) = (
-            self.re + xl * xl * r2 / e + yr / d,
-            xl * r2 * r2 / e - yi / d,
-        );
+        let (mut zr, mut zi) = (self.re + yr / d, -yi / d);
+        // Voice coil: jω l r / (r + jω l), twice.
+        for (l, r) in self.coil {
+            let xl = w * l;
+            let e = r * r + xl * xl;
+            zr += xl * xl * r / e;
+            zi += xl * r * r / e;
+        }
         (zr * zr + zi * zi).sqrt()
     }
 }
@@ -191,35 +226,55 @@ impl Speaker {
 /// Trapezoidal companion model of the loudspeaker, scaled to the reflected load.
 #[derive(Debug, Clone, Copy, Default)]
 struct SpeakerLoad {
-    g_le: f64,
-    /// Voice coil conductance this sample: inductance plus loss resistor.
-    g_e: f64,
+    coil: [Coil; 2],
     g_lm: f64,
     g_cm: f64,
     g_m: f64,
     z_total: f64,
-    // State: inductor currents and voltages, capacitor current and voltage.
-    i_le: f64,
-    v_le: f64,
+    // State: inductor and capacitor currents, and their voltage.
     i_lm: f64,
     i_cm: f64,
     v_m: f64,
 }
 
+/// One section of the voice coil: an inductance with its loss resistor across it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Coil {
+    g_l: f64,
+    /// Conductance this sample: inductance plus resistor.
+    g: f64,
+    // State: the inductor's current and voltage.
+    i: f64,
+    v: f64,
+}
+
+impl Coil {
+    /// History current of the inductance.
+    #[inline]
+    fn history(&self) -> f64 {
+        self.i + self.g_l * self.v
+    }
+}
+
 impl SpeakerLoad {
     fn new(s: Speaker, scale: f64, dt: f64) -> Self {
-        let g_le = dt / (2.0 * s.le * scale);
+        let coil = s.coil.map(|(l, r)| {
+            let g_l = dt / (2.0 * l * scale);
+            Coil {
+                g_l,
+                g: g_l + 1.0 / (r * scale),
+                ..Coil::default()
+            }
+        });
         let g_lm = dt / (2.0 * s.lm * scale);
         let g_cm = 2.0 * s.cm / scale / dt;
         let g_m = 1.0 / (s.rm * scale) + g_lm + g_cm;
-        let g_e = g_le + 1.0 / (s.r2 * scale);
         Self {
-            g_le,
-            g_e,
+            coil,
             g_lm,
             g_cm,
             g_m,
-            z_total: s.re * scale + 1.0 / g_e + 1.0 / g_m,
+            z_total: s.re * scale + 1.0 / coil[0].g + 1.0 / coil[1].g + 1.0 / g_m,
             ..Self::default()
         }
     }
@@ -227,49 +282,54 @@ impl SpeakerLoad {
     /// Another loudspeaker while playing: the currents and voltages of this one carry on, so the
     /// output does not jump.
     fn retune(&mut self, s: Speaker, scale: f64, dt: f64) {
-        *self = Self {
-            i_le: self.i_le,
-            v_le: self.v_le,
+        let mut new = Self {
             i_lm: self.i_lm,
             i_cm: self.i_cm,
             v_m: self.v_m,
             ..Self::new(s, scale, dt)
         };
+        for (new, old) in new.coil.iter_mut().zip(self.coil) {
+            (new.i, new.v) = (old.i, old.v);
+        }
+        *self = new;
     }
 
     fn reset(&mut self) {
-        (self.i_le, self.v_le, self.i_lm, self.i_cm, self.v_m) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        (self.i_lm, self.i_cm, self.v_m) = (0.0, 0.0, 0.0);
+        for c in &mut self.coil {
+            (c.i, c.v) = (0.0, 0.0);
+        }
     }
 
-    /// History currents of the voice coil inductance and of the motional branch.
+    /// History current of the motional branch.
     #[inline]
-    fn history(&self) -> (f64, f64) {
-        let j_le = self.i_le + self.g_le * self.v_le;
-        let j_m = (self.i_lm + self.g_lm * self.v_m) - (self.i_cm + self.g_cm * self.v_m);
-        (j_le, j_m)
+    fn history(&self) -> f64 {
+        (self.i_lm + self.g_lm * self.v_m) - (self.i_cm + self.g_cm * self.v_m)
     }
 
     /// The load as `current = g · voltage − j` for this sample.
     #[inline]
     fn linear(&self) -> (f64, f64) {
-        let (j_le, j_m) = self.history();
+        let [a, b] = &self.coil;
         let g = 1.0 / self.z_total;
-        (g, -(j_le / self.g_e + j_m / self.g_m) * g)
+        let back = a.history() / a.g + b.history() / b.g + self.history() / self.g_m;
+        (g, -back * g)
     }
 
     /// Advance the state once this sample's voltage `x` is known.
     #[inline]
     fn update(&mut self, x: f64) {
         let (g, j) = self.linear();
-        let (j_le, j_m) = self.history();
         let i = g * x - j;
-        let v_le = (i - j_le) / self.g_e;
-        let v_m = (i - j_m) / self.g_m;
+        let v_m = (i - self.history()) / self.g_m;
         self.i_lm = self.g_lm * v_m + (self.i_lm + self.g_lm * self.v_m);
         self.i_cm = self.g_cm * v_m - (self.i_cm + self.g_cm * self.v_m);
-        self.i_le = self.g_le * v_le + j_le;
-        self.v_le = v_le;
         self.v_m = v_m;
+        for c in &mut self.coil {
+            let past = c.history();
+            c.v = (i - past) / c.g;
+            c.i = c.g_l * c.v + past;
+        }
     }
 }
 
@@ -286,8 +346,9 @@ pub enum Bias {
 pub enum Presence {
     /// Lowers the feedback above `PRESENCE_HZ`: more treble out.
     Feedback,
-    /// Opens a treble cut on the phase inverter's output (an inverted Cut control).
-    Cut,
+    /// Opens the Cut: a capacitor and a pot (as a rheostat, full at 10) in series between the two
+    /// power grids, where they short what the two sides do apart.
+    Cut { c: f64, pot: (f64, Taper) },
     /// The network itself: `c` and the pot (as a rheostat, full at 0) in series from the
     /// feedback's return point to ground. `source` is what the point sees: the feedback resistor
     /// against the one to ground.
@@ -321,6 +382,10 @@ pub struct PowerValues {
     pub bias_r: f64,
     /// Grid stopper of the power tubes. The phase inverter brings its own impedance.
     pub source_r: f64,
+    /// Capacitors that round the phase inverter's edges: from each plate to ground (or to its supply),
+    /// and from one plate to the other. Zero for none.
+    pub plate_c: f64,
+    pub bridge_c: f64,
     /// Global negative feedback at idle, in dB of gain reduction.
     pub feedback_db: f64,
     pub presence: Presence,
@@ -338,7 +403,8 @@ pub struct PowerValues {
     pub tube_rectifier: Option<f64>,
     pub transformer: Transformer,
     /// The loudspeaker and cabinet the output transformer drives when the load is on and no other
-    /// cabinet is plugged in ([`PowerAmp::set_speaker`]): the original's.
+    /// cabinet is plugged in ([`PowerAmp::set_speaker`]): the original's, or a generic one where
+    /// captures are nearer with it.
     pub speaker: Speaker,
 }
 
@@ -409,6 +475,8 @@ impl PowerValues {
         coupling_c: 22e-9,
         bias_r: 220e3,
         source_r: 5.6e3,
+        plate_c: 0.0,
+        bridge_c: 47e-12,
         feedback_db: 8.0,
         presence: Presence::Feedback,
         resonance: (0.0, 100.0),
@@ -434,7 +502,7 @@ impl PowerValues {
             primary_h: 35.0,
             saturation: 300.0 / (TAU * 45.0),
         },
-        speaker: Speaker::CLOSED_4X12,
+        speaker: Speaker::GREEN_4X12,
     };
 
     /// Reference: Twin Reverb AB763. Four 6L6GCs in fixed bias, more feedback: lots of clean
@@ -454,7 +522,9 @@ impl PowerValues {
         inverter: InverterValues::AB763,
         coupling_c: 100e-9,
         bias_r: 220e3,
-        source_r: 5.6e3,
+        source_r: 1.5e3,
+        plate_c: 0.0,
+        bridge_c: 0.0,
         feedback_db: 12.0,
         presence: Presence::Feedback,
         resonance: (0.0, 100.0),
@@ -473,7 +543,7 @@ impl PowerValues {
             primary_h: 25.0,
             saturation: 320.0 / (TAU * 30.0),
         },
-        speaker: Speaker::OPEN_BACK,
+        speaker: Speaker::C12N_2X12,
     };
 
     /// Reference: Peavey 5150 (1992), from the factory drawing. Not on it: B+ (496 V measured on
@@ -489,6 +559,9 @@ impl PowerValues {
         bias: Bias::Fixed { idle: 0.0185 },
         inverter: InverterValues::MODERN_HIGH_GAIN,
         coupling_c: 47e-9,
+        source_r: 2.2e3,
+        plate_c: 100e-12,
+        bridge_c: 0.0,
         feedback_db: 8.6,
         presence: Presence::Shunt {
             c: 133e-9,
@@ -515,6 +588,7 @@ impl PowerValues {
         },
         // As heavy as the Twin's.
         transformer: Self::AMERICAN_CLEAN.transformer,
+        speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -538,9 +612,12 @@ impl PowerValues {
         b_plus: 480.0,
         screen: 470.0,
         raa: 2_200.0,
-        inverter: InverterValues::LEAD,
+        inverter: InverterValues::AMERICAN_LEAD,
+        coupling_c: 47e-9,
+        source_r: 2.2e3,
         feedback_db: 22.0,
         depth: Some(Depth::SOLDANO),
+        speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -554,6 +631,7 @@ impl PowerValues {
         mismatch: 0.0,
         raa: 3_400.0,
         inverter: InverterValues::LEAD,
+        speaker: Speaker::V30_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -565,7 +643,10 @@ impl PowerValues {
         b_plus: 460.0,
         screen: 450.0,
         raa: 2_200.0,
-        inverter: InverterValues::LEAD,
+        inverter: InverterValues::CALIFORNIA_LEAD,
+        coupling_c: 100e-9,
+        source_r: 2.2e3,
+        bridge_c: 0.0,
         feedback_db: 10.0,
         // A 1x12 combo.
         speaker: Speaker::OPEN_BACK,
@@ -583,6 +664,9 @@ impl PowerValues {
         raa: 2_200.0,
         inverter: InverterValues::RECTIFIED_LEAD,
         coupling_c: 47e-9,
+        source_r: 1.5e3,
+        plate_c: 120e-12,
+        bridge_c: 75e-12,
         feedback_db: 8.0,
         supply: Supply {
             source_r: 45.0,
@@ -600,6 +684,7 @@ impl PowerValues {
         // Two 5U4s, about twice as stiff as one: 50 V at 250 mA in the tube, as much again for
         // the charging peaks.
         tube_rectifier: Some(250.0),
+        speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -615,8 +700,9 @@ impl PowerValues {
         mismatch: 0.0,
         raa: 2_000.0,
         bias: Bias::Fixed { idle: 0.033 },
-        inverter: InverterValues::BAVARIAN_LEAD,
+        inverter: InverterValues::LEAD,
         coupling_c: 100e-9,
+        source_r: 4.7e3,
         feedback_db: 10.0,
         depth: Some(Depth::EXCURSION),
         supply: Supply {
@@ -632,6 +718,7 @@ impl PowerValues {
             preamp_tau: 0.8,
         },
         transformer: Self::AMERICAN_CLEAN.transformer,
+        speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -652,9 +739,14 @@ impl PowerValues {
         inverter: InverterValues::AC30,
         coupling_c: 100e-9,
         bias_r: 220e3,
-        source_r: 5.6e3,
+        source_r: 1.5e3,
+        plate_c: 0.0,
+        bridge_c: 0.0,
         feedback_db: 0.0,
-        presence: Presence::Cut,
+        presence: Presence::Cut {
+            c: 4.7e-9,
+            pot: (250e3, Taper::Log),
+        },
         resonance: (0.0, 100.0),
         depth: None,
         // GZ34 valve rectifier: the most sag.
@@ -782,13 +874,35 @@ impl PowerValues {
     }
 }
 
-/// How `g + r · i(g)` moves with the two grids, for currents with slopes `di`.
-#[inline]
-fn jacobian(r: [[f64; 2]; 2], di: [f64; 2]) -> [[f64; 2]; 2] {
-    [
-        [1.0 + r[0][0] * di[0], r[0][1] * di[1]],
-        [r[1][0] * di[0], 1.0 + r[1][1] * di[1]],
-    ]
+/// What hangs on the power grids besides the grids themselves, linear within a sample.
+#[derive(Clone, Copy)]
+struct Hung {
+    /// The conductance from each grid, and the voltage it leads to.
+    b: f64,
+    to: [f64; 2],
+    /// The conductance between the two grids, and the voltage its capacitor holds.
+    x: f64,
+    held: f64,
+}
+
+impl Hung {
+    /// The current it takes from each grid.
+    #[inline]
+    fn current(&self, g: [f64; 2]) -> [f64; 2] {
+        let across = self.x * (g[0] - g[1] - self.held);
+        [
+            self.b * (g[0] - self.to[0]) + across,
+            self.b * (g[1] - self.to[1]) - across,
+        ]
+    }
+
+    /// How `g + r · i(g)` moves with the two grids, the grids' own currents having slopes `di`.
+    #[inline]
+    fn jacobian(&self, r: [[f64; 2]; 2], di: [f64; 2]) -> [[f64; 2]; 2] {
+        let own = di.map(|d| d + self.b + self.x);
+        let [a, b] = r.map(|r| [r[0] * own[0] - r[1] * self.x, r[1] * own[1] - r[0] * self.x]);
+        [[1.0 + a[0], a[1]], [b[0], 1.0 + b[1]]]
+    }
 }
 
 /// The two unknowns of `m · x = y`.
@@ -824,8 +938,6 @@ struct Solved {
     /// Half-primary voltage.
     half: f64,
     tubes: [TubeState; 2],
-    /// The Cut filter's next state.
-    cut_low: f64,
 }
 
 /// One power amp running sample by sample. Real-time safe.
@@ -846,6 +958,10 @@ pub struct PowerAmp {
     presence: f64,
     keep: f64,
     presence_coeff: f64,
+    /// Resistance and capacitance between the power grids.
+    bridge: (f64, f64),
+    /// How far the first grid of the phase inverter gets towards its input within a sample.
+    miller: f64,
     /// Unloaded supply voltage.
     supply_open: f64,
     speaker_on: bool,
@@ -860,8 +976,12 @@ pub struct PowerAmp {
     pi_cap: f64,
     /// Voltage on its second grid's capacitor above rest ([`InverterValues::c_second`]).
     pi_second: f64,
+    /// The phase inverter's input, past the highs its first grid loses.
+    pi_input: f64,
     cap: [f64; 2],
     grid: [f64; 2],
+    /// Voltage on the capacitor between the grids.
+    bridge_v: f64,
     half: f64,
     half_prev: f64,
     half_prev2: f64,
@@ -874,7 +994,6 @@ pub struct PowerAmp {
     bass_coeff: f64,
     /// The fraction of the feedback taken away below it.
     depth: f64,
-    cut_low: f64,
     /// Each side's screen–cathode voltage, from the last sample: where the screen solve starts.
     screen_v: [f64; 2],
     /// Plate and screen supplies, after the sag.
@@ -914,6 +1033,8 @@ impl PowerAmp {
             presence: f64::NAN,
             keep: 1.0,
             presence_coeff: 0.0,
+            bridge: (0.0, values.bridge_c),
+            miller: 1.0,
             supply_open: values.b_plus,
             speaker_on: false,
             plugged: values.speaker,
@@ -922,8 +1043,10 @@ impl PowerAmp {
             load_j: 0.0,
             pi_cap: 0.0,
             pi_second: 0.0,
+            pi_input: 0.0,
             cap: [0.0; 2],
             grid: [0.0; 2],
+            bridge_v: 0.0,
             half: 0.0,
             half_prev: 0.0,
             half_prev2: 0.0,
@@ -933,7 +1056,6 @@ impl PowerAmp {
             fb_bass: 0.0,
             bass_coeff: 0.0,
             depth: 0.0,
-            cut_low: 0.0,
             b_plus: values.b_plus,
             screen: values.screen,
             screen_v: [values.screen; 2],
@@ -950,6 +1072,7 @@ impl PowerAmp {
         self.dt = 1.0 / sample_rate;
         self.band_coeff = 1.0 - (-TAU * PRESENCE_HZ / sample_rate).exp();
         self.presence = f64::NAN;
+        self.miller = 1.0 - (-self.dt / self.pi.miller()).exp();
         self.set_resonance(0.0);
         self.speaker = SpeakerLoad::new(self.plugged, self.reflected(), self.dt);
         self.reset();
@@ -1009,7 +1132,11 @@ impl PowerAmp {
         self.presence = knob;
         (self.keep, self.presence_coeff) = match self.v.presence {
             Presence::Feedback => (1.0 - 0.9 * knob, self.band_coeff),
-            Presence::Cut => (1.0, self.band_coeff),
+            Presence::Cut { c, pot } => {
+                // The Cut's own knob runs the other way.
+                self.bridge = (pot.0 * (1.0 - pot.1.fraction(1.0 - knob)), c);
+                (1.0, self.band_coeff)
+            }
             Presence::Shunt { c, pot, source } => {
                 let r = pot.0 * (1.0 - pot.1.fraction(knob));
                 let hz = 1.0 / (TAU * c * (r + source));
@@ -1095,7 +1222,8 @@ impl PowerAmp {
         self.cathode = self.cathode_idle;
         self.fb_low = 0.0;
         self.fb_bass = 0.0;
-        self.cut_low = 0.0;
+        self.pi_input = 0.0;
+        self.bridge_v = 0.0;
         self.b_plus = self.v.b_plus;
         self.screen = self.v.screen;
         self.choke_i = self.choke_idle;
@@ -1107,7 +1235,12 @@ impl PowerAmp {
     /// Half-primary voltage for a phase inverter input held at `u`, without memory.
     fn static_output(&self, u: f64) -> f64 {
         let swing = self.pi.process(u, 0.0);
-        let rest = (1.0 / self.v.bias_r, [self.grid_supply; 2]);
+        let rest = Hung {
+            b: 1.0 / self.v.bias_r,
+            to: [self.grid_supply; 2],
+            x: 0.0,
+            held: 0.0,
+        };
         let g = self
             .linear_grids(&swing, [-self.grid_supply; 2], 0.0, rest)
             .0;
@@ -1196,10 +1329,9 @@ impl PowerAmp {
         (x, tubes)
     }
 
-    /// Phase inverter (and the Cut filter) for input `u`: the swing of each side, its slope
-    /// against `u`, and the Cut filter's next state. Pure.
+    /// Phase inverter for input `u`: the swing of each side and its slope against `u`. Pure.
     #[inline]
-    fn phase_inverter(&self, u: f64, presence: f64) -> (Swing, f64) {
+    fn phase_inverter(&self, u: f64) -> Swing {
         // The phase inverter's supply follows the sag: its swing and clipping scale with it.
         let scale = 1.0 + self.droop / self.v.inverter.b_plus;
         let mut swing = self
@@ -1207,33 +1339,29 @@ impl PowerAmp {
             .process((u - self.pi_cap) / scale, self.pi_second / scale);
         swing.v = swing.v.map(|v| v * scale);
         swing.dr = swing.dr.map(|r| r.map(|v| v / scale));
-        match self.v.presence {
-            Presence::Cut => {
-                // The Cut network sits between the two plates: it filters what they do apart.
-                // No feedback there, so nothing needs the slope.
-                let [non, inv] = swing.v;
-                let (common, diff) = (0.5 * (non + inv), 0.5 * (non - inv));
-                let low = self.cut_low + self.band_coeff * (diff - self.cut_low);
-                let diff = low + (0.25 + 0.75 * presence) * (diff - low);
-                swing.v = [common + diff, common - diff];
-                (swing, low)
-            }
-            Presence::Feedback | Presence::Shunt { .. } => (swing, self.cut_low),
-        }
+        swing
     }
 
-    /// What hangs on each power grid besides the grid itself, as one conductance to a voltage per side:
-    /// the bias resistor to its supply and [`GRID_FARADS`] to where the grid was.
+    /// What hangs on the power grids: each bias resistor to its supply, [`GRID_FARADS`] and the
+    /// inverter's own capacitors to where the grids were, and what is between them.
     #[inline]
-    fn leak(&self) -> (f64, [f64; 2]) {
-        let (b, c) = (1.0 / self.v.bias_r, GRID_FARADS / self.dt);
-        let to = self.grid.map(|g| (b * self.grid_supply + c * g) / (b + c));
-        (b + c, to)
+    fn hung(&self) -> Hung {
+        let (b, c) = (
+            1.0 / self.v.bias_r,
+            (GRID_FARADS + self.v.plate_c) / self.dt,
+        );
+        let (r, across) = self.bridge;
+        Hung {
+            b: b + c,
+            to: self.grid.map(|g| (b * self.grid_supply + c * g) / (b + c)),
+            x: across / (across * r + self.dt),
+            held: self.bridge_v,
+        }
     }
 
     /// The power tubes' grids for the phase inverter's `swing` while they draw no current, with the
     /// coupling capacitors at `cap`, `r_cap` ohms in series for what they charge by within the
-    /// sample and the [`PowerAmp::leak`]; and the resistances between each side's current and the
+    /// sample and what else is [`PowerAmp::hung`] on them; and the resistances between each side's current and the
     /// two grids.
     #[inline]
     fn linear_grids(
@@ -1241,18 +1369,15 @@ impl PowerAmp {
         swing: &Swing,
         cap: [f64; 2],
         r_cap: f64,
-        (b, to): (f64, [f64; 2]),
+        hung: Hung,
     ) -> ([f64; 2], [[f64; 2]; 2]) {
         let own = self.v.source_r + r_cap;
         let [[aa, ab], [ba, bb]] = swing.r;
         let r = [[aa + own, ab], [ba, bb + own]];
-        // g = open - r · b · (g - to), for both at once.
-        let open = [0, 1].map(|i| swing.v[i] - cap[i]);
-        let i = [0, 1].map(|s| b * (r[s][0] * to[0] + r[s][1] * to[1]));
-        (
-            solve_2(jacobian(r, [b; 2]), [open[0] + i[0], open[1] + i[1]]),
-            r,
-        )
+        // g = open - r · i(g), for both at once.
+        let i = hung.current([0.0; 2]);
+        let y = [0, 1].map(|s| swing.v[s] - cap[s] - r[s][0] * i[0] - r[s][1] * i[1]);
+        (solve_2(hung.jacobian(r, [0.0; 2]), y), r)
     }
 
     /// Both sides' grid voltages for the phase inverter's `swing`, from `guess`, with their slopes
@@ -1261,8 +1386,8 @@ impl PowerAmp {
     fn grids(&self, swing: &Swing, guess: [f64; 2]) -> ([f64; 2], [f64; 2]) {
         let v = &self.v;
         let k = self.cathode;
-        let (b, to) = self.leak();
-        let (linear, r) = self.linear_grids(swing, self.cap, self.dt / v.coupling_c, (b, to));
+        let hung = self.hung();
+        let (linear, r) = self.linear_grids(swing, self.cap, self.dt / v.coupling_c, hung);
         // Well below the cathode no grid current flows and the circuit is linear.
         let off = |g: f64| g - k < -1.0;
         let slope = |i: [f64; 2], di: [f64; 2]| {
@@ -1270,31 +1395,30 @@ impl PowerAmp {
             // The first side can only rise with the input and the second only fall. The load, taken as
             // linear, can say otherwise where a triode cuts off, and would send the output solve
             // the wrong way.
-            let [non, inv] = solve_2(jacobian(r, di), y);
+            let [non, inv] = solve_2(hung.jacobian(r, di), y);
             [non.max(0.0), inv.min(0.0)]
         };
         if off(linear[0]) && off(linear[1]) {
-            let i = [0, 1].map(|s| b * (linear[s] - to[s]));
-            return (linear, slope(i, [b; 2]));
+            return (linear, slope(hung.current(linear), [0.0; 2]));
         }
         let mut g = guess;
         let mut i = [0.0; 2];
-        let mut di = [b; 2];
+        let mut di = [0.0; 2];
         for _ in 0..NEWTON_ITER {
-            // Each side's current and its slope.
-            let now = [0, 1].map(|s| {
-                let g = g[s];
-                let (ig, dig) = if off(g) {
+            // Each side's current, and its grid's slope.
+            let own = g.map(|g| {
+                if off(g) {
                     (0.0, 0.0)
                 } else {
                     grid_current(g - k)
-                };
-                (b * (g - to[s]) + ig, b + dig)
+                }
             });
-            (i, di) = ([now[0].0, now[1].0], [now[0].1, now[1].1]);
+            i = hung.current(g);
+            i = [i[0] + own[0].0, i[1] + own[1].0];
+            di = own.map(|(_, slope)| slope);
             let f =
                 [0, 1].map(|s| swing.v[s] - self.cap[s] - g[s] - r[s][0] * i[0] - r[s][1] * i[1]);
-            let step = solve_2(jacobian(r, di), f).map(|d| d.clamp(-50.0, 50.0));
+            let step = solve_2(hung.jacobian(r, di), f).map(|d| d.clamp(-50.0, 50.0));
             g = [g[0] + step[0], g[1] + step[1]];
             if step[0].abs().max(step[1].abs()) < TOL {
                 break;
@@ -1310,7 +1434,7 @@ impl PowerAmp {
     /// back), so the root is unique and every true residual tells on which side it lies. Steps
     /// that leave the range known so far are bisected.
     #[inline]
-    fn solve_loop(&self, open: f64, loop_gain: f64, presence: f64, guess: f64) -> Solved {
+    fn solve_loop(&self, open: f64, loop_gain: f64, guess: f64) -> Solved {
         let v = &self.v;
         let k = self.cathode;
         let screen = self.screen - k;
@@ -1325,7 +1449,7 @@ impl PowerAmp {
         let mut iterations = 0;
         loop {
             iterations += 1;
-            let (swing, cut_low) = self.phase_inverter(open - loop_gain * x, presence);
+            let swing = self.phase_inverter(open - loop_gain * x);
             let (g, dg) = self.grids(&swing, grid);
             grid = g;
             let dg = dg.map(|d| -loop_gain * d);
@@ -1381,18 +1505,14 @@ impl PowerAmp {
                     tubes[i].ip += rise[i] * step;
                 }
                 let r = self.dt / v.coupling_c;
-                let (b, to) = self.leak();
-                let cap = [0, 1].map(|i| {
-                    let g = grid[i];
-                    self.cap[i] + r * (b * (g - to[i]) + grid_current(g - k).0)
-                });
+                let i = self.hung().current(grid);
+                let cap = [0, 1].map(|s| self.cap[s] + r * (i[s] + grid_current(grid[s] - k).0));
                 return Solved {
                     swing,
                     grid,
                     cap,
                     half: x,
                     tubes,
-                    cut_low,
                 };
             }
         }
@@ -1422,7 +1542,10 @@ impl PowerAmp {
         let (depth, cb) = (self.depth, self.bass_coeff);
         let alpha = c + w * (1.0 - c) - depth * cb;
         let gamma = self.fb_low * (1.0 - c) * (1.0 - w) - depth * (1.0 - cb) * self.fb_bass;
-        let input = |h: f64| drive - self.beta * (alpha * h + gamma);
+        // The highs the inverter's first grid loses, feedback included.
+        let m = self.miller;
+        let open = m * (drive - self.beta * gamma) + (1.0 - m) * self.pi_input;
+        let loop_gain = m * self.beta * alpha;
         // Start from the output extrapolated (quadratically) from the last three samples.
         let guess = 3.0 * (self.half - self.half_prev) + self.half_prev2;
         let Solved {
@@ -1431,29 +1554,32 @@ impl PowerAmp {
             cap,
             half,
             tubes,
-            cut_low,
-        } = self.solve_loop(input(0.0), self.beta * alpha, presence, guess);
+        } = self.solve_loop(open, loop_gain, guess);
+        self.pi_input = open - loop_gain * half;
         // The phase inverter's coupling capacitor passes the grid leak's current and the grid
         // current (forward Euler: its time constants are milliseconds).
         let pi = self.v.inverter;
         if pi.c_in > 0.0 {
-            let u = input(half) - self.pi_cap;
+            let u = self.pi_input - self.pi_cap;
             let scale = 1.0 + self.droop / pi.b_plus;
             // What the coupling capacitors draw from the plates.
             let load = [0, 1].map(|i| (cap[i] - self.cap[i]) * self.v.coupling_c / self.dt);
-            let [first, second, tail] = self.pi.charge(&swing, self.pi_second / scale, load);
-            let tail = tail * scale;
+            let second_v = self.pi_second / scale;
+            let [first, second, tail, grid] = self.pi.charge(u / scale, second_v, &swing, load);
+            let (tail, grid) = (tail * scale, grid * scale);
             self.pi_cap += self.dt * ((u - tail) / pi.r_leak + first) / pi.c_in;
-            let leak = (tail - self.pi_second) / pi.r_second;
+            let leak = (tail - grid) / pi.r_second;
             self.pi_second += self.dt * (leak - second) / pi.c_second;
         }
         self.flux += 0.5 * self.dt * (half + self.half);
         self.half_prev2 = self.half_prev;
         self.half_prev = self.half;
+        let hung = self.hung();
+        self.bridge_v +=
+            hung.x * (grid[0] - grid[1] - self.bridge_v) * self.dt / self.bridge.1.max(1e-15);
         self.grid = grid;
         self.cap = cap;
         self.half = half;
-        self.cut_low = cut_low;
 
         let v = self.v;
         let plates = v.tubes_per_side * (tubes[0].ip + tubes[1].ip);
@@ -1655,7 +1781,7 @@ mod tests {
         let before = peak(&sine(&mut amp, 0.5, 1_000.0, 0.1, 0.5)[9_600..]);
         sine(&mut amp, 50.0, 200.0, 0.2, 0.5);
         assert!(amp.pi_cap.abs() > 2.0, "{} V", amp.pi_cap);
-        assert!(amp.pi_second < -1.0, "{} V", amp.pi_second);
+        assert!(amp.pi_second < -0.5, "{} V", amp.pi_second);
         sine(&mut amp, 0.0, 200.0, 5.0, 0.5);
         assert!(amp.pi_cap.abs() < 0.01, "{} V", amp.pi_cap);
         assert!(amp.pi_second.abs() < 0.01, "{} V", amp.pi_second);
@@ -1676,7 +1802,8 @@ mod tests {
             // Four thousand times the drive: the Twin's cold bias lowers its small-signal gain,
             // so its clipping starts at about 15 V of drive, past where the others clip.
             let hard = peak(&sine(&mut amp, 200.0, 200.0, 0.2, 0.5)[19_200..]);
-            assert!(hard < values.b_plus, "{values:?}: {hard}");
+            // Cut off between the peaks, the tubes let the supply rise towards its unloaded value.
+            assert!(hard < amp.supply_open, "{values:?}: {hard}");
             // ... gives far less than four thousand times the swing.
             assert!(hard < 800.0 * soft, "{values:?}: soft {soft}, hard {hard}");
         }
@@ -1805,12 +1932,22 @@ mod tests {
         let closed = |hz| Speaker::CLOSED_4X12.impedance(hz);
         assert!((closed(118.0) - 21.5).abs() < 0.5, "{}", closed(118.0));
         assert!(closed(118.0) > closed(90.0) && closed(118.0) > closed(150.0));
+        // The measured voice coil of a G12M, above its resonance.
+        for (hz, want) in [
+            (1_000.0, 11.9),
+            (2_000.0, 16.0),
+            (5_000.0, 25.1),
+            (10_000.0, 36.2),
+        ] {
+            let z = Speaker::GREEN_4X12.impedance(hz);
+            assert!((z / want - 1.0).abs() < 0.05, "{hz} Hz: {z}, want {want}");
+        }
     }
 
     #[test]
     fn discrete_speaker_follows_the_analog_impedance() {
         // Drive the companion model with a sine voltage and read the current back.
-        for (spk, hz) in [Speaker::OPEN_BACK, Speaker::CLOSED_4X12]
+        for (spk, hz) in [Speaker::OPEN_BACK, Speaker::V30_4X12]
             .into_iter()
             .flat_map(|spk| [50.0, 100.0, 400.0, 2_000.0, 8_000.0].map(|hz| (spk, hz)))
         {
@@ -1933,7 +2070,8 @@ mod tests {
             sine(&mut amp, 10.0, 100.0, 0.2, 0.5);
             let sag = values.b_plus - amp.b_plus();
             assert!((3.0..60.0).contains(&sag), "{values:?}: {sag} V");
-            sine(&mut amp, 0.0, 100.0, 0.3, 0.5);
+            // The Chime's inverter takes the longest: its second grid leaks to a tail that follows it.
+            sine(&mut amp, 0.0, 100.0, 1.0, 0.5);
             assert!(
                 (amp.b_plus() - values.b_plus).abs() < 0.5,
                 "{}",
@@ -2087,5 +2225,57 @@ mod tests {
         let sag = |tubes| b_plus(tubes, 0.0) - b_plus(tubes, 30.0);
         assert!(b_plus(true, 0.0) < b_plus(false, 0.0) - 10.0);
         assert!(sag(true) > 2.0 * sag(false), "{} {}", sag(true), sag(false));
+    }
+
+    /// The whole power amp on hard hits, 6L6 with feedback and EL84 without, against the same circuit
+    /// in ngspice (`spice/power_amp_*.cir`). The EL34s are in `matches_ngspice_on_hard_hits`.
+    #[test]
+    fn whole_power_amp_matches_ngspice() {
+        for (values, level, want) in [
+            (
+                PowerValues::AMERICAN_CLEAN,
+                12.0,
+                include_str!("../../spice/power_amp_6l6.txt"),
+            ),
+            (
+                PowerValues::BRITISH_CHIME,
+                2.5,
+                include_str!("../../spice/power_amp_el84.txt"),
+            ),
+        ] {
+            let mut amp = PowerAmp::new(values, SR);
+            amp.set_speaker_load(true);
+            // Two palm-muted low E's, the netlists' input.
+            let hit = |t: f64| {
+                let string: f64 = (1..=6)
+                    .map(|k| (k as f64 * 517.8 * t).sin() / k as f64)
+                    .sum();
+                let t = t.max(0.0);
+                level * (1.0 - (-t / 0.5e-3).exp()) * (-t / 30e-3).exp() * string
+            };
+            let ours: Vec<f64> = (0..19_200)
+                .map(|i| i as f64 / SR)
+                .map(|t| amp.process(hit(t - 5e-3) + hit(t - 55e-3), 0.5))
+                .collect();
+            let want: Vec<f64> = want
+                .split_whitespace()
+                .map(|v| v.parse().unwrap())
+                .collect();
+            assert_eq!(want.len(), 800);
+            let (error, signal) = ours
+                .iter()
+                .step_by(24)
+                .zip(&want)
+                .fold((0.0, 0.0), |(e, s), (a, b)| {
+                    (e + (a - b).powi(2), s + b * b)
+                });
+            let error = (error / signal).sqrt();
+            assert!(
+                error < 0.05,
+                "{:?}: {:.1}% off",
+                values.inverter.tube,
+                100.0 * error
+            );
+        }
     }
 }

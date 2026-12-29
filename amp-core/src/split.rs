@@ -7,7 +7,7 @@
 
 use crate::Smoothed;
 use crate::filters::Svf;
-use crate::mix::LEVEL_DB_RANGE;
+use crate::mix::{LEVEL_DB_RANGE, PathControls};
 
 pub const CROSSOVER_HZ_RANGE: (f32, f32) = (60.0, 6_000.0);
 pub const DEFAULT_CROSSOVER_HZ: f32 = 500.0;
@@ -43,6 +43,8 @@ pub struct SplitControls {
     /// Levels in dB, over [`LEVEL_DB_RANGE`].
     pub left_db: f32,
     pub right_db: f32,
+    /// The left path's level and pan where the two meet again; a branch has the right one's.
+    pub left_path: PathControls,
 }
 
 impl Default for SplitControls {
@@ -52,6 +54,7 @@ impl Default for SplitControls {
             crossover_hz: DEFAULT_CROSSOVER_HZ,
             left_db: 0.0,
             right_db: 0.0,
+            left_path: PathControls::default(),
         }
     }
 }
@@ -66,8 +69,6 @@ pub struct Splitter {
     bands: Smoothed,
     left: Smoothed,
     right: Smoothed,
-    /// How much of the left path goes back to the right side too ([`Splitter::rejoin`]).
-    centre: Smoothed,
     clock: u32,
 }
 
@@ -83,7 +84,6 @@ impl Splitter {
             bands: smoothed(0.0),
             left: smoothed(1.0),
             right: smoothed(1.0),
-            centre: smoothed(0.0),
             clock: 0,
         };
         s.tune();
@@ -109,7 +109,6 @@ impl Splitter {
         self.hz.set_target(controls.crossover_hz.clamp(lo, hi));
         let bands = f32::from(u8::from(controls.mode == SplitMode::Frequency));
         self.bands.set_target(bands);
-        self.centre.set_target(bands);
         let gain = |db: f32| 10f32.powf(db.clamp(LEVEL_DB_RANGE.0, LEVEL_DB_RANGE.1) / 20.0);
         self.left.set_target(gain(controls.left_db));
         self.right.set_target(gain(controls.right_db));
@@ -127,13 +126,12 @@ impl Splitter {
         self.tune();
     }
 
-    fn smoothers(&mut self) -> [&mut Smoothed; 5] {
+    fn smoothers(&mut self) -> [&mut Smoothed; 4] {
         [
             &mut self.hz,
             &mut self.bands,
             &mut self.left,
             &mut self.right,
-            &mut self.centre,
         ]
     }
 
@@ -159,14 +157,6 @@ impl Splitter {
             let bands = self.bands.next_value();
             *l = (*l + bands * (low - *l)) * self.left.next_value();
             *r = (*r + bands * (high - *r)) * self.right.next_value();
-        }
-    }
-
-    /// Where the paths meet again, before the right one is added: the left path alone, as a
-    /// stereo signal. It stays on its side, or goes to the centre in frequency mode.
-    pub fn rejoin(&mut self, left: &[f32], right: &mut [f32]) {
-        for (&l, r) in left.iter().zip(right.iter_mut()) {
-            *r = l * self.centre.next_value();
         }
     }
 }

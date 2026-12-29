@@ -95,11 +95,11 @@ simplified:
 
 ## Speaker load
 
-The power amp works into the impedance of a generic speaker: a resonance peak in the bass
-(about 80–120 Hz) and impedance rising in the treble. It changes the power amp's response
+The power amp works into the impedance of a speaker in its box: a resonance peak in the bass
+(about 50–120 Hz with 12-inch speakers) and impedance rising in the treble. It changes the power amp's response
 and compression, even when a recorded IR (taken on a resistive load) follows. Model: an
-equivalent RLC network seen through the output transformer. It follows the Cab block: a closed
-or an open cabinet after the amp loads it as one ("Power supply and speaker"). With a real cabinet
+equivalent RLC network seen through the output transformer. It follows the Cab block: every
+speaker, box and back has its own curve ("Power supply and speaker"). With a real cabinet
 after a neutral power amp, switch it off (`Speaker load` off).
 
 ## How it is modelled
@@ -112,14 +112,14 @@ after a neutral power amp, switch it off (`Speaker load` off).
 | Push-pull power amp | simplified model: push-pull pentode/tetrode with crossover, feedback and presence as a filter in the loop |
 | Output transformer | saturating primary inductance in parallel with the load; no hysteresis or leakage inductance |
 | Power supply | sag with rectifier (tube or diodes), resistance and filter capacitor, driven by the power amp's mean current |
-| Speaker load | equivalent RLC |
+| Speaker load | equivalent RLC per speaker, box and back, from datasheets and measurements |
 
 Validation: every stage has an ngspice reference simulation of the same circuit. Tests
 compare the tone stacks' frequency responses and the non-linear stages' transfer curves and
 dynamics within a tolerance.
 
 The Crunch is also checked whole, guitar to loudspeaker, on two hard palm mutes
-(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 6.1% of its RMS from
+(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 4.8% of its RMS from
 ngspice's, all of it from the phase inverter, which the netlist solves with its capacitors and its load
 and the engine with a table; with the older, static inverter on both sides it was 0.13%. The rest of the
 netlist has the model's own simplifications, so this checks the arithmetic, not the likeness to a
@@ -445,8 +445,7 @@ The first stage takes the guitar without a coupling capacitor.
   **Diodes / Tubes** switch changes the supply's source resistance (`PowerValues::tube_rectifier`,
   45 to 250 Ω, an estimate for two 5U4s): from the same transformer, B+ idles lower and sags more.
   Not on the drawing: the output transformer's impedance (2.2k, the SLO's) and the choke (5 H).
-  Left out: the effects loop, Bold / Spongy, EL34s, the phase inverter's 120 and
-  75 pF. Vintage is about 9 dB quieter than Modern at noon: the
+  Left out: the effects loop, Bold / Spongy, EL34s. Vintage is about 9 dB quieter than Modern at noon: the
   loudness rule holds for Modern, the default. Calibrated on NAM captures (CALIBRATION.md).
 - **Rectified Lead, orange channel** (DBR-294, `Chain::RECTIFIED_ORANGE` and `_CLEAN`): the same
   drawing's switching table says what each mode changes, always from the red channel's values.
@@ -552,48 +551,72 @@ amp, instead, clears the whole rig).
 feedback and presence. It runs at the oversampled rate, after the Master (an audio pot
 steeper than the Gain: about −30 dB at noon).
 
-- **Phase inverter** (`amp-core/src/inverter.rs`): a 12AX7 long-tailed pair solved as a
+- **Phase inverter** (`amp-core/src/inverter.rs`): a long-tailed pair (12AX7, on the Clean 12AT7) solved as a
   circuit (Koren for the plates, Dempwolf for the grids): two plates with different loads,
-  bias resistor and tail, the first grid driven through 47k (where its grid current flows).
+  bias resistor and tail, the first grid driven through what precedes it (where its grid current flows).
   The two outputs have different gains (the second is driven only by the tail) and different
   limits: one plate rises to B+ when its triode cuts off, the other falls only as far as the
   conducting triode and the tail allow.
-  - **Memory**: the second grid is grounded by 0.1 µF, whose 1M returns to the top of the tail. Loud
-    notes lift the tail and draw grid current, the capacitor wanders by up to 20 V and the pair stays
-    biased elsewhere until it lets go (about a second). The first grid's 22 nF does the same.
+  - **Memory**: the second grid hangs from the bottom of the tail by 0.1 µF, whose leak returns to the top. Loud
+    notes lift the tail and draw grid current, the capacitor wanders and the pair stays
+    biased elsewhere until it lets go (up to a second). The first grid's capacitor does the same.
+  - **Feedback** comes in under the tail, across a resistor that carries the pair's own current too
+    (`r_return`), so the second grid follows the cathodes a little and the pair gains less.
   - **Load**: the plates drive the power grids through their own impedance (Ra in parallel with the
-    triode's, about 40k) and a 5.6k stopper; a load on one plate also moves the other. Each step of
-    the output's Newton solves both grids together, a 2×2.
-  - **Table**: 513 points on an `asinh` grid of the signal by 15 rows, 2 V apart, of the second grid's
-    voltage: plates, the 2×2 of output resistances, cathode and grid. Within 0.7% of a much finer one on
-    every amp. Every amp in the process shares it (`PhaseInverter::shared`), so a style change
+    triode's, about 40k) and a stopper; a load on one plate also moves the other. Each step of
+    the output's Newton solves both grids together, a 2×2, with what hangs on them: the small
+    capacitors to ground, the one from plate to plate, and the Chime's Cut.
+  - **Highs**: what drives the first grid meets the triode's Miller capacitance, one pole in the loop.
+  - **Table**: 513 points on an `asinh` grid of the signal by 19 rows, 2 V apart from −14 V, of the second
+    grid's voltage (loud held chords take the Clean's to −12 V): plates, the 2×2 of output resistances, cathode and grids. Within 0.6% of direct solves.
+    Every amp in the process shares it (`PhaseInverter::shared`), so a style change
     copies nothing. The load acts as linear around the table's point, and the capacitors move one
     sample late.
 
-  Against the whole circuit in ngspice (power amp of the 1959 alone, 0.3 s of a DI at Gain 5 and 10,
-  Master 5) the output is 8–12% off, where the static, unloaded table was about 40% off. What
-  each part was worth, left out alone: second grid's capacitor 33–40%, load 11–14%, the first
-  grid's leak to the tail 4–5%, electrode capacitances 3–4%. `r_leak` is 150k and not the drawing's 1M: with
-  1M the captures of a 1959, a Twin and an AC30 move 19 to 34% further away. Both leaks go
-  to the tail: taken to ground, the Twin's and the AC30's go 33 and 181% further.
+  Values, from the drawings on [el34world.com](https://el34world.com):
 
-  Cost: about 1% more CPU for the whole amp at noon, 8% with Gain and Master at 10, on average.
+  | | B+ | Plates | Bias / tail / return | In: source, capacitor | Coupling, stopper | Edges |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | British Crunch, Lead (1959 and 2203, 1988) | 340 V* | 82k / 100k | 470 / 10k / 4.5k | 82k, 22 nF | 22 nF, 5.6k | 47 pF across |
+  | American Clean (AB763), 12AT7 | 450 V | 82k / 100k | 470 / 22k / 90 | 120k, 1 nF | 100 nF, 1.5k | |
+  | British Chime (AC30/TB) | 275 V | 100k / 100k | 1.2k / 47k / 0 | 120k, 47 nF | 100 nF, 1.5k | Cut: 4.7 nF + 250k |
+  | Modern High Gain (5150, 1992) | 456 V | 82k / 100k | 470 / 10k / 4.2k | 140k, 22 nF | 47 nF, 2.2k | 100 pF a side |
+  | American Lead (SLO-100, 1996) | 340 V* | 82k / 100k | 470 / 10k / 4.2k | 82k, 20 nF | 47 nF, 2.2k | 47 pF across |
+  | California Lead (Mark IIC+) | 397 V | 82k / 91k | 470 / 22k / 4.5k | 1k, 47 nF | 100 nF, 2.2k | |
+  | Rectified Lead (RF-1F) | 422 V | 82k / 90k | 470 / 10k / 4.7k | 82k, 20 nF | 47 nF, 1.5k | 120 pF a side, 75 pF across |
+  | Bavarian Lead (hand-traced) | 340 V* | as the 1959 | | | 100 nF, 4.7k | 47 pF across |
 
-  It used to be a symmetric tanh (gain 27, ±70 V). A measurement replaced it: at Gain 5.9
-  and Master 8 the inverter's input exceeds half its swing in 60–70% of the samples, so it
-  is the main saturation at high volume.
+  \* Estimates: not on the drawing. The Boutique Crunch and the Boutique Lead have no reliable public
+  drawing and keep the 1959's values. On the California Lead the 47 nF across part of the return is left out.
+  Both grids' leaks are 1M as drawn (100k and 150k on the California Lead), **except on the four amps without a
+  Master**: 100k there (the Clean's first one stays 1M, or its 1 nF would lose the lows). With 1M their captures go 30
+  to 120% further away, while on the American Lead and the Boutique Lead it is a smaller leak that costs 28 to 118%. The
+  difference is `drive_db`: fitted, on those four it asks the inverter for hundreds of volts at Master 10 (up to
+  1000 on the Crunch), where no preamp gives a hundred, and that charges the capacitors far too much. For the same
+  reason the grid current is worked out for at most ±100 V of source. To take out when Master and `drive_db` are redone.
 
-  | | American Clean | British Crunch | British Chime |
-  | --- | --- | --- | --- |
-  | B+ | 420 V | 340 V | 300 V |
-  | Plates (inverting / non-inverting) | 82k / 100k | 82k / 100k | 100k / 100k |
-  | Bias / tail | 1k / 22k | 470 / 10k | 1k / 47k |
-  | Gain at rest, per side | −27 / +30 | −31 / +33 | −29 / +28 |
-  | Swing non-inverting / inverting | −108…+102 / −191…+95 V | −110…+121 / −159…+114 V | −64…+66 / −101…+66 V |
+  Against the whole power amp in ngspice, each with the values above and the tubes' strays (0.05 s of a DI, Gain and
+  Master 5, and Gain 10 on the amps without a Master): **0.2 to 1.5% off on every amp**. The inverter as it was, with one set of
+  typical values for most, was 8.7 to 45% off the drawings. At Gain and Master 8 the amps with a Master stay under 2%; the others would be
+  up to 8% off (the Clean 43%, driven with 800 V), but their Master does not move from noon.
+  Two loud notes held together, the hardest case for the capacitors: under 2% on ten amps, 10% on the Crunch with Gain
+  at 10 (4% with its leaks as drawn: the table does not know what 100k draws from the tail).
+  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (4.4 and 2.4% on hard hits into clipping).
+  `spice/phase_inverter.cir` checks the pair alone at rest within 0.01 V, `spice/phase_inverter_sweep.cir` its curve within 0.1 V from
+  −40 to +40 V of input.
 
-  The Crunch is the 1959; Clean and Chime have typical values. Validated with ngspice
-  (`spice/phase_inverter.cir` for rest, `spice/phase_inverter_sweep.cir` for the curve):
-  rest within 0.01 V, curve within 0.1 V from −40 to +40 V of input.
+  Against the 102 captures (`score`, lower is nearer, nothing refitted to them but what this section says): Clean 28.0 → 24.9, Chime 32.8 → 31.0, Bavarian
+  22.1 → 21.8, Boutique Crunch 16.1 → 15.7, Crunch 37.7 → 37.4, the others within 0.5% except the Modern High Gain, about 2%
+  further on average. The Clean's two sources disagree: the 1971 Twin goes 2% further, the 1992 one 21% nearer.
+  All of the Clean's captures lose distortion votes in `benchmark` (25 → 20 on the worst): two notes together make a
+  louder difference tone than on the captures, as the drawing's circuit does in ngspice.
+  More feedback brings the Modern's captures 3% nearer, but its amount comes from the resistors: left to the feedback's own step.
+
+  The pair now gains about 1.5 dB less at rest. `drive_db` makes it up where the captures agree or do not care (British,
+  American, Boutique, Rectified and Bavarian Lead), `level_db` elsewhere.
+
+  Cost: about 1% more CPU on average, at noon and with Gain and Master at 10 (Modern High Gain 7%).
+
 - **Coupling and grid current**: each side has its coupling capacitor and bias resistor.
   When the output grids pass the cathode they draw current, the capacitor charges and the
   bias shifts (blocking), then recovers. 50 pF a side stand for the grids' own capacitance and the
@@ -665,17 +688,16 @@ steeper than the Gain: about −30 dB at noon).
   computed from the open-loop gain at rest, so the gain reduction is the design's. The last
   step's tolerance is 0.1 mV plus 10⁻³ of the output, and the error left is about its square.
 - **Presence**: with feedback it reduces the feedback above 2 kHz (by up to 90%). On the
-  Chime, which has no feedback, it opens a treble-cut filter on the difference between the
-  inverter's two outputs (the Cut sits between the two plates): it is the Cut in reverse.
+  Chime, which has no feedback, it is the Cut in reverse: 4.7 nF and a 250k audio pot in series between
+  the two power grids, solved with them. Wired so that the Cut's travel starts slowly: the captures of
+  both channels are 5 to 11% nearer than the other way round.
   The 5150's is the drawing's network (`Presence::Shunt`): 0.133 µF and a 10k audio pot from the
   feedback's return point to ground, so the frequency moves with the knob (84 to 285 Hz) and most of
   the effect is above 5.
 - **Modern High Gain**: 4× 6L6GC, 496 V (measured on one, not on the drawing), 400 Ω and 50 µF to the
   screens, 100 Ω on each, 47 nF coupling, 165 µF reservoir. Feedback 8.6 dB, worked out from 39k
   into 4.7k off the 8 Ω tap and our open-loop gain. Not on the drawing: Raa (2k), idle (18.5 mA, cold
-  as these amps are known to run), the transformer's core (the Twin's). The inverter's Miller
-  capacitance behind its 100k and the 100 pF at the power grids are one 160 pF at V3A's plate:
-  without them the edges at Gain and Master 10 made the output solve three times slower.
+  as these amps are known to run), the transformer's core (the Twin's).
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
@@ -769,47 +791,86 @@ the NAM the effect is minimal: a detail of realism, not a change of tone.
 On the Chime the sag adds to the cathode bias: it is the archetype that gives most under
 the fingers.
 
-**Speaker**: an 8 Ω speaker in its cabinet, the voice coil (6.5 Ω and 0.6 mH ∥ 30 Ω) in
+**Speaker**: an 8 Ω speaker in its cabinet, the voice coil (a resistance and two L ∥ R sections) in
 series with the cone resonance (R ∥ L ∥ C), seen through the transformer and scaled so
-that 8 Ω is worth `Raa/4`. Two cabinets, and the one each amp has of its own:
-
-| Cabinet | Styles | Resonance | Peak |
-| --- | --- | --- | --- |
-| `OPEN_BACK` (open combo) | Clean, Chime, California Lead | 100 Hz, Q 3 | about 41 Ω |
-| `CLOSED_4X12` | every other | 118 Hz, Q 2 | about 21 Ω |
+that 8 Ω is worth `Raa/4`.
 
 **It follows the Cab block** (`SimCab::load`, `Rig::loads`): the simulated cabinet after an amp loads
-its power amp, by its back: closed is `CLOSED_4X12`, open and semi-open are `OPEN_BACK`.
-Effects between the two do not matter; an amp that goes to two cabinets gets the first; blocks that
-are off are not there. With an IR block, whose cabinet nobody has declared, or nothing after it,
-an amp keeps its own. Only the coefficients change, once, and the voice coil's and the cone's
-currents carry on, so it costs nothing per sample and does not click. Swapping the two moves the
-loudness at noon by 0.43 dB at most (Double Recto; under 0.2 on the others), so there is no level to
-correct: `amp-cli level` checks both.
-A real amp does the same: captures of one low-watt amp on four loads (Lummerland Express, TONE3000 50720;
-0.1 V sines against its resistor) rise by 3.6 dB at 100 Hz on a speaker, 6.8 dB at 100 Hz and 7.8 dB at 130 Hz
-on two reactive loads, and by 2 to 3.5 dB at 5–8 kHz. The Wreck Express here gives 7 dB open and 5 dB
-closed in the lows, but 5.6 to 6.8 dB at 5–8 kHz: the voice coil is worth a look in that step. Still to do: a curve for each speaker and box, from their
-electrical data (DBR-305, step 5).
+its power amp with the curve of its speaker, box, volume and back. Effects between the two do not
+matter; an amp that goes to two cabinets gets the first; blocks that are off are not there. With an
+IR block, whose cabinet nobody has declared, or nothing after it, an amp keeps its own (below). Only
+the coefficients change, once, and the voice coil's and the cone's currents carry on, so it costs
+nothing per sample and does not click.
 
-The closed 4x12: the trapped air stiffens the cones and moves the resonance from the
-Greenback's 75 Hz in free air (Celestion datasheet) to the 118 Hz measured on a Marshall
-1960B; the cabinet's losses keep the peak lower and broader (estimated height). The Crunch
-used to have the 41 Ω peak: on palm mutes it swelled the fundamental for about 10 ms after
-the hit and softened the attack. Switching off only the resonance made the attack the same
-as on a resistor; switching off only the voice coil did not. Open combo impedance: about
-41 Ω at 100 Hz, 7 Ω at 400 Hz, 20 Ω at 5 kHz, 29 Ω at 10 kHz. The 30 Ω across the voice
-coil are the eddy-current losses: without them the impedance grows without limit at the top,
-and when the pentodes switch hard the output voltage jumps beyond what the solver can follow
-(it happened: the state diverged). Voice coil and resonance are trapezoidal companion
-models. Within the sample the load is linear, `i = g·v − j`, so it enters the output's
-Newton at no extra cost. The test compares the discrete impedance with the analytic one
-within 1%.
+Each speaker has a `Motor`, for 8 Ω and 12 inches: Re, coil, free-air resonance fs, its Q from
+friction Qms, Vas, and the moving mass over the force factor squared (the resonance's capacitor).
+These are separate from the values the sound is fitted with. "Stand-in" is a similar speaker whose data are published.
+
+| Speaker | Re, Ω | fs, Hz | Qms | Vas, L | Source |
+| --- | --- | --- | --- | --- | --- |
+| Green 25 | 6.73 | 80.8 | 8.8 | 30.8 | a G12M measured by its owner (The Gear Page, quoted on diyAudio) |
+| Vintage 30 | 7.3 | 75 | 9.7 | 37.5 | Celestion datasheet (Re, fs); motor of the WGS Retro 30, stand-in; Vas from a Mesa 4x12's 106 Hz |
+| British 75 | 6.77 | 85 | 8.8 | 35 | Celestion datasheet (Re, fs); Vas from a Marshall 1960B's 118 Hz; motor as the G12M, estimate |
+| Alnico 15 | 6.06 | 79.9 | 10.8 | 39 | a Celestion Blue measured by the same owner |
+| American 50 | 6.05 | 113 | 7.5 | 22.6 | Jensen C12N datasheet |
+| Neo 100 | 6.81 | 85.4 | 9.5 | 39.7 | Jensen N12/100TR datasheet |
+| Silver 50 | 7.47 | 95.7 | 14.6 | 38 | WGS G12C/S, stand-in: no Oxford data found |
+| Cream 65 | 6.7 | 75 | 5.4 | 37.5 | Celestion datasheet (Re, fs); motor of the WGS ET65, stand-in |
+| Black 200 | 5.71 | 55 | 4.4 | 82.9 | EVM12L datasheet (fs, Q, Vas); Re and coil of the Eminence Delta Pro-12A, stand-in |
+| Shadow 90 | 6.9 | 85 | 6.1 | 35 | Celestion Classic Lead 80 datasheet (Re, fs); motor of the WGS ET90, stand-in |
+
+- **Closed**: the box's air stiffens the cones by 1 + Vas·n/V. A Mesa 4x12 with Vintage 30s comes out at
+  106 Hz and its oversize one at 103, a Marshall 1960B at 118, as measured (ML Sound Lab's curves on the
+  Fractal forum; the 1960B's peak). Losses in the wood and leaks hold the peak at a Q of about 2, from the
+  same curves: 24 Ω with Green 25s.
+- **Open**: no spring, but air that moves along: a measured speaker went from 112 to 96 Hz, and from
+  68 to 41 Ω, in an open box (Zollner, *Physics of the Electric Guitar*, fig. 11.8). Peaks are taller and,
+  with most speakers, lower than a closed box's. **Semi-open** is an estimate between the two.
+- **8 and 10 inches**: scaled from the 12-inch speaker as a G10 measured by the same owner is from its G12:
+  fs with the diameter's power −1.7, inductance with its square, the capacitor with the root of its inverse.
+- **Voice coil**: eddy currents in the iron make the impedance rise slower than an inductor's. Two sections
+  follow the G12M's and the Blue's measured rise within 0.35 dB from 100 Hz to 12 kHz: about 12 Ω at 1 kHz,
+  25 at 5 kHz, 36 at 10 kHz. The old single 0.6 mH had 7 Ω at 1 kHz. The resistors across the sections also
+  stop the growth at the top: without them the output voltage jumps, when the pentodes switch hard, beyond
+  what the solver can follow. A first fit with 71 Ω there did diverge on the Boutique Crunch; 36 Ω is
+  stable on every amp and cabinet at 44.1 to 192 kHz, with 1 kV of drive.
+
+**Each amp's own load**, with no Cab block after it, is its original's where the captures agree:
+
+| Own load | Styles | Resonance | Peak |
+| --- | --- | --- | --- |
+| `GREEN_4X12` | British Crunch, British Lead, Boutique Crunch | 109 Hz | 24 Ω |
+| `V30_4X12` | Boutique Lead | 106 Hz | 30 Ω |
+| `C12N_2X12` (open) | American Clean | 97 Hz | 31 Ω |
+| `CLOSED_4X12`, generic | Modern High Gain, American Lead, Rectified Lead, Bavarian Lead | 118 Hz | 21 Ω |
+| `OPEN_BACK`, generic | British Chime, California Lead | 100 Hz | 41 Ω |
+
+The two generic ones are the older curves with the simple coil. Captures of those amps, on loads nobody
+describes, are nearer with them or do not tell: with its own cabinet's curve the Chime goes 14 % further, and one
+channel of the Rectified Lead 13 % (another 5 % nearer). The Clean's two sources disagree, by 2 % each way. In front of a
+Cab block every amp gets the real curves.
+
+The load moves the loudness at noon, as on a real amp: at most 1.8 dB between an amp's own and the
+Cab block's (Rectified Lead), 1.6 on British Chime, about 1 dB or less on most. `level_db` puts the middle of
+the range at the target, so no load is more than 0.9 dB away; `amp-cli level` prints all three.
+
+A real amp on four loads (Lummerland Express, TONE3000 50720; 0.1 V sines against its resistor) rises by
+3.6 dB at 100 Hz on a speaker, 6.8 dB at 100 Hz and 7.8 dB at 130 Hz on two reactive loads, and by 2 to
+3.5 dB at 5–8 kHz. The Boutique Crunch here gives 5 dB in the lows on a closed 4x12, but still 5.4 to 6.5 dB
+at 5–8 kHz. Measured coils rise as much as ours there, so that gap is not the speaker's: the output
+transformer has no leakage inductance (DBR-305, step 17). Nor are Modern High Gain's lows, 10 to 14 dB over the
+captures at 125 Hz: the curve moves them by about 0.5 dB (step 6, its Resonance pot).
+
+A tall, narrow peak swells the fundamental of palm mutes for about 10 ms after the hit and softens the
+attack: the Crunch once had an open combo's 41 Ω, and lost it when the resonance alone was switched off.
+Voice coil and resonance are trapezoidal companion models. Within the sample the load is linear,
+`i = g·v − j`, so it enters the output's Newton at no extra cost. The test compares the discrete
+impedance with the analytic one within 1%.
 
 Effect against a resistive load, at small signal (100 Hz and 5 kHz against 400 Hz): on the
 Chime, without feedback, the pentodes are almost a current source and the output follows
-the impedance, +14 dB and +9 dB. With feedback much less: +4 and +4 dB on the Crunch, +2.5
-and +2.5 dB on the Clean.
+the impedance, +11 dB and +8 dB. With feedback much less: +2.7 and +3.2 dB on the Crunch, +1.7
+and +2.1 dB on the Clean.
 
 ## Calibration at noon
 
@@ -832,7 +893,7 @@ beyond. The distance in dynamics falls from 3.8 to 1.2 dB, the tone distance ris
 0.67 to 1.0 dB for about 1.5 dB more treble, which does not come from the feedback (the fit
 leaves it at 8 dB). The bloat measurements below predate this fit.
 
-**Lead, why −4 dB**: the saturated preamp already gives its full swing. With +4 dB, like
+**Lead, why −4 dB** (−2.5 since the inverter with its own values gains 1.5 dB less): the saturated preamp already gives its full swing. With +4 dB, like
 the Crunch, the power amp saturated already at Master 5 and the bass bloated more than on
 the Crunch. Bloat measurement (test `british_lead_keeps_the_bass_tighter_than_the_crunch`):
 palm-muted low E, attack (first 15 ms) divided by 40–80 ms, above 600 Hz minus below
@@ -1145,7 +1206,7 @@ Output starts at 0 dB for every style: each archetype's own level (`Chain::level
 already brings them to the same loudness at noon. Rule (Daniele, December 2026): with every
 knob at 5 each amp must sound at the same loudness on its DI. The measurement is
 `amp-cli level <DI.wav>` (see CALIBRATION.md): Input as Input Auto sets it (peak at 1 V),
-knobs at noon, cabinet approximated by filters, BS.1770 loudness, with either speaker load; the target is −27 LUFS
+knobs at noon, cabinet approximated by filters, BS.1770 loudness, in the middle of three speaker loads (its own, the Cab block's 4x12, an open combo); the target is −27 LUFS
 there, and about the same through an IR; Output Auto aims 9 dB higher (`OUTPUT_TARGET_LUFS`, −18). Every
 style within ±0.5 dB, otherwise the command fails and prints the `level_db` correction. Redo
 it after every change that moves an amp's level, and for every new amp. With the synthetic
@@ -1389,15 +1450,24 @@ left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the ov
 **Two views.** In the **chain** view each block is a simple tile, one unit high and as wide
 as its format: name (for the amp, the model), a small drawing of the block, a line on how it
 is set (Drive, IR, gate, filters) and the power light, which bypasses it with a click (in
-grey). This is where the chain is arranged: drag a tile onto another cell to move it, ×
-removes it, the + of an empty cell adds a block and a right click on a block swaps it for another, from
-the same menu (a submenu of models per kind; a new block takes its kind's first free copy,
-switched on); In and Out can be removed and come
-back with "+ IN" / "+ OUT". Under the grid: "−" under an empty column removes it, "+ COLUMN"
-adds one before the Out, "+ BRANCH" adds a branch over every column before a reverb
-that ends the main row (all of them, if there is none). Above each branch, "‹ ›" move where it splits off and where
-it merges back; "×" removes an empty branch. Further down, for each path, level
-(−30…+6 dB) and pan, by dragging sideways (double click: default value). If the chain does
+grey). This is where the chain is arranged. There are no
+columns or rows to manage: a **+** opens the room it needs. It shows only near the pointer (and all of
+them while a block is dragged): on a wire it opens a column right there, on whichever side of a branch's
+split or merge it sits; under a block it opens a branch in parallel with that block, right under its row,
+even between two rows ("Dry signal" leaves it empty). Resting on a + makes that room before anything
+changes: the neighbours slide apart and a placeholder (dashed amber outline, grey bars for the texts)
+shows where the block will go; leaving it closes again. A dragged block does the same at the + nearest to it.
+The sound changes only with the click or the drop. Every change of the chain slides from what is on screen to
+its new shape in 0.24 s, wires included, and new blocks fade in. Its menu has a submenu of models per kind; a new
+block takes its kind's first free copy, switched on. Drag a tile onto a + to move it there, or onto
+another tile to swap the two; × removes it and the hole closes, with its branch when it was the last block
+there; a right click swaps it for another from the same menu. In and Out can be removed and come back with
+"+ IN" / "+ OUT". The amber dots at a branch's corners, dragged sideways, move where it splits off and
+where it merges back. Each branch's level (−30…+6 dB) and pan are a small knob drawn on its wire,
+after its last block, and the main row's before Out while there is a branch to balance it with (or once
+they are set), or before the branches that join it there. A Split's left path has one too, where it meets the right one. The mark points where the level is and turns amber once one of the two is set; under the
+pointer it opens into two knobs, VOL over the wire and PAN under it: drag up or down (double click:
+default value). Under the pointer, and once set, a knob shows its value in place of its name. If the chain does
 not fit in the window it scrolls along the x axis (wheel or drag). A click on a block grows
 it into the **module** view: its face, large and opaque, with live controls; around it the
 chain remains, blurred and translucent (egui has no blur: the chain is drawn once with
@@ -1459,6 +1529,12 @@ with the rack (`persist = "rack"`, kept only to open them) opens with
 does not read the text: it knows which blocks are there from an `AtomicU64` and takes the
 grid itself (it is `Copy`) with `try_lock`, keeping the previous one if the lock is busy.
 
+Every edit goes through `Grid::insert`, `relocate` and `take_out`, which close the columns left empty
+(`tidied`). A grid saved with empty columns is shown tidied and saved so at its first change; a column
+stays when closing it would change the sound (a dry branch's own, or the last one when it keeps a branch
+from running on to Out). Path level and pan belong to a row, so when a branch opens or goes the others'
+follow them to their new row (`Grid::rows_from`), in every scene too (`Preset::track`).
+
 **Paths** (`amp_ir::rig`, `amp_core::mix`). The plugin and the app run the grid with the
 same `Rig`: the gate, then column by column (`Grid::for_each_step`) the branches starting
 there take a copy of the main row's signal, the row's and branches' blocks run, and the
@@ -1489,9 +1565,12 @@ do in stereo is still open (DBR-292). An IR file with two channels is still aver
   60 Hz to 6 kHz, 500 Hz by default), lows left and highs right, and both go back to the centre.
   Each path has a level, before its blocks; the usual level and pan act where it merges. That
   pan starts from the path's own side and still reaches every place (`mix::pan_from`), and the
-  strip under the grid shows where it ends up. Where a branch merges before Out only the
-  branch's pan counts: the main row keeps its side.
-- **Host parameters**: `split_mode`, `split_hz`, `split_l`, `split_r`; the second's are `split2_…`.
+  pan control shows where it ends up. Where the paths meet before Out the left one has a level and
+  a pan of its own (`SplitControls::left_path`), so that both can be balanced after their amps; the
+  main row's, at Out, then acts on both. A left path made stereo on the way balances its two sides.
+  When the paths only meet at Out, the main row's level and pan are the left path's.
+- **Host parameters**: `split_mode`, `split_hz`, `split_l`, `split_r`, `split_l_path_lvl`,
+  `split_l_path_pan`; the second's are `split2_…`.
 - **Saved** beside the grid, never in it, so older versions still read the grid: `Grid::encode_wiring`
   (`w1;d0:br` is delay 1, both in, right out) in the presets' `wiring` and the app's settings; in
   the plugin's state (`persist = "wiring"`) with the grid it belongs to, because an older version
@@ -1584,7 +1663,7 @@ The faces do not know which copy they show: before drawing a tile or a face the 
 calls `Host::select` with the block, and the bindings, the amp model and the IR refer to that
 copy. Between frames the first copy of each type stays selected, or the block open in the
 module view: the bottom bar's Output belongs to that amp. Input, gate, cone load and filters
-remain one for all. The "+" of an empty cell adds the first free copy; the tiles of copies
+remain one for all. The + adds the first free copy; the tiles of copies
 after the first have the number in their name ("OVERDRIVE 2", "BRITISH LEAD 2").
 
 **In, Out and bypass** (`amp_core::gate`, `amp_core::filters`). The In block has a **noise

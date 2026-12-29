@@ -7,7 +7,7 @@ mod stray;
 use amp_core::{
     Archetype, Chain, Channel, Delay, DelayControls, DelayKind, Factor, Modulation,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
-    ReverbControls, ReverbKind, Speaker,
+    ReverbControls, ReverbKind, SimCab, SimControl,
 };
 use stray::{LIMITS, NOTES, STEADY, Voice, amp_stray_db, stray_db};
 
@@ -46,12 +46,19 @@ fn each_amp(check: impl Fn(Voice) + Sync) {
 
 #[test]
 fn aliasing_stays_under_the_limits() {
+    // The Cab block can plug any of its boxes into any amp: the usual 4x12 and a tall, sharp peak.
+    let closed = SimCab::default();
+    let mut open = closed;
+    for (control, choice) in [
+        (SimControl::Box, 2.0),
+        (SimControl::Back, 2.0),
+        (SimControl::Speaker, 6.0),
+    ] {
+        open.set(control, choice);
+    }
+    let loads = [("open", open.load()), ("closed", closed.load())];
     each_amp(|a| {
-        // The Cab block can plug either into any amp.
-        for (cab, speaker) in [
-            ("open", Speaker::OPEN_BACK),
-            ("closed", Speaker::CLOSED_4X12),
-        ] {
+        for (cab, speaker) in loads {
             let mut line = format!("{a:?} {cab}");
             for (q, limits) in LIMITS {
                 let got = NOTES.map(|hz| amp_stray_db(a, Some(speaker), 48_000.0, q, 0.5, hz));

@@ -159,6 +159,17 @@ const BACK_NAMES: [&str; 3] = ["Closed", "Semi-open", "Open"];
 /// How much of the air spring is left, and how much of the rear wave comes round.
 const BACKS: [(f64, f64); 3] = [(1.0, 0.0), (0.35, 0.5), (0.0, 1.0)];
 
+/// What each back does to the cone's resonance: how much the air that moves along adds to its mass,
+/// and the Q of what is lost to leaks and wood. Closed: a measured 4x12's Q of 2. Open: a measured
+/// speaker with and without its open box. The one between is an estimate.
+const BACK_LOADS: [(f64, f64); 3] = [(1.0, 2.5), (1.2, 5.0), (1.35, 15.0)];
+
+/// How much stiffer the box's air makes the suspension of its `count` speakers, `small` times
+/// smaller than 12 inches.
+fn air_spring(vas: f64, count: usize, small: f64, litres: f64) -> f64 {
+    vas * small.powi(-4) * count as f64 / litres
+}
+
 /// A bump or dip: centre in Hz, height in dB, width in octaves.
 type Bell = (f64, f64, f64);
 
@@ -180,6 +191,23 @@ struct Speaker {
     moving: &'static [Bell],
     /// Rated power (datasheets; that of the Silver 50 is an estimate).
     watts: f64,
+    motor: Motor,
+}
+
+/// The electrical side of a speaker, 8 Ω and 12 inches: what the power amp feels. Measured apart
+/// from the sound, so `fs` and `vas` are not the fitted ones of [`Speaker`]. The sources are in
+/// `docs/DESIGN.md`, "Power supply and speaker".
+struct Motor {
+    /// Voice coil: DC resistance, and inductance against a measured G12M's (about 1 mH at 1 kHz).
+    re: f64,
+    coil: f64,
+    fs: f64,
+    /// Q of the resonance from the cone's own friction.
+    qms: f64,
+    /// The suspension's stiffness as an air volume, litres.
+    vas: f64,
+    /// Moving mass over the force factor squared: the resonance's capacitor, farads.
+    cm: f64,
 }
 
 const SPEAKER_NAMES: [&str; 10] = [
@@ -252,6 +280,14 @@ const SPEAKERS: [Speaker; 10] = [
             (9000.0, 6.0, 0.03),
         ],
         watts: 25.0,
+        motor: Motor {
+            re: 6.73,
+            coil: 1.0,
+            fs: 80.8,
+            qms: 8.8,
+            vas: 30.8,
+            cm: 176e-6,
+        },
     },
     Speaker {
         fs: 75.0,
@@ -305,6 +341,14 @@ const SPEAKERS: [Speaker; 10] = [
             (8850.0, 6.0, 0.03),
         ],
         watts: 60.0,
+        motor: Motor {
+            re: 7.3,
+            coil: 1.0,
+            fs: 75.0,
+            qms: 9.7,
+            vas: 37.5,
+            cm: 143e-6,
+        },
     },
     Speaker {
         fs: 75.0,
@@ -358,6 +402,14 @@ const SPEAKERS: [Speaker; 10] = [
             (9000.0, -6.0, 0.03),
         ],
         watts: 75.0,
+        motor: Motor {
+            re: 6.77,
+            coil: 1.0,
+            fs: 85.0,
+            qms: 8.8,
+            vas: 35.0,
+            cm: 176e-6,
+        },
     },
     Speaker {
         fs: 63.0,
@@ -375,6 +427,14 @@ const SPEAKERS: [Speaker; 10] = [
         ripple: &BREAKUP,
         moving: &[],
         watts: 15.0,
+        motor: Motor {
+            re: 6.06,
+            coil: 0.87,
+            fs: 79.9,
+            qms: 10.8,
+            vas: 39.0,
+            cm: 163e-6,
+        },
     },
     Speaker {
         fs: 107.0,
@@ -429,6 +489,14 @@ const SPEAKERS: [Speaker; 10] = [
             (8350.0, 4.5, 0.14),
         ],
         watts: 50.0,
+        motor: Motor {
+            re: 6.05,
+            coil: 0.9,
+            fs: 113.0,
+            qms: 7.5,
+            vas: 22.6,
+            cm: 273e-6,
+        },
     },
     Speaker {
         fs: 85.4,
@@ -482,6 +550,14 @@ const SPEAKERS: [Speaker; 10] = [
             (8875.0, 6.0, 0.03),
         ],
         watts: 100.0,
+        motor: Motor {
+            re: 6.81,
+            coil: 0.7,
+            fs: 85.4,
+            qms: 9.5,
+            vas: 39.7,
+            cm: 179e-6,
+        },
     },
     Speaker {
         fs: 54.0,
@@ -535,6 +611,14 @@ const SPEAKERS: [Speaker; 10] = [
             (8750.0, -3.0, 0.14),
         ],
         watts: 50.0,
+        motor: Motor {
+            re: 7.47,
+            coil: 0.9,
+            fs: 95.7,
+            qms: 14.6,
+            vas: 38.0,
+            cm: 162e-6,
+        },
     },
     Speaker {
         fs: 75.0,
@@ -588,6 +672,14 @@ const SPEAKERS: [Speaker; 10] = [
             (8375.0, 3.5, 0.022),
         ],
         watts: 65.0,
+        motor: Motor {
+            re: 6.7,
+            coil: 1.0,
+            fs: 75.0,
+            qms: 5.4,
+            vas: 37.5,
+            cm: 220e-6,
+        },
     },
     Speaker {
         fs: 55.0,
@@ -641,6 +733,14 @@ const SPEAKERS: [Speaker; 10] = [
             (8375.0, 6.0, 0.015),
         ],
         watts: 200.0,
+        motor: Motor {
+            re: 5.71,
+            coil: 0.84,
+            fs: 55.0,
+            qms: 4.4,
+            vas: 82.9,
+            cm: 124e-6,
+        },
     },
     Speaker {
         fs: 85.0,
@@ -693,6 +793,14 @@ const SPEAKERS: [Speaker; 10] = [
             (9000.0, 5.0, 0.03),
         ],
         watts: 90.0,
+        motor: Motor {
+            re: 6.9,
+            coil: 1.0,
+            fs: 85.0,
+            qms: 6.1,
+            vas: 35.0,
+            cm: 154e-6,
+        },
     },
 ];
 
@@ -1055,14 +1163,26 @@ impl SimCab {
         usual * 2f64.powf(f64::from(self.get(SimControl::Volume) - 5.0) / 5.0)
     }
 
-    /// The impedance it loads the power amp with.
-    /// shortcut: two curves, by the back alone; one per speaker and box when their electrical data
-    /// are in (DBR-305, step 5).
+    /// The impedance it loads the power amp with. Speakers wired to the box's 8 Ω are one speaker's
+    /// curve; the microphone, the wood and the drive are not in it.
     pub fn load(&self) -> power::Speaker {
-        match self.choice(SimControl::Back) {
-            0 => power::Speaker::CLOSED_4X12,
-            _ => power::Speaker::OPEN_BACK,
-        }
+        let (count, inches, litres, _) = BOXES[self.choice(SimControl::Box)];
+        let back = self.choice(SimControl::Back);
+        let motor = &SPEAKERS[self.choice(SimControl::Speaker)].motor;
+        let small = 12.0 / inches;
+        // Between a Celestion's 10 and 12 inch versions: resonance, mass and inductance.
+        let fs = motor.fs * small.powf(1.7);
+        let alpha = air_spring(BACKS[back].0 * motor.vas, count, small, self.litres(litres));
+        let (mass, box_q) = BACK_LOADS[back];
+        // Friction is the same whatever the spring and the mass: the Q goes with their product's root.
+        let qms = motor.qms * ((1.0 + alpha) * mass).sqrt();
+        power::Speaker::resonant(
+            motor.re,
+            motor.coil * small.powi(-2),
+            fs * ((1.0 + alpha) / mass).sqrt(),
+            1.0 / (1.0 / qms + 1.0 / box_q),
+            motor.cm * small.sqrt() * mass,
+        )
     }
 
     /// The speaker's resonance in its box, Hz, and its Q.
@@ -1072,7 +1192,7 @@ impl SimCab {
         let speaker = &SPEAKERS[self.choice(SimControl::Speaker)];
         // A smaller cone is lighter and stiffer: it resonates and breaks up higher.
         let small = 12.0 / inches;
-        let alpha = spring * speaker.vas * small.powi(-4) * count as f64 / self.litres(litres);
+        let alpha = air_spring(spring * speaker.vas, count, small, self.litres(litres));
         let stiffer = (1.0 + alpha).sqrt();
         (speaker.fs * small.sqrt() * stiffer, speaker.qts * stiffer)
     }
@@ -1243,12 +1363,41 @@ mod tests {
     }
 
     #[test]
-    fn the_back_chooses_the_load() {
-        let mut cab = SimCab::default();
-        assert_eq!(cab.load(), power::Speaker::CLOSED_4X12);
-        for back in [1.0, 2.0] {
-            cab.set(SimControl::Back, back);
-            assert_eq!(cab.load(), power::Speaker::OPEN_BACK);
+    fn every_cabinet_has_its_own_load() {
+        use SimControl::{Back, Box, Speaker, Volume};
+        let load =
+            |boxes, back, speaker| cab(&[(Box, boxes), (Back, back), (Speaker, speaker)]).load();
+        let hz = |s: power::Speaker| 1.0 / (2.0 * PI * (s.lm * s.cm).sqrt());
+        // Resonances measured on closed 4x12s: Vintage 30s in a Mesa, its oversize one, and
+        // G12T-75s in a Marshall.
+        for (boxes, speaker, want) in [(6.0, 1.0, 106.0), (7.0, 1.0, 103.0), (6.0, 2.0, 118.0)] {
+            let got = hz(load(boxes, 0.0, speaker));
+            assert!((got - want).abs() < 1.5, "{got} Hz, measured {want}");
+        }
+        // The amps' own cabinets are this model's.
+        for (got, want) in [
+            (load(6.0, 0.0, 0.0), power::Speaker::GREEN_4X12),
+            (load(6.0, 0.0, 1.0), power::Speaker::V30_4X12),
+            (load(4.0, 2.0, 4.0), power::Speaker::C12N_2X12),
+        ] {
+            for f in [80.0, 100.0, 125.0, 400.0, 5_000.0] {
+                let (got, want) = (got.impedance(f), want.impedance(f));
+                assert!((got / want - 1.0).abs() < 0.05, "{f} Hz: {got} {want}");
+            }
+        }
+        // A smaller box is stiffer; an open one is not a spring at all.
+        let volume = |v, back| hz(cab(&[(Volume, v), (Back, back)]).load());
+        assert!(volume(0.0, 0.0) > volume(10.0, 0.0) + 10.0);
+        assert_eq!(volume(0.0, 2.0), volume(10.0, 2.0));
+        for boxes in 0..BOXES.len() {
+            for speaker in 0..SPEAKERS.len() {
+                for back in 0..BACKS.len() {
+                    let s = load(boxes as f32, back as f32, speaker as f32);
+                    let (f, peak) = (hz(s), s.re + s.rm);
+                    assert!((40.0..260.0).contains(&f), "{f} Hz");
+                    assert!((9.0..110.0).contains(&peak), "{peak} ohms");
+                }
+            }
         }
     }
 

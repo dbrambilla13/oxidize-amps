@@ -271,6 +271,8 @@ impl PluginHost<'_> {
             Binding::SplitCrossover => Target::Float(&split.crossover),
             Binding::SplitLeft => Target::Float(&split.left),
             Binding::SplitRight => Target::Float(&split.right),
+            Binding::SplitLeftPathLevel => Target::Float(&split.left_path_level),
+            Binding::SplitLeftPathPan => Target::Float(&split.left_path_pan),
             Binding::PathLevel(row) => Target::Float(match row {
                 0 => &p.row0_level,
                 1 => &p.row1_level,

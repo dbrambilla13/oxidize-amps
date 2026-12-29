@@ -291,6 +291,16 @@ pub struct Wires {
     before: [[bool; MAX_COLS]; MAX_ROWS],
     after: [[bool; MAX_COLS]; MAX_ROWS],
     lanes: [Option<Lane>; MAX_ROWS],
+    lefts: [Option<LeftEnd>; SPLITS],
+}
+
+/// Where a Split's left path, on the main row, meets its right one again before Out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeftEnd {
+    /// The branch that merges there.
+    pub row: u8,
+    /// Mono all along: it goes back to its side.
+    pub sided: bool,
 }
 
 impl Wires {
@@ -308,7 +318,14 @@ impl Wires {
     pub fn lane(&self, row: usize) -> Option<Lane> {
         self.lanes[row]
     }
+
+    /// Where the left path of the Split `copy` ends. `None` when it runs on to Out, as the main row.
+    pub fn left_end(&self, copy: usize) -> Option<LeftEnd> {
+        self.lefts[copy]
+    }
 }
+
+const SPLITS: usize = BlockKind::Split.copies() as usize;
 
 /// Most copies of any kind ([`BlockKind::copies`]).
 const MAX_COPIES: usize = 4;
@@ -347,6 +364,30 @@ impl Cell {
 pub struct Span {
     pub first: u8,
     pub last: u8,
+}
+
+/// Which side of the branches that meet the main row before a column: those that merge there come
+/// first, then those that split off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Node {
+    /// Before they merge: alongside their last blocks.
+    BeforeMerge,
+    /// Outside every branch.
+    Between,
+    /// After they split off: alongside their first blocks.
+    AfterSplit,
+}
+
+/// Where a block can go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Spot {
+    /// An empty cell.
+    Cell { row: usize, col: usize },
+    /// The wire of `row` before `col` (or after the last one): a new column opens there. `node`
+    /// counts on the main row only; a branch always takes the column.
+    Wire { row: usize, col: usize, node: Node },
+    /// In parallel with the block at (`row`, `col`): a new branch opens right under its row.
+    Below { row: usize, col: usize },
 }
 
 /// The grid. Always valid: every block at most once, copies in range, branch blocks inside
@@ -573,6 +614,9 @@ impl Grid {
     pub fn wires(&self) -> Wires {
         let mut wires = Wires::default();
         let mut wide = [false; MAX_ROWS];
+        // The Split whose left path the main row is, and the one each branch comes from.
+        let mut left = None;
+        let mut origin = [None; MAX_ROWS];
         for col in 0..self.cols() {
             let lanes = &mut wires.lanes;
             self.starts(col, &mut |step| {
@@ -581,6 +625,8 @@ impl Grid {
                 };
                 if let Some(id) = splitter {
                     let split = id.copy;
+                    left = Some(split);
+                    origin[row] = left;
                     lanes[0] = Some(Lane {
                         split,
                         right: false,
@@ -608,6 +654,15 @@ impl Grid {
                 if let Step::Merge { row, at_end: false } = step
                     && (wide[row] || wide[0] || lanes[row].is_some())
                 {
+                    if let Some(split) = left
+                        && (origin[row] == left || !wide[0])
+                    {
+                        wires.lefts[usize::from(split)] = Some(LeftEnd {
+                            row: row as u8,
+                            sided: lanes[0].is_some(),
+                        });
+                        left = None;
+                    }
                     wide[0] = true;
                     lanes[0] = None;
                 }
@@ -742,27 +797,191 @@ impl Grid {
     /// Add an empty column after `col` (or at the start with `None`). Branches that cover both
     /// sides of the new column stretch over it, and so do those that start at a Split before it.
     pub fn insert_col(&mut self, after: Option<usize>) -> bool {
+        self.open_col(after.map_or(0, |c| c + 1), 0, Node::Between)
+    }
+
+    /// Open an empty column at `at` for a block on `row`. Besides the branches that cover both its
+    /// sides, `row` stretches over it if it ends there, and so do those that `node` is inside of.
+    fn open_col(&mut self, at: usize, row: usize, node: Node) -> bool {
         self.try_change(|g| {
-            let at = after.map_or(0, |c| c + 1);
             if g.cols() >= MAX_COLS || at > g.cols() {
                 return false;
             }
             let split = g.splitter(at).is_some();
-            for row in g.cells.iter_mut() {
-                row[at..].rotate_right(1);
-                row[at] = None;
+            for cells in g.cells.iter_mut() {
+                cells[at..].rotate_right(1);
+                cells[at] = None;
             }
-            for s in g.spans.iter_mut().flatten() {
-                if s.first as usize >= at && !(split && s.first as usize == at) {
+            for (r, s) in g.spans.iter_mut().enumerate() {
+                let Some(s) = s else { continue };
+                let (first, last) = (s.first as usize, s.last as usize);
+                let own = r == row;
+                let main = |n: Node| row == 0 && node == n;
+                if first > at || (first == at && !(split || own || main(Node::AfterSplit))) {
                     s.first += 1;
                     s.last += 1;
-                } else if s.last as usize >= at {
+                } else if last >= at || (last + 1 == at && (own || main(Node::BeforeMerge))) {
                     s.last += 1;
                 }
             }
             g.cols += 1;
             true
         })
+    }
+
+    /// Make room at `spot`. Returns the empty cell there.
+    fn open(&mut self, spot: Spot) -> Option<(usize, usize)> {
+        match spot {
+            Spot::Cell { row, col } => {
+                (row < self.rows() && col < self.cols() && self.is_empty(row, col))
+                    .then_some((row, col))
+            }
+            Spot::Wire { row, col, node } => self.open_col(col, row, node).then_some((row, col)),
+            Spot::Below { row, col } => self
+                .try_change(|g| {
+                    let new = row + 1;
+                    (row < g.rows() && g.rows() < MAX_ROWS) && {
+                        g.spans[new..].rotate_right(1);
+                        g.cells[new..].rotate_right(1);
+                        let col = col as u8;
+                        g.spans[new] = Some(Span {
+                            first: col,
+                            last: col,
+                        });
+                        g.cells[new] = [None; MAX_COLS];
+                        true
+                    }
+                })
+                .then_some((row + 1, col)),
+        }
+    }
+
+    /// Put `id` at `spot`, or open a branch with nothing in it (the dry signal) with `None`.
+    /// Returns whether it did.
+    pub fn insert(&mut self, id: Option<BlockId>, spot: Spot) -> bool {
+        self.try_change(|g| {
+            let Some((row, col)) = g.open(spot) else {
+                return false;
+            };
+            id.is_none_or(|id| g.place(id, row, col))
+        })
+    }
+
+    /// Move the block at `from` to `spot`, closing the hole it leaves. A Split takes the branches
+    /// that carry its right side along. Returns whether anything changed.
+    pub fn relocate(&mut self, from: (usize, usize), mut spot: Spot) -> bool {
+        let old = *self;
+        self.try_change(|g| {
+            let (row, col) = from;
+            let Some(cell) = g.cell(row, col) else {
+                return false;
+            };
+            let is_split = cell.block().is_some_and(|id| id.kind == BlockKind::Split);
+            let mut lanes = [false; MAX_ROWS];
+            if row == 0 && is_split {
+                for (lane, span) in lanes.iter_mut().zip(g.spans).skip(1) {
+                    *lane = span.is_some_and(|s| s.first as usize == col + 1);
+                }
+            }
+            g.cells[row][col] = None;
+            let (Spot::Cell { row: r, col: c }
+            | Spot::Wire { row: r, col: c, .. }
+            | Spot::Below { row: r, col: c }) = &mut spot;
+            if g.drop_emptied(row) {
+                // It was all its branch had: that row is gone.
+                if *r == row {
+                    return false;
+                }
+                *r -= usize::from(*r > row);
+            }
+            if *c != col && g.close_col(col) {
+                *c -= usize::from(*c > col);
+            }
+            let Some((r, c)) = g.open(spot) else {
+                return false;
+            };
+            g.cells[r][c] = Some(cell);
+            for row in (1..g.rows()).filter(|&r| lanes[r]) {
+                if let Some(span) = g.spans[row] {
+                    let first = c as u8 + 1;
+                    let last = span.last.max(first);
+                    g.set_span(row, Span { first, last });
+                }
+            }
+            *g = g.tidied();
+            *g != old
+        })
+    }
+
+    /// Take out the block at (`row`, `col`) and close the hole: its branch goes when that was its
+    /// last block, its column when nothing else is in it. Returns whether there was a block.
+    pub fn take_out(&mut self, row: usize, col: usize) -> bool {
+        self.try_change(|g| {
+            g.remove(row, col) && {
+                g.drop_emptied(row);
+                g.close_col(col);
+                *g = g.tidied();
+                true
+            }
+        })
+    }
+
+    /// Take out branch `row` after its last block went, unless it carries a Split's side.
+    fn drop_emptied(&mut self, row: usize) -> bool {
+        let first = self.span(row).map_or(0, |s| s.first as usize);
+        self.splitter(first).is_none() && self.remove_branch(row)
+    }
+
+    /// Take out the empty column `col`, unless a branch has only that one.
+    fn close_col(&mut self, col: usize) -> bool {
+        let only = |s: &Span| s.first as usize == col && s.last as usize == col;
+        !self.spans[1..].iter().flatten().any(only) && self.remove_col(col)
+    }
+
+    /// The same chain without its empty columns. One stays where taking it out would change the
+    /// sound: a branch's only one, or the last when it keeps a branch from running on to Out.
+    pub fn tidied(mut self) -> Self {
+        for col in (0..self.cols()).rev() {
+            let merges = |s: &Span| s.last as usize + 1 == col;
+            let at_out = col + 1 == self.cols() && self.spans[1..].iter().flatten().any(merges);
+            if !at_out {
+                self.close_col(col);
+            }
+        }
+        self
+    }
+
+    /// Which row of `old` each row was, so that its level and pan follow it; `None` for a new
+    /// branch. Branches are known by their blocks, then empty ones by their order.
+    pub fn rows_from(&self, old: &Self) -> [Option<usize>; MAX_ROWS] {
+        let mut from = [None; MAX_ROWS];
+        if self.rows() == old.rows() {
+            for (row, from) in from.iter_mut().enumerate() {
+                *from = Some(row);
+            }
+            return from;
+        }
+        from[0] = Some(0);
+        let blocks = |g: &Self, row: usize| g.cells[row].iter().flatten().count();
+        let shared = |new: usize, was: usize| {
+            let cells = self.cells[new].iter().flatten();
+            cells
+                .filter(|&&c| old.cells[was].contains(&Some(c)))
+                .count()
+        };
+        for new in 1..self.rows() {
+            let free = (1..old.rows()).filter(|&w| !from.contains(&Some(w)));
+            from[new] = if blocks(self, new) == 0 {
+                free.min_by_key(|&w| (blocks(old, w) > 0, w))
+                    .filter(|&w| blocks(old, w) == 0)
+            } else {
+                // The first of the best.
+                free.rev()
+                    .max_by_key(|&w| shared(new, w))
+                    .filter(|&w| shared(new, w) > 0)
+            };
+        }
+        from
     }
 
     /// Take out column `col` if no block is in it. Branches lose the column; a branch that
@@ -1300,11 +1519,17 @@ mod tests {
         });
         assert_eq!(wires.lane(1), right);
         assert_eq!(wires.lane(0), None, "they met again");
+        let end = |sided| Some(LeftEnd { row: 1, sided });
+        assert_eq!(wires.left_end(0), end(true));
         // Up to Out, each stays on its side.
         assert!(g.set_span(1, Span { first: 2, last: 4 }));
         let wires = g.wires();
         assert_eq!(wires.lane(1), right);
         assert_eq!(wires.lane(0), None, "the delay made it stereo");
+        assert_eq!(wires.left_end(0), None, "it is the main row, up to Out");
+        let mut early = g;
+        assert!(early.set_span(1, Span { first: 2, last: 3 }));
+        assert_eq!(early.wires().left_end(0), end(false), "after the delay");
         assert!(g.remove(0, 3));
         assert!(g.wires().lane(0).is_some_and(|l| !l.right));
         // Without its Split it is a branch like any other.
@@ -1341,5 +1566,99 @@ mod tests {
         assert!(!g.give_branch(7));
         let mut g = Grid::decode("g1;3;io;y0,-,-;0-0:-;0-0:-;0-0:-").unwrap();
         assert!(!g.give_branch(0));
+    }
+
+    fn text(g: &Grid) -> String {
+        g.encode()
+    }
+
+    fn wire(row: usize, col: usize, node: Node) -> Spot {
+        Spot::Wire { row, col, node }
+    }
+
+    #[test]
+    fn a_block_goes_into_the_middle_of_a_row() {
+        let start = Grid::decode_wired("g1;3;io;o0,a0,s0;1-1:a1", "w1").unwrap();
+        let put = |spot| {
+            let mut g = start;
+            assert!(g.insert(Some(id(Eq, 0)), spot), "{spot:?}");
+            text(&g)
+        };
+        use Node::{AfterSplit, BeforeMerge, Between};
+        // Outside the branch, then alongside its first block and its last.
+        assert_eq!(put(wire(0, 1, Between)), "g1;4;io;o0,e0,a0,s0;2-2:a1");
+        assert_eq!(put(wire(0, 1, AfterSplit)), "g1;4;io;o0,e0,a0,s0;1-2:-,a1");
+        assert_eq!(put(wire(0, 2, BeforeMerge)), "g1;4;io;o0,a0,e0,s0;1-2:a1,-");
+        assert_eq!(put(wire(0, 2, Between)), "g1;4;io;o0,a0,e0,s0;1-1:a1");
+        // The branch's own ends.
+        assert_eq!(put(wire(1, 1, Between)), "g1;4;io;o0,-,a0,s0;1-2:e0,a1");
+        assert_eq!(put(wire(1, 2, Between)), "g1;4;io;o0,a0,-,s0;1-2:a1,e0");
+    }
+
+    #[test]
+    fn a_branch_opens_between_two_rows() {
+        let mut g = Grid::decode_wired("g1;2;io;a0,s0;0-1:a1,s1", "w1").unwrap();
+        let old = g;
+        assert!(g.insert(Some(id(Eq, 0)), Spot::Below { row: 0, col: 0 }));
+        assert_eq!(text(&g), "g1;2;io;a0,s0;0-0:e0;0-1:a1,s1");
+        assert_eq!(g.rows_from(&old)[..3], [Some(0), None, Some(1)]);
+        assert!(g.insert(None, Spot::Below { row: 2, col: 1 }), "dry");
+        assert_eq!(text(&g), "g1;2;io;a0,s0;0-0:e0;0-1:a1,s1;1-1:-");
+        assert!(!g.insert(None, Spot::Below { row: 0, col: 0 }), "four rows");
+        let old = g;
+        assert!(g.take_out(1, 0));
+        assert_eq!(text(&g), "g1;2;io;a0,s0;0-1:a1,s1;1-1:-");
+        assert_eq!(g.rows_from(&old)[..3], [Some(0), Some(2), Some(3)]);
+    }
+
+    #[test]
+    fn taking_a_block_out_closes_its_hole() {
+        let mut g = Grid::decode_wired("g1;4;io;o0,a0,-,s0;1-2:a1,e0", "w1").unwrap();
+        assert!(g.take_out(1, 2));
+        assert_eq!(text(&g), "g1;3;io;o0,a0,s0;1-1:a1");
+        assert!(g.take_out(0, 1));
+        assert_eq!(text(&g), "g1;3;io;o0,-,s0;1-1:a1");
+        assert!(g.take_out(1, 1));
+        assert_eq!(text(&g), "g1;2;io;o0,s0");
+        // A Split keeps its branch.
+        let mut g = Grid::decode_wired("g1;3;io;y0,a0,s0;1-1:a1", "w1").unwrap();
+        assert!(g.take_out(1, 1));
+        assert_eq!(text(&g), "g1;3;io;y0,a0,s0;1-1:-");
+    }
+
+    #[test]
+    fn a_block_moves_to_any_spot_even_when_the_chain_is_full() {
+        let mut g = Grid::decode_wired("g1;8;io;o0,o1,o2,o3,a0,s0,d0,r0", "w1").unwrap();
+        g.set_ports(id(Delay, 0), Some(Ports::default()));
+        assert!(!g.insert(Some(id(Eq, 0)), wire(0, 2, Node::Between)));
+        assert!(g.relocate((0, 6), wire(0, 1, Node::Between)));
+        assert_eq!(text(&g), "g1;8;io;o0,d0,o1,o2,o3,a0,s0,r0");
+        assert!(g.ports(id(Delay, 0)).is_some(), "still stereo");
+        assert!(!g.relocate((0, 1), wire(0, 2, Node::Between)), "in place");
+        assert!(!g.relocate((0, 1), wire(0, 1, Node::Between)), "in place");
+        assert!(g.relocate((0, 1), Spot::Below { row: 0, col: 5 }));
+        assert_eq!(text(&g), "g1;7;io;o0,o1,o2,o3,a0,s0,r0;4-4:d0");
+        // Its branch goes with it.
+        assert!(g.relocate((1, 4), wire(0, 7, Node::Between)));
+        assert_eq!(text(&g), "g1;8;io;o0,o1,o2,o3,a0,s0,r0,d0");
+    }
+
+    #[test]
+    fn a_split_moves_with_its_branch() {
+        let mut g = Grid::decode_wired("g1;4;io;y0,o0,a0,s0;1-2:-,a1", "w1").unwrap();
+        assert!(g.relocate((0, 0), wire(0, 2, Node::Between)));
+        assert_eq!(text(&g), "g1;4;io;o0,y0,a0,s0;2-2:a1");
+        assert!(g.has_split_branch(1));
+    }
+
+    #[test]
+    fn tidying_never_changes_what_plays() {
+        let tidy = |t: &str| text(&Grid::decode_wired(t, "w1").unwrap().tidied());
+        assert_eq!(tidy("g1;5;io;o0,-,a0,-,-"), "g1;2;io;o0,a0");
+        assert_eq!(tidy("g1;2;io;-,-"), "g1;1;io;-");
+        // The branch does not reach Out: its pan would start to count.
+        assert_eq!(tidy("g1;4;io;-,a0,-,-;1-1:a1"), "g1;2;io;a0,-;0-0:a1");
+        // A dry branch adds the signal to itself.
+        assert_eq!(tidy("g1;3;io;o0,-,a0;1-1:-"), "g1;3;io;o0,-,a0;1-1:-");
     }
 }

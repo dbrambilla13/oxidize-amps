@@ -644,6 +644,12 @@ impl Host for App {
             Binding::SplitCrossover => binding.scale().travel(amp.splits[sel.split].crossover_hz),
             Binding::SplitLeft => binding.scale().travel(amp.splits[sel.split].left_db),
             Binding::SplitRight => binding.scale().travel(amp.splits[sel.split].right_db),
+            Binding::SplitLeftPathLevel => binding
+                .scale()
+                .travel(amp.splits[sel.split].left_path.level_db),
+            Binding::SplitLeftPathPan => {
+                binding.scale().travel(amp.splits[sel.split].left_path.pan)
+            }
             Binding::PathLevel(row) => amp
                 .paths
                 .get(row as usize)
@@ -802,6 +808,12 @@ impl Host for App {
             }
             Binding::SplitLeft => amp.splits[sel.split].left_db = binding.scale().plain(value),
             Binding::SplitRight => amp.splits[sel.split].right_db = binding.scale().plain(value),
+            Binding::SplitLeftPathLevel => {
+                amp.splits[sel.split].left_path.level_db = binding.scale().plain(value)
+            }
+            Binding::SplitLeftPathPan => {
+                amp.splits[sel.split].left_path.pan = binding.scale().plain(value)
+            }
             Binding::PathLevel(row) => {
                 if let Some(p) = amp.paths.get_mut(row as usize) {
                     p.level_db = binding.scale().plain(value);

@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use amp_core::{
     Amp, Archetype, Chain, Channel, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
     ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
-    ReverbControls, ReverbKind, SimCab, Speaker,
+    ReverbControls, ReverbKind, SimCab, SimControl,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -735,10 +735,24 @@ fn run_fit_set(manifest: &Path, oversampling: usize, rounds: usize) -> Result<()
     Ok(())
 }
 
+/// One open 12-inch speaker, the Cab block's load furthest from its usual closed 4x12.
+fn open_combo() -> SimCab {
+    let mut cab = SimCab::default();
+    for (control, choice) in [
+        (SimControl::Box, 2.0),
+        (SimControl::Back, 2.0),
+        (SimControl::Speaker, 6.0),
+    ] {
+        cab.set(control, choice);
+    }
+    cab
+}
+
 fn run_level(di: &Path) -> Result<()> {
     let (x, rate) = read_mono(di)?;
     let target = amp_core::OUTPUT_TARGET_LUFS - synth::CABINET_LOSS_DB;
-    let levels: Vec<(Archetype, Channel, [f64; 2])> = std::thread::scope(|s| {
+    let cabs = [SimCab::default(), open_combo()].map(|c| c.load());
+    let levels: Vec<(Archetype, Channel, [f64; 3])> = std::thread::scope(|s| {
         let jobs: Vec<_> = Archetype::ALL
             .iter()
             .flat_map(|&a| a.channels().iter().map(move |&c| (a, c)))
@@ -746,11 +760,7 @@ fn run_level(di: &Path) -> Result<()> {
                 let x = &x;
                 s.spawn(move || {
                     let level = |speaker| synth::noon_loudness(a, c, speaker, x, rate);
-                    let other = match Chain::for_channel(a, c).power.speaker {
-                        Speaker::OPEN_BACK => Speaker::CLOSED_4X12,
-                        _ => Speaker::OPEN_BACK,
-                    };
-                    (a, c, [None, Some(other)].map(level))
+                    (a, c, [None, Some(cabs[0]), Some(cabs[1])].map(level))
                 })
             })
             .collect();
@@ -759,15 +769,20 @@ fn run_level(di: &Path) -> Result<()> {
             .collect()
     });
     let mut off = 0;
-    for (a, c, [lufs, other]) in &levels {
-        let add = target - lufs;
-        if add.abs() > 0.5 || (target - other).abs() > 0.5 {
+    for (a, c, loads) in &levels {
+        // The load moves the loudness, as on a real amp: the middle of them is what to match.
+        let (low, high) = (loads.iter())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &l| {
+                (lo.min(l), hi.max(l))
+            });
+        let add = target - (low + high) / 2.0;
+        if add.abs() > 0.5 {
             off += 1;
         }
+        let [own, closed, open] = loads;
         println!(
-            "{:<30} {lufs:6.2} LUFS  level_db {add:+.2} dB  with the other cabinet {:+.2} dB",
+            "{:<30} level_db {add:+.2} dB  own load {own:6.2} LUFS, Cab block's 4x12 {closed:6.2}, an open combo {open:6.2}",
             format!("{a:?} {c:?}"),
-            other - lufs
         );
     }
     println!(
@@ -994,7 +1009,7 @@ fn render(args: Args) -> Result<()> {
             chain.power.speaker = chain.power.speaker.with_peak(ohms);
         }
         if let Some(mh) = args.speaker_coil {
-            chain.power.speaker.le = mh * 1e-3;
+            chain.power.speaker = chain.power.speaker.with_inductance(mh * 1e-3);
         }
         amp.set_tuning(archetype, Some(chain));
     }

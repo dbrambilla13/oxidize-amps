@@ -1343,6 +1343,11 @@ struct SplitParams {
     left: FloatParam,
     #[id = "split_r"]
     right: FloatParam,
+    /// The left path's where it meets the right one again.
+    #[id = "split_l_path_lvl"]
+    left_path_level: FloatParam,
+    #[id = "split_l_path_pan"]
+    left_path_pan: FloatParam,
 }
 
 impl SplitParams {
@@ -1357,6 +1362,8 @@ impl SplitParams {
             ),
             left: path_level(&format!("{name} level L")),
             right: path_level(&format!("{name} level R")),
+            left_path_level: path_level(&format!("{name} L path level")),
+            left_path_pan: path_pan(&format!("{name} L path pan")),
         }
     }
 }
@@ -1545,6 +1552,13 @@ impl Blocks {
 const DEFAULT_INPUT_DB: f32 = 12.0;
 
 /// A path's level where it merges, in dB.
+fn path(level: &FloatParam, pan: &FloatParam) -> PathControls {
+    PathControls {
+        level_db: level.value(),
+        pan: pan.value(),
+    }
+}
+
 fn path_level(name: &str) -> FloatParam {
     FloatParam::new(
         name,
@@ -2066,6 +2080,7 @@ impl AmpParams {
             crossover_hz: s.crossover.value(),
             left_db: s.left.value(),
             right_db: s.right.value(),
+            left_path: path(&s.left_path_level, &s.left_path_pan),
         }
     }
 
@@ -2094,10 +2109,6 @@ impl AmpParams {
 
     /// Everything the rig needs, read from the parameters. Real-time safe.
     fn rig(&self) -> RigControls {
-        let path = |level: &FloatParam, pan: &FloatParam| PathControls {
-            level_db: level.value(),
-            pan: pan.value(),
-        };
         RigControls {
             gate: self.gate(),
             input_db: self.input_db.value(),
@@ -2530,6 +2541,8 @@ mod tests {
             "amp2_amp_eq6600",
             "boutique_bright",
             "amp2_lead_low_input",
+            "split_l_path_lvl",
+            "split2_split_l_path_pan",
             "amp_on",
             "od_on",
             "od_drive",

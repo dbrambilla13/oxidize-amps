@@ -77,20 +77,23 @@ cbs tx ta 22n
 rb ta tm 100010.0
 cm tx tm 22n
 rm tm 0 2510.0
-* Master and trims, less the feedback with its Presence filter
-bdrv drv 0 v = 1.3956474399167147*v(so)-0.0071608968425178636*(v(fl)+0.55*(v(h)-v(fl)))
+* Master and trims; the feedback with its Presence filter
+bdrv drv 0 v = 1.3956474399167147*v(so)
+bfb fb 0 v = 0.008705108423152497*(v(fl)+0.55*(v(h)-v(fl)))
 rfl h2 fl 1k
 cfl fl 0 7.957747154594767e-08
 eh2 h2 0 h 0 1
 * Phase inverter: both grids return to the top of the tail, the first through what stands for its
-* leak and the network before it. The coupling capacitors load the plates.
+* leak and the network before it. The feedback comes in under the tail. The coupling capacitors load
+* the plates.
 cpi drv uu 22n
-rlk uu tt 150k
+rlk uu tt 100k
 rsp uu gi 82k
-rg2 gn tt 1meg
-cg2 gn 0 0.1u
+rg2 gn tt 100k
+cg2 gn f 0.1u
 rbias kp tt 470
-rt tt 0 10k
+rt tt f 10k
+rret f fb 4.5k
 b_bi bi 0 v = 340+v(dr)
 rinv bi pinv 82k
 rnon bi pnon 100k
@@ -98,11 +101,15 @@ bpi pinv kp i = 2/kg1*pwr(max(e1(v(gi,kp),max(v(pinv,kp),0)),0),ex)
 bgi gi kp i = gg*pwr(sp(cg*v(gi,kp))/cg,xi)
 bpn pnon kp i = 2/kg1*pwr(max(e1(v(gn,kp),max(v(pnon,kp),0)),0),ex)
 bgn gn kp i = gg*pwr(sp(cg*v(gn,kp))/cg,xi)
-* Strays of a few pF, for convergence only
+cgpi gi pinv 1.7p
+cgki gi kp 1.6p
+cpki pinv kp 0.46p
+cgpn gn pnon 1.7p
+cgkn gn kp 1.6p
+cpkn pnon kp 0.46p
+* For convergence only
 cs1 kp 0 5p
-cs2 gi 0 1p
-cs3 pinv 0 2p
-cs4 pnon 0 2p
+cff f 0 100p
 * Coupling capacitors, bias resistors and grid current of the power tubes
 cca pnon ya 22n
 rsa_ ya ga 5.6k
@@ -113,6 +120,7 @@ rbb gb vb 220k
 vb vb 0 -42.01681095099896
 biga ga 0 i = sp(10*v(ga))/15000
 bigb gb 0 i = sp(10*v(gb))/15000
+cbg ya yb 47p
 * Two EL34s a side; helper nodes in units of 10 mA per volt
 bvaa vaa 0 v = max(v(bp)-v(h),0)
 bi2a i2a 0 v = 100*ik2(v(ga),v(vaa),v(sa))
@@ -135,12 +143,14 @@ cs10 gf 0 0.5p
 cs11 kf 0 2p
 gh 0 h ipa ipb 0.02
 * Loudspeaker, reflected to half the primary
-rre h n1 345.3125
-lle n1 n2 0.031875
-rr2 n1 n2 1593.75
-rrm n2 0 796.875
-llm n2 0 0.5374008274421783
-ccm n2 0 3.385150002619243e-06
+rre h n1 357.53125
+lle n1 nx 0.034
+rr1 n1 nx 1912.5
+lls nx n2 0.06215625
+rr2 nx n2 249.6875
+rrm n2 0 925.5485476798153
+llm n2 0 0.6435370311698008
+ccm n2 0 3.312941176470588e-06
 * Transformer: flux (flx) and magnetising current
 gfl 0 flx h 0 1
 cflx flx 0 1
@@ -157,7 +167,7 @@ csc scr 0 50u
 bdr dr1 0 v = min(v(scr)-470,0)
 rdr dr1 dr 1k
 cdr dr 0 400u
-.nodeset v(p1)=216 v(p2)=165 v(kf)=166 v(gf)=165 v(bp)=470 v(scr)=470 v(sa)=460 v(sb)=460 v(kp)=27.2 v(gi)=26 v(pinv)=226 v(pnon)=218 v(ga)=-42 v(gb)=-42 v(uu)=26 v(gn)=26 v(k1)=1.7 v(k2)=1 v(flx)=0.034
+.nodeset v(p1)=216 v(p2)=165 v(kf)=166 v(gf)=165 v(bp)=470 v(scr)=470 v(sa)=460 v(sb)=460 v(kp)=36 v(gi)=35 v(pinv)=240 v(pnon)=230 v(ga)=-42 v(gb)=-42 v(uu)=35 v(gn)=35 v(k1)=1.7 v(k2)=1 v(flx)=0.034
 .options reltol=0.0001 abstol=1e-10 vntol=1e-4 itl4=200 gmin=1e-13 method=trap
 .control
 set wr_singlescale

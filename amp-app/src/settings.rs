@@ -847,6 +847,7 @@ pub struct SplitSettings {
     pub crossover_hz: f32,
     pub left_db: f32,
     pub right_db: f32,
+    pub left_path: PathMix,
 }
 
 impl Default for SplitSettings {
@@ -857,6 +858,7 @@ impl Default for SplitSettings {
             crossover_hz: s.crossover_hz,
             left_db: s.left_db,
             right_db: s.right_db,
+            left_path: PathMix::default(),
         }
     }
 }
@@ -1226,6 +1228,7 @@ impl Amp {
                     crossover_hz: s.crossover_hz,
                     left_db: s.left_db,
                     right_db: s.right_db,
+                    left_path: s.left_path.into(),
                 }
             }),
             five_bands: std::array::from_fn(|i| {
@@ -1396,11 +1399,13 @@ mod tests {
         amp.set_grid(grid);
         amp.splits[1].frequency = true;
         amp.splits[1].crossover_hz = 900.0;
+        amp.splits[1].left_path.pan = 0.4;
         let back: Amp = serde_json::from_str(&serde_json::to_string(&amp).unwrap()).unwrap();
         assert_eq!(back.grid(), grid);
         let split = back.live().rig.splits[1];
         assert_eq!(split.mode, SplitMode::Frequency);
         assert_eq!(split.crossover_hz, 900.0);
+        assert_eq!(split.left_path.pan, 0.4);
     }
 
     #[test]
