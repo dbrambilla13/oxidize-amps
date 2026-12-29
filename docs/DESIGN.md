@@ -1614,7 +1614,7 @@ scenes 2 to 8 are `scenes` (`{"1": …, "7": …}`, files without it are valid).
 the grid or an IR name, so recalling one only changes values (and, through the fade, a style).
 There is no "save scene": `PresetBar` keeps a working copy of the preset in use and writes the
 sound into the current scene every frame (`Preset::track`), so edits survive switching scenes
-and one SAVE stores the preset with all its scenes. A chain or cabinet change made in any scene
+and one Save stores the preset with all its scenes. A chain or cabinet change made in any scene
 belongs to the whole preset. Choosing an empty pad starts it as a copy of the sound (it exists
 once the sound differs). After a preset or scene is applied the working copy waits until the sound
 shows it (at most a second), because hosts echo old parameter values later. The name turns amber with a dot when
@@ -1623,11 +1623,12 @@ the copy differs from the file (`Preset::same`, values within 0.005).
 The window: the bottom bar's strip (`PresetBar::quick`): previous and next preset across the
 banks, the name (click opens the browser: banks A to H, 4x2 slots, a right-click menu per slot with
 Save current sound here, Rename, Copy, Paste, Clear; replacing or clearing a filled slot asks
-inside the slot; double-click renames), SAVE (also Ctrl/Cmd+S; with no slot yet it opens the
+inside the slot; double-click renames), Save (a square button with a disk, amber with unsaved edits; also Ctrl/Cmd+S; with no slot yet it opens the
 browser to choose one) and the 8 scene pads (right-click: Copy, Paste, Reset). Loading a preset
 over unsaved edits is instant and offers "Undo" for 6 seconds. One **Settings** button in the
-top bar opens a modal (`Dialog`) with the audio options only (the app's device settings; in the
-plugin only the guitar's input channel, the host owns the rest). The plugin's style set from
+top bar opens a modal (`Dialog`) with the audio options only (the app's device settings, under what
+the audio is running on; in the plugin the guitar's input channel and the output protection, the
+host owns the rest; in both, Oversampling and Speaker load). The plugin's style set from
 the window is remembered for a second (`Gui::style`), because a preset sets the style and then
 the knobs that belong to it.
 
@@ -1680,7 +1681,7 @@ that is not there.
 | `FAINT` | textures (grille cloth) and the empty part of the meters |
 | `ACCENT` (amber) | lights, value being changed, selection, meter level |
 | `ALERT` (red) | something is wrong: meter at full scale, audio error |
-| `OK` (green) | something works, in the status bar: audio running |
+| `OK` (green) | something works, in Settings: audio running |
 
 Lines: 1.5 points for outlines (`line::NORMAL`), 1 for details (`line::FINE`), scaled with
 the face. The **meters** are flat rectangles: empty in `FAINT`, filled in `ACCENT` from
@@ -1689,6 +1690,14 @@ the face. The **meters** are flat rectangles: empty in `FAINT`, filled in `ACCEN
 the **CPU** meter (`amp_ui_egui::load_meter`) shows how much of each buffer's time the audio
 callback spends computing (the maximum between one frame and the next, which then falls by
 1% per frame); from 80% it is in `ALERT`, because at 100% the sound drops out.
+
+**Bars** (`amp_ui_egui::bar`, the same in the app and the plugin). The logo is the website's: its
+monospaced capitals, spaced by 0.08 em, thickened by a second pass because egui ships no bold. Input
+and Output are the same `fader`: a track that shows the whole range, a mark at the default, and the
+value to type or drag. Metronome, Tuner, Settings and Save are square buttons with an icon drawn in
+lines; the name is in the tooltip and for screen readers. The app has no status line: Settings gets a
+red dot when the audio has an error and an amber one after a dropout, and the dialog says which. At
+the smallest width (960 points) the faders shorten and nothing overlaps.
 
 **Icon.** A head in white lines on black, with four knobs and the amber light, on a rounded
 square. It is drawn in code (`amp_ui::icon::rgba`), so there are no images in git: the app
@@ -1711,12 +1720,12 @@ the drawing, so changing toolkit means writing a renderer and nothing more:
   `lib.rs`: the faces and the controls). `cargo run -p amp-ui-egui --example preview` opens
   it in its own window, with values in memory, to work on the look without a host.
 - `amp-plugin`: implements `Host` on the host parameters and adds the two bars (Input with
-  Auto and channel; Speaker load and Output).
+  Auto; Output and the presets).
   `cargo run -p amp-plugin --features standalone --example window -- --backend dummy` opens
   the plugin's real window without a host, to look at it (to play there is the app).
 - `amp-app`: implements `Host` on the settings saved in `settings.json` and uses the same
-  grid and bars as the plugin, plus the input and output meters, the audio status bar and
-  the Audio options in the Settings dialog.
+  grid and bars as the plugin, plus the input and output meters and the Audio options
+  in the Settings dialog.
 
 Commercial simulation plugins are mostly C++ with JUCE and bitmap graphics (photographs or
 3D renders, filmstrip knobs). Should that look be needed, a renderer drawing images instead

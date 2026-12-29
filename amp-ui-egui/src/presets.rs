@@ -1,10 +1,10 @@
 //! Presets in the window: one strip in the bottom bar (previous and next preset, the name that
-//! opens the browser, SAVE, the eight scenes) and the settings dialog. The same in the app and
+//! opens the browser, Save, the eight scenes) and the settings dialog. The same in the app and
 //! the plugin; the sound goes through [`Host`], the files through [`amp_ui::preset::Bank`].
 //!
 //! The preset in use is a working copy that follows the sound: knob moves are written into the
 //! current scene every frame, so scenes keep their edits while you switch between them and one
-//! SAVE stores the preset with all of them. The name turns amber when the copy differs from the
+//! Save stores the preset with all of them. The name turns amber when the copy differs from the
 //! file.
 
 use std::path::PathBuf;
@@ -14,6 +14,7 @@ use amp_ui::preset::{BANKS, Bank, Preset, SCENES, SLOTS, Snapshot, bank_name};
 use amp_ui::{BlockKind, Host};
 use egui::{Align2, Context, Key, Modifiers, Order, RichText, Sense, Ui, pos2, vec2};
 
+use crate::bar::{Icon, icon_button};
 use crate::theme::{ACCENT, BLACK, DIM, GREY, WHITE};
 
 const NOTE_TIME: Duration = Duration::from_secs(4);
@@ -58,7 +59,7 @@ pub struct PresetBar {
     /// lack values the sound has, and would show as edited right after it was loaded.
     rebase: bool,
     open: bool,
-    /// Opened by SAVE with no slot: the next slot clicked gets the sound.
+    /// Opened by Save with no slot: the next slot clicked gets the sound.
     choose: bool,
     confirm: Option<(usize, usize, Act)>,
     rename_slot: Option<(usize, usize, String)>,
@@ -77,8 +78,8 @@ fn stripped(s: &Snapshot) -> Snapshot {
     s
 }
 
-/// A small framed line over the bottom bar.
-fn bubble(ui: &Ui, id: &str, pivot: Align2, at: egui::Pos2, add: impl FnOnce(&mut Ui)) {
+/// A small framed line over the chain, beside one of the bars.
+pub(crate) fn bubble(ui: &Ui, id: &str, pivot: Align2, at: egui::Pos2, add: impl FnOnce(&mut Ui)) {
     egui::Area::new(egui::Id::NULL.with(id))
         .order(Order::Foreground)
         .pivot(pivot)
@@ -413,14 +414,20 @@ impl PresetBar {
         }
     }
 
-    /// The strip in the bottom bar, in `ui`'s current (left to right) layout. Returns a folder
-    /// the user asked to open.
+    /// The strip at the right end of the bottom bar, in `ui`'s current (left to right) layout.
+    /// Returns a folder the user asked to open.
     pub fn quick(&mut self, ui: &mut Ui, host: &mut dyn Host) -> Option<PathBuf> {
         self.sync(host);
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S)) {
             self.save_clicked(host);
         }
         let dirty = self.dirty();
+        // As wide as it was in the last frame, it ends at the window's margin.
+        let id = ui.scope_id().with("preset strip");
+        let room = ui.available_width();
+        let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(room);
+        ui.add_space((room - last).max(8.0));
+        let left = ui.cursor().left();
 
         if ui.small_button("<").clicked() {
             self.step(-1, host);
@@ -433,16 +440,18 @@ impl PresetBar {
         if ui.small_button(">").clicked() {
             self.step(1, host);
         }
-        let save = RichText::new("SAVE").color(if dirty { ACCENT } else { WHITE });
-        let save = egui::Button::new(save)
-            .stroke(egui::Stroke::new(1.0, if dirty { ACCENT } else { DIM }));
         let can_save = dirty || self.loaded.is_none();
-        if ui.add_enabled(can_save, save).clicked() {
+        let save = ui.add_enabled_ui(can_save, |ui| {
+            icon_button(ui, Icon::Save, "Save the preset (Ctrl/Cmd+S)", dirty)
+        });
+        if save.inner.clicked() {
             self.save_clicked(host);
         }
         ui.add_space(10.0);
         ui.label(RichText::new("SCENE").small().color(GREY));
         self.scene_pads(ui, host);
+        let width = ui.min_rect().right() - left;
+        ui.data_mut(|d| d.insert_temp(id, width));
         self.show_note(ui, name_rect);
         self.undo_note(ui, name_rect, host);
         self.browser(ui.ctx(), name_rect, host);
@@ -798,6 +807,10 @@ enum Slot {
 /// What the Oversampling choice in the settings does, for the player.
 pub const OVERSAMPLING_HINT: &str = "Lower: less CPU, but high notes with a lot of gain can sound \
      harsh. Higher: cleaner, about twice the CPU. Hybrid: near 192 kHz for less CPU.";
+
+/// What the Speaker load switch in the settings is for.
+pub const SPEAKER_LOAD_HINT: &str = "Leave it on: the power amp then reacts to the speaker. Off \
+     only when a real cabinet follows the amp. Saved with the preset.";
 
 /// The settings dialog: a modal with the audio options; `content` draws them.
 #[derive(Default)]

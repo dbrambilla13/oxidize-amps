@@ -12,14 +12,18 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
+mod bar;
 mod cab;
 mod chain;
 mod metronome;
 mod presets;
 mod tuner;
+pub use bar::{
+    FaderEdit, Icon, auto_button, badge, fader, fader_width, icon_button, logo, note_under,
+};
 pub use chain::chain;
 pub use metronome::MetronomeWindow;
-pub use presets::{Dialog, OVERSAMPLING_HINT, PresetBar};
+pub use presets::{Dialog, OVERSAMPLING_HINT, PresetBar, SPEAKER_LOAD_HINT};
 pub use tuner::TunerWindow;
 
 /// `amp_ui::theme`'s tokens as egui colours, and egui's own widgets in the same look.
