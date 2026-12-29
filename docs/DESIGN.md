@@ -920,7 +920,9 @@ still to do (step 8).
 **Input**: `Controls::input_db` (0 dB: 1.0 = 1 V). The plugin and the app start at 0 dB
 (`DEFAULT_INPUT_DB`): the player sets the interface's gain so that the hardest picks just miss
 clipping, for the least noise, and they reach the amp at about 1 V. Up to 0.5.0-beta.2 it started at
-+12 dB, for picks at −12 dBFS; projects and settings keep the value they saved.
++12 dB, for picks at −12 dBFS; projects and settings keep the value they saved, also
+above +24 dB, today's maximum (it was −12 to +30). Hosts write automation as a
+share of the range, so an older Input automation plays other dB and must be drawn again.
 
 Input and Output live in the amps (and in an amp's NAM capture). With none in the chain the rig
 applies them itself after the Out block's filters (`Rig::trim_gain`): Input as a volume, so that at
@@ -1241,7 +1243,7 @@ Modern): there the loudness changes, and Output Auto puts it right.
 
 - **Input Auto**: the window asks for a calibration; the audio listens to the raw signal
   (before Input) for 6 s and takes the highest peak. Input becomes the gain that brings that
-  peak to 1 V (`CALIBRATION_TARGET_VOLTS`), within the parameter's limits (−12…+30 dB).
+  peak to 1 V (`CALIBRATION_TARGET_VOLTS`), within the parameter's limits (−24…+24 dB).
   Below −60 dBFS it answers "no signal". The window writes the result into the parameter,
   like a user gesture: the host records and saves it. A calibration and not continuous
   adaptation, because the input level is part of the sound: a continuous adjustment would
