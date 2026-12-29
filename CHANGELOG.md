@@ -4,6 +4,73 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## 0.5.0
+
+Three new amps, second channels on seven, a cabinet you build yourself, NAM captures, stereo, and a new
+way to edit the chain. Everything since 0.4.0 is here, the 0.5.0 test versions included.
+
+**If you update from 0.4.0**
+
+- **Every amp sounds and feels a little different**: the circuits are closer to the originals. The Lead 6160 is
+  rebuilt and changes the most. Listen to your saved sounds again.
+- **Saved sounds with an IR are quieter, by 5 to 13 dB**, because an IR no longer raises the volume. Raise
+  **Output**, or press its **Auto**.
+- **No IRs are supplied any more**: a new chain starts with the simulated **Cab**. The IRs already in your folder
+  keep working, and so do your own.
+- **Mix of delay and reverb** is now the effect's share: 50% is as loud as your dry sound, the old maximum, and
+  100% is the effect alone. Saved sounds are converted, but **automation of Mix in your DAW has to be drawn again**.
+- **Output protection** starts on in saved projects too. If your mix goes over 0 dBFS on purpose, turn it
+  off in the plugin's **Settings**.
+
+**If you used a 0.5.0 test version**
+
+- **Projects with the Cab block change a little, mostly in the lows**: each cabinet now loads the amp in its own way.
+  The speaker **Neo 50** is now **Neo 100**, measured on a real one, and **Cream 65** is corrected.
+
+**Amps**
+
+- **Landmark 2C+**: the liquid leads and tight, scooped rhythms of a compact Californian head of the mid-1980s, with
+  its own five-band equalizer on the panel.
+- **Double Recto**: the thick, dark, saturated rhythms of a big Californian head of the early 1990s, with
+  Modern or Vintage, and Diodes or Tubes.
+- **Euphoria 101**: a three-channel boutique head of the 1990s, from glassy clean to singing leads. Start with
+  **Boost** on if you want gain at noon.
+- **Second channels** on Top Boost 30, Plexi 59, Lead 6160, Solo 100, Little Box, Landmark 2C+ and Double Recto, from
+  the switch next to the name. Scenes and automation can change channel, and delay and reverb tails ring on.
+- **Closer circuits**: power tubes, phase inverters and gain knobs follow the originals' drawings and data
+  sheets, and the Top Boost has its own tone controls. All amps still play equally loud at noon.
+- **Lighter on the CPU**: the amps take about half of what they took in 0.4.0. **Oversampling** in **Settings** goes
+  from 96 to 384 kHz, with a **Hybrid** that spends it only where it is needed.
+
+**Cabinets and captures**
+
+- **Cab**: a simulated cabinet, with no file to load. Choose the box, its back, one of ten speakers and one or two
+  microphones, and drag them where you want. In stereo, each microphone has its own **pan**.
+- **The cabinet loads the amp**: speaker, box and back change how the power amp's lows and highs respond, as with a
+  real one.
+- **NAM**: plays Neural Amp Modeler captures (`.nam` files) in place of the amp, from `Music/Oxidize Amps/NAM`.
+
+**Chain and effects**
+
+- **A + where you need it**: move the pointer near a wire, rest on the + and the chain opens a place. Blocks slide
+  to make room and close the gap when they leave. Drag a branch's ends to change where it starts and comes back.
+- **Stereo**: delay, modulation, reverb, EQ, cab and IR can be mono or stereo. The new **Split** block sends the signal
+  to two paths, left and right or lows and highs. Every path has its own volume and pan.
+- **Mix up to the effect alone** on delay and reverb, for a dry amp in the centre and effects at the sides.
+  Chorus, flanger and phaser have a **Mix** too.
+- **5-Band EQ**: the Landmark's sliders as a pedal.
+
+**Window**
+
+- **A new look and logo**: faders that show their range, icons for metronome, tuner, settings and save, and
+  controls all of one height. **Speaker load** is now in **Settings**. The amps' switches are rockers.
+- **New** on an empty preset slot starts from a chain with only In and Out.
+- **Metronome**: a wind-up one, from 30 to 300 bpm. Slide its weight, type the tempo or tap it.
+- **New versions**: once a day the app and the plugin check whether one is out. A white dot on the gear tells you, and
+  **Settings** has what is new and a **Download** button. Nothing installs by itself, and you can turn it off.
+- **Output protection**: the output stays just under 0 dBFS and sudden jumps in volume come up gently. **LIMIT**
+  lights when it works.
+
 ## 0.5.0-beta.2
 
 - **Stereo in the chain**: delay, modulation, reverb, EQ, cab and IR blocks can be mono or stereo, with
