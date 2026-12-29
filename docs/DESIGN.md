@@ -1711,7 +1711,8 @@ font of only those capitals (`amp-ui-egui/assets/lettering.ttf`, OFL, notice in
 `site/og.png` too. Input
 and Output are the same `fader`: a track that shows the whole range, a mark at the default, and the
 value to type or drag. Metronome, Tuner, Settings and Save are square buttons with an icon drawn in
-lines; the name is in the tooltip and for screen readers. The app has no status line: Settings gets a
+lines; the name is in the tooltip and for screen readers. Every
+button, field and meter in the bars is 28 points tall (`BUTTON`), and the small ones are square. The app has no status line: Settings gets a
 red dot when the audio has an error and an amber one after a dropout, and the dialog says which. At
 the smallest width (960 points) the faders shorten and nothing overlaps.
 

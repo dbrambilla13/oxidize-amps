@@ -19,7 +19,7 @@ mod metronome;
 mod presets;
 mod tuner;
 pub use bar::{
-    FaderEdit, Icon, auto_button, badge, fader, fader_width, icon_button, logo, note_under,
+    BUTTON, FaderEdit, Icon, auto_button, badge, fader, fader_width, icon_button, logo, note_under,
 };
 pub use chain::chain;
 pub use metronome::MetronomeWindow;

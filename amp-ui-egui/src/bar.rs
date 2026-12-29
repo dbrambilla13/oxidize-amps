@@ -11,8 +11,8 @@ use egui::{
 
 use crate::theme::{ACCENT, BLACK, BORDER, DIM, GREY, LETTERING, OFF, WHITE};
 
-/// The side of a square button.
-const BUTTON: f32 = 28.0;
+/// The height of every button, field and meter in the bars, and the side of the square ones.
+pub const BUTTON: f32 = 28.0;
 
 /// The website's logo (`site/logo.svg`): the mark in place of the O, then the lettering.
 pub fn logo(ui: &mut Ui) {
@@ -60,6 +60,8 @@ pub enum Icon {
     Tuner,
     Settings,
     Save,
+    Previous,
+    Next,
 }
 
 impl Icon {
@@ -114,6 +116,8 @@ impl Icon {
                 line(&[(-3.5, -7.5), (-3.5, -3.0), (3.0, -3.0), (3.0, -7.5)]);
                 line(&[(-4.5, 7.5), (-4.5, 1.0), (4.5, 1.0), (4.5, 7.5)]);
             }
+            Icon::Previous => line(&[(2.5, -5.0), (-2.5, 0.0), (2.5, 5.0)]),
+            Icon::Next => line(&[(-2.5, -5.0), (2.5, 0.0), (-2.5, 5.0)]),
         }
     }
 }
@@ -232,7 +236,7 @@ pub fn fader(
         .update_while_editing(false)
         .suffix(" dB");
     let number = ui
-        .add_sized([62.0, 20.0], number)
+        .add_sized([62.0, BUTTON], number)
         .on_hover_text("Click to type, drag for fine steps");
     edit(before != *value, &[&track, &number])
 }
@@ -257,7 +261,8 @@ pub fn auto_button(ui: &mut Ui, state: CalibrationState, hover: &str) -> Respons
         ),
         _ => "AUTO".to_string(),
     };
-    ui.button(RichText::new(label).color(ACCENT))
+    let button = egui::Button::new(RichText::new(label).color(ACCENT));
+    ui.add(button.min_size(vec2(0.0, BUTTON)))
         .on_hover_text(hover)
 }
 
