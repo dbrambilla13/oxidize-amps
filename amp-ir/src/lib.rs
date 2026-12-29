@@ -353,6 +353,10 @@ impl<T: Unit> FileStage<T> {
         self.unit = unit;
     }
 
+    pub(crate) fn unit(&self) -> Option<&T> {
+        self.unit.as_deref()
+    }
+
     /// The units now playing: the current one and the one fading out.
     pub(crate) fn units(&mut self) -> impl Iterator<Item = &mut T> {
         [&mut self.unit, &mut self.old]

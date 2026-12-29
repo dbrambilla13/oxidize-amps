@@ -919,7 +919,11 @@ still to do (step 8).
 
 **Input**: `Controls::input_db` (0 dB in the core: 1.0 = 1 V). The plugin has the Input
 parameter at +12 dB: with hard picks at −12 dBFS in the audio interface, about 1 V reaches
-the amp.
+the amp. Input and Output live in the amps (and in an amp's NAM capture). Where none of them
+plays, or none is in the chain, the rig applies them itself after the Out block's filters
+(`Rig::trim_gain`): Input as a volume with +12 dB (`DEFAULT_INPUT_DB`) as unity, so that at the
+default the chain passes the guitar as it came in, and the first amp's Output. The volts the pedals
+see do not change. An amp's block keeps its own Output even when it is off.
 
 ## Overdrive pedal
 
@@ -1652,7 +1656,8 @@ the delays and `rev2_…`…`rev4_…` for the reverbs (the first keeps `dly_on`
 The faces do not know which copy they show: before drawing a tile or a face the renderer
 calls `Host::select` with the block, and the bindings, the amp model and the IR refer to that
 copy. Between frames the first copy of each type stays selected, or the block open in the
-module view: the bottom bar's Output belongs to that amp. Input, gate, cone load and filters
+module view: the bottom bar's Output belongs to that amp (`Grid::output_amp`: the first in the chain if the
+selected copy is not there). Input, gate, cone load and filters
 remain one for all. The + adds the first free copy; the tiles of copies
 after the first have the number in their name ("OVERDRIVE 2", "BRITISH LEAD 2").
 

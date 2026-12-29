@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
     AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Channel, Controls,
-    DelayControls, DelayKind, EqControls, FilterControls, GateControls, ModulationControls,
-    ModulationKind, NamControls, OverdriveControls, OverdriveKind, Oversampling, PathControls,
-    ReverbControls, ReverbKind, SimCab, SimControl, SplitControls, SplitMode, ToneEqControls,
-    delay, eq, filters, gate, mix, modulation, split,
+    DEFAULT_INPUT_DB, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
+    ModulationControls, ModulationKind, NamControls, OverdriveControls, OverdriveKind,
+    Oversampling, PathControls, ReverbControls, ReverbKind, SimCab, SimControl, SplitControls,
+    SplitMode, ToneEqControls, delay, eq, filters, gate, mix, modulation, split,
 };
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 use nice_plug::plugin::ParamValue;
@@ -1551,8 +1551,6 @@ impl Blocks {
         bits
     }
 }
-
-const DEFAULT_INPUT_DB: f32 = 12.0;
 
 /// A path's level where it merges, in dB.
 fn path(level: &FloatParam, pan: &FloatParam) -> PathControls {
