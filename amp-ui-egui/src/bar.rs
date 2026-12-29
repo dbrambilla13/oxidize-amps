@@ -17,7 +17,7 @@ pub const BUTTON: f32 = 28.0;
 /// The website's logo (`site/logo.svg`): the mark in place of the O, then the lettering.
 pub fn logo(ui: &mut Ui) {
     /// Height of the capitals, and of the mark's glass.
-    const CAP: f32 = 11.0;
+    const CAP: f32 = 13.75;
     /// The font's em for one of its capitals.
     const EM: f32 = 1.0 / 0.686;
     let mut job = egui::text::LayoutJob::default();
@@ -159,7 +159,7 @@ pub fn badge(ui: &Ui, button: &Response, ink: Color32) {
 
 /// A fader's track: shorter in a narrow window, so the bar's other controls keep their room.
 pub fn fader_width(ctx: &egui::Context) -> f32 {
-    (ctx.content_rect().width() - 888.0).clamp(72.0, 180.0)
+    (ctx.content_rect().width() - 926.0).clamp(72.0, 180.0)
 }
 
 /// What a [`fader`] did in this frame. A plugin turns it into the host's gestures; a change
