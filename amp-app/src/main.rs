@@ -12,7 +12,6 @@
 mod audio;
 mod settings;
 
-use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,8 +19,8 @@ use std::time::{Duration, Instant};
 use amp_core::{Archetype, Calibration, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
-use amp_ui_egui::OVERSAMPLING_HINT;
-use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
+use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK};
+use amp_ui_egui::{Icon, OVERSAMPLING_HINT, SPEAKER_LOAD_HINT, icon_button};
 use eframe::egui::{self, RichText};
 
 use audio::{DeviceInfo, Engine, Shared};
@@ -29,9 +28,7 @@ use settings::{BUFFERS, DEFAULT_INPUT_DB, PedalType, ReverbType, Settings};
 
 const DEFAULT_DEVICE: &str = "System default";
 const BAR_H: f32 = 48.0;
-const STATUS_H: f32 = 30.0;
 const MARGIN: f32 = 16.0;
-const SLIDER_WIDTH: f32 = 180.0;
 /// How long the calibration's result stays on screen.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
 /// Pause after stopping audio streams before reopening them, so CoreAudio/drivers settle.
@@ -45,11 +42,9 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Oxidize Amps")
-            .with_inner_size([
-                rack.x + 2.0 * MARGIN,
-                rack.y + 2.0 * BAR_H + STATUS_H + 2.0 * MARGIN,
-            ])
-            .with_min_inner_size([800.0, 480.0])
+            .with_inner_size([rack.x + 2.0 * MARGIN, rack.y + 2.0 * BAR_H + 2.0 * MARGIN])
+            // Narrower, the bars' controls would overlap.
+            .with_min_inner_size([960.0, 480.0])
             .with_icon(Arc::new(egui::IconData {
                 rgba: amp_ui::icon::rgba(ICON_SIZE),
                 width: ICON_SIZE,
@@ -290,70 +285,63 @@ impl App {
         self.cpu = load.max(self.cpu - amp_ui::theme::meter::LOAD_FALL);
     }
 
-    fn status_bar(&self, ui: &mut egui::Ui) {
+    fn audio_error(&self) -> Option<String> {
         let stream_error = self.shared.error.lock().ok().and_then(|e| e.clone());
-        let error = self.engine_error.clone().or(stream_error);
-        let dropouts = self
-            .shared
-            .dropouts
-            .load(std::sync::atomic::Ordering::Relaxed);
-        ui.horizontal_centered(|ui| {
-            match (&self.engine, error) {
-                (Some(engine), None) => {
-                    let r = &engine.running;
-                    let buffer = r
-                        .buffer
-                        .map_or("device buffer".to_string(), |b| format!("{b} samples"));
-                    ui.label(
-                        RichText::new(format!(
-                            "Running: {} Hz, {buffer}, about {:.0} ms",
-                            r.sample_rate, r.latency_ms
-                        ))
-                        .small()
-                        .color(OK),
-                    );
-                    ui.label(
-                        RichText::new(format!(
-                            "·  In: {} (input {} of {})  ·  Out: {} (outputs {}–{})",
-                            r.input,
-                            self.settings.audio.input_channel + 1,
-                            r.input_channels,
-                            r.output,
-                            self.settings.audio.output_channel + 1,
-                            (self.settings.audio.output_channel + 2)
-                                .min(r.output_channels as usize),
-                        ))
-                        .small()
-                        .color(GREY),
-                    );
-                }
-                (_, Some(err)) => {
-                    ui.label(
-                        RichText::new(format!("No audio: {err}"))
-                            .small()
-                            .color(ALERT),
-                    );
-                }
-                (None, None) if self.pending_restart.is_some() => {
-                    ui.label(RichText::new("Restarting audio…").small().color(GREY));
-                }
-                (None, None) => {}
+        self.engine_error.clone().or(stream_error)
+    }
+
+    fn dropouts(&self) -> u32 {
+        let dropouts = &self.shared.dropouts;
+        dropouts.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The settings' first lines: what the audio is running on, or what is wrong with it.
+    fn audio_status(&self, ui: &mut egui::Ui) {
+        let line = |ui: &mut egui::Ui, text: String, ink| {
+            ui.label(RichText::new(text).small().color(ink));
+        };
+        match (&self.engine, self.audio_error()) {
+            (_, Some(err)) => line(ui, format!("No audio: {err}"), ALERT),
+            (Some(engine), None) => {
+                let r = &engine.running;
+                let buffer = r
+                    .buffer
+                    .map_or("device buffer".to_string(), |b| format!("{b} samples"));
+                let running = format!(
+                    "Running: {} Hz, {buffer}, about {:.0} ms",
+                    r.sample_rate, r.latency_ms
+                );
+                line(ui, running, OK);
+                let a = &self.settings.audio;
+                let devices = format!(
+                    "In: {} (input {} of {})  ·  Out: {} (outputs {}–{})",
+                    r.input,
+                    a.input_channel + 1,
+                    r.input_channels,
+                    r.output,
+                    a.output_channel + 1,
+                    (a.output_channel + 2).min(r.output_channels as usize),
+                );
+                line(ui, devices, GREY);
             }
-            if dropouts > 0 {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!(
-                            "{dropouts} dropouts: if you hear clicks, choose a larger buffer"
-                        ))
-                        .small()
-                        .color(ACCENT),
-                    );
-                });
+            (None, None) if self.pending_restart.is_some() => {
+                line(ui, "Restarting audio…".to_string(), GREY);
             }
-        });
+            (None, None) => {}
+        }
+        if self.dropouts() > 0 {
+            line(ui, self.dropouts_text(), ACCENT);
+        }
+    }
+
+    fn dropouts_text(&self) -> String {
+        let n = self.dropouts();
+        format!("{n} dropouts: if you hear clicks, choose a larger buffer")
     }
 
     fn audio_settings(&mut self, ui: &mut egui::Ui) {
+        self.audio_status(ui);
+        ui.add_space(10.0);
         let a = &mut self.settings.audio;
         let device_combo = |ui: &mut egui::Ui,
                             id: &str,
@@ -468,6 +456,12 @@ impl App {
                 ui.selectable_value(&mut self.settings.amp.oversampling, i, rate.name());
             }
             caption(ui, OVERSAMPLING_HINT);
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            caption(ui, "SPEAKER LOAD");
+            ui.checkbox(&mut self.settings.amp.speaker_load, "");
+            caption(ui, SPEAKER_LOAD_HINT);
         });
         // A device with fewer channels than the saved choice: fall back to the first.
         if a.input_channel >= in_channels {
@@ -920,45 +914,6 @@ fn caption(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).small().color(GREY));
 }
 
-fn db_slider(ui: &mut egui::Ui, value: &mut f32, range: RangeInclusive<f32>, default: f32) {
-    ui.spacing_mut().slider_width = SLIDER_WIDTH;
-    let response = ui
-        .add(
-            egui::Slider::new(value, range)
-                .step_by(0.1)
-                .fixed_decimals(1)
-                .suffix(" dB"),
-        )
-        .on_hover_text("Double-click to reset");
-    if response.double_clicked() {
-        *value = default;
-    }
-}
-
-fn auto_button(
-    ui: &mut egui::Ui,
-    state: CalibrationState,
-    hover: &str,
-    message: &mut Option<(String, Instant)>,
-    start: impl FnOnce(),
-) {
-    let label = match state {
-        CalibrationState::Listening(progress) => format!(
-            "Play! {:.0} s",
-            amp_core::CALIBRATION_SECONDS * (1.0 - progress)
-        ),
-        _ => "AUTO".to_string(),
-    };
-    if ui
-        .button(RichText::new(label).color(ACCENT))
-        .on_hover_text(hover)
-        .clicked()
-    {
-        *message = None;
-        start();
-    }
-}
-
 fn meter(ui: &mut egui::Ui, label: &str, level: f32) {
     amp_ui_egui::meter(ui, level, egui::vec2(96.0, 14.0));
     caption(ui, label);
@@ -1007,58 +962,50 @@ impl eframe::App for App {
             .frame(bar_frame)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.label(
-                        RichText::new("OXIDIZE AMPS")
-                            .strong()
-                            .size(17.0)
-                            .color(WHITE),
-                    );
-                    ui.add_space(24.0);
-                    caption(ui, "INPUT");
-                    db_slider(
+                    amp_ui_egui::logo(ui);
+                    ui.add_space(12.0);
+                    amp_ui_egui::fader(
                         ui,
+                        "INPUT",
                         &mut self.settings.amp.input_db,
                         -12.0..=30.0,
                         DEFAULT_INPUT_DB,
+                        amp_ui_egui::fader_width(&ctx),
                     );
-                    auto_button(
+                    let auto = amp_ui_egui::auto_button(
                         ui,
                         in_state,
                         "Listen for a few seconds and set Input: strum as hard as you play",
-                        &mut self.message,
-                        || self.shared.levels.start_calibration(),
                     );
-                    let note = match &self.message {
-                        Some((text, at)) if at.elapsed() < MESSAGE_TIME => Some(text.clone()),
-                        _ => None,
-                    };
-                    if let Some(note) = note {
-                        ui.label(RichText::new(note).small().color(ACCENT));
+                    if auto.clicked() {
+                        self.message = None;
+                        self.shared.levels.start_calibration();
+                    }
+                    if let Some((text, at)) = &self.message
+                        && at.elapsed() < MESSAGE_TIME
+                    {
+                        amp_ui_egui::note_under(ui, &auto, text);
                     }
                     // Right to left: added from the window's edge inwards.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = RichText::new("Settings").color(if self.dialog.open {
-                            ACCENT
-                        } else {
-                            WHITE
-                        });
-                        if ui.button(label).clicked() {
+                        let settings =
+                            icon_button(ui, Icon::Settings, "Settings", self.dialog.open);
+                        if settings.clicked() {
                             self.dialog.open = !self.dialog.open;
                         }
-                        let label = RichText::new("Tuner").color(if self.tuner.open {
-                            ACCENT
-                        } else {
-                            WHITE
-                        });
-                        if ui.button(label).clicked() {
+                        if let Some(err) = self.audio_error() {
+                            amp_ui_egui::badge(ui, &settings, ALERT);
+                            settings.on_hover_text(format!("No audio: {err}"));
+                        } else if self.dropouts() > 0 {
+                            amp_ui_egui::badge(ui, &settings, ACCENT);
+                            settings.on_hover_text(self.dropouts_text());
+                        }
+                        if icon_button(ui, Icon::Tuner, "Tuner", self.tuner.open).clicked() {
                             self.tuner.open = !self.tuner.open;
                         }
-                        let label = RichText::new("Metronome").color(if self.metronome.open {
-                            ACCENT
-                        } else {
-                            WHITE
-                        });
-                        if ui.button(label).clicked() {
+                        if icon_button(ui, Icon::Metronome, "Metronome", self.metronome.open)
+                            .clicked()
+                        {
                             self.metronome.open = !self.metronome.open;
                         }
                         ui.add_space(12.0);
@@ -1077,55 +1024,39 @@ impl eframe::App for App {
                 });
             });
 
-        egui::Panel::top("status")
-            .exact_size(STATUS_H)
-            .frame(bar_frame)
-            .show(ui, |ui| self.status_bar(ui));
-
         egui::Panel::bottom("output")
             .exact_size(BAR_H)
             .frame(bar_frame)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    caption(ui, "SPEAKER LOAD");
-                    ui.checkbox(&mut self.settings.amp.speaker_load, "")
-                        .on_hover_text("Off when a real cabinet follows the amp");
-                    ui.add_space(24.0);
-                    caption(ui, "OUTPUT");
                     let amp = self.selected.amp;
                     let output_db = &mut self.settings.amp.model_mut(amp).knobs_mut().output_db;
-                    db_slider(
+                    amp_ui_egui::fader(
                         ui,
+                        "OUTPUT",
                         output_db,
                         amp_core::OUTPUT_DB_RANGE.0..=amp_core::OUTPUT_DB_RANGE.1,
                         0.0,
+                        amp_ui_egui::fader_width(&ctx),
                     );
-                    auto_button(
+                    let auto = amp_ui_egui::auto_button(
                         ui,
                         out_state,
                         "Listen for a few seconds and set Output to the common level: \
                          play as you will play",
-                        &mut self.message,
-                        || self.shared.levels.start_output_calibration(),
                     );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let left_to_right = egui::Layout::left_to_right(egui::Align::Center);
-                        if let Some(mut bar) = self.presets.take() {
-                            let selected = self.selected;
-                            let folder = ui.with_layout(left_to_right, |ui| bar.quick(ui, self));
-                            if let Some(dir) = folder.inner {
-                                amp_ir::reveal(&dir);
-                            }
-                            self.selected = selected;
-                            self.presets = Some(bar);
+                    if auto.clicked() {
+                        self.message = None;
+                        self.shared.levels.start_output_calibration();
+                    }
+                    if let Some(mut bar) = self.presets.take() {
+                        let selected = self.selected;
+                        if let Some(dir) = bar.quick(ui, self) {
+                            amp_ir::reveal(&dir);
                         }
-                        if ui.available_width() > 360.0 {
-                            caption(
-                                ui,
-                                "Knobs: drag up or down, Shift for finer, double-click to reset",
-                            );
-                        }
-                    });
+                        self.selected = selected;
+                        self.presets = Some(bar);
+                    }
                 });
             });
 
