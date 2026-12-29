@@ -539,6 +539,17 @@ impl Grid {
             .find(|&(r, c)| self.cells[r][c] == Some(Cell::Block(id)))
     }
 
+    /// The amp the bottom bar's Output belongs to: `selected`, or the first in the chain. With
+    /// no amp it is the first copy's, which the rig then applies to the whole chain.
+    pub fn output_amp(&self, selected: usize) -> usize {
+        let has = |copy: &usize| self.contains(BlockId::new(BlockKind::Amp, *copy as u8));
+        let copies = 0..usize::from(BlockKind::Amp.copies());
+        std::iter::once(selected)
+            .chain(copies)
+            .find(has)
+            .unwrap_or(0)
+    }
+
     pub fn contains(&self, id: BlockId) -> bool {
         self.position(id).is_some()
     }
@@ -1255,6 +1266,14 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_belongs_to_an_amp_in_the_chain() {
+        let amp = |grid: &str, selected| Grid::decode(grid).unwrap().output_amp(selected);
+        assert_eq!(amp("g1;2;io;a0,a1", 1), 1);
+        assert_eq!(amp("g1;1;io;a1", 0), 1);
+        assert_eq!(amp("g1;1;io;e0", 1), 0);
+    }
 
     #[test]
     fn steps_split_run_and_merge_column_by_column() {

@@ -16,15 +16,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use amp_core::{Archetype, Calibration, Oversampling, SimCab};
+use amp_core::{Archetype, Calibration, DEFAULT_INPUT_DB, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
-use amp_ui_egui::{Icon, OVERSAMPLING_HINT, SPEAKER_LOAD_HINT, icon_button};
+use amp_ui_egui::{BUTTON, Icon, OVERSAMPLING_HINT, SPEAKER_LOAD_HINT, icon_button};
 use eframe::egui::{self, RichText};
 
 use audio::{DeviceInfo, Engine, Shared};
-use settings::{BUFFERS, DEFAULT_INPUT_DB, PedalType, ReverbType, Settings};
+use settings::{BUFFERS, PedalType, ReverbType, Settings};
 
 const DEFAULT_DEVICE: &str = "System default";
 const BAR_H: f32 = 48.0;
@@ -490,6 +490,11 @@ impl App {
         });
     }
 
+    /// The amp the bottom bar's Output belongs to.
+    fn output_amp(&self) -> usize {
+        self.settings.amp.grid().output_amp(self.selected.amp)
+    }
+
     /// Take a finished calibration: set Input or Output and say what happened.
     fn collect_calibration(&mut self) {
         if let Some(result) = self.shared.levels.take_calibration() {
@@ -500,7 +505,8 @@ impl App {
                 }
                 Calibration::OutputChangeDb(db) => {
                     let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
-                    let k = self.settings.amp.model_mut(self.selected.amp).knobs_mut();
+                    let amp = self.output_amp();
+                    let k = self.settings.amp.model_mut(amp).knobs_mut();
                     k.output_db = ((k.output_db + db) * 10.0)
                         .round()
                         .clamp(lo * 10.0, hi * 10.0)
@@ -914,20 +920,22 @@ fn caption(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).small().color(GREY));
 }
 
-fn meter(ui: &mut egui::Ui, label: &str, level: f32) {
-    amp_ui_egui::meter(ui, level, egui::vec2(96.0, 14.0));
+fn meter(ui: &mut egui::Ui, label: &str, level: f32, height: f32) {
+    amp_ui_egui::meter(ui, level, egui::vec2(96.0, height));
     caption(ui, label);
 }
 
-/// The output's two sides, left above right, in the space of one meter.
+/// The output's two sides, left above right, as tall together as one meter.
 fn stereo_meter(ui: &mut egui::Ui, label: &str, levels: [f32; 2]) {
-    let size = egui::vec2(112.0, 31.0);
+    const GAP: f32 = 2.0;
+    let height = (BUTTON - GAP) / 2.0;
+    let size = egui::vec2(112.0, BUTTON);
     ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Max), |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(4.0, 3.0);
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, GAP);
         for (side, level) in ["L", "R"].into_iter().zip(levels) {
-            let row = egui::vec2(size.x, 14.0);
+            let row = egui::vec2(size.x, height);
             let layout = egui::Layout::right_to_left(egui::Align::Center);
-            ui.allocate_ui_with_layout(row, layout, |ui| meter(ui, side, level));
+            ui.allocate_ui_with_layout(row, layout, |ui| meter(ui, side, level, height));
         }
     });
     caption(ui, label);
@@ -1015,9 +1023,9 @@ impl eframe::App for App {
                         amp_ui_egui::limit_lamp(ui, self.shared.levels.take_held());
                         stereo_meter(ui, "OUT", self.meters.1);
                         ui.add_space(8.0);
-                        meter(ui, "IN", self.meters.0);
+                        meter(ui, "IN", self.meters.0, BUTTON);
                         ui.add_space(12.0);
-                        amp_ui_egui::load_meter(ui, self.cpu, egui::vec2(56.0, 14.0))
+                        amp_ui_egui::load_meter(ui, self.cpu, egui::vec2(56.0, BUTTON))
                             .on_hover_text(
                                 "Audio CPU: time spent processing over the time each buffer \
                                  lasts. Near 100% the sound drops out.",
@@ -1032,7 +1040,7 @@ impl eframe::App for App {
             .frame(bar_frame)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let amp = self.selected.amp;
+                    let amp = self.output_amp();
                     let output_db = &mut self.settings.amp.model_mut(amp).knobs_mut().output_db;
                     amp_ui_egui::fader(
                         ui,
