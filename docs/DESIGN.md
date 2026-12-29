@@ -1632,7 +1632,8 @@ the copy differs from the file (`Preset::same`, values within 0.005).
 The window: the bottom bar's strip (`PresetBar::quick`): previous and next preset across the
 banks, the name (click opens the browser: banks A to H, 4x2 slots, a right-click menu per slot with
 Save current sound here, Rename, Copy, Paste, Clear; replacing or clearing a filled slot asks
-inside the slot; double-click renames), SAVE (also Ctrl/Cmd+S; with no slot yet it opens the
+inside the slot; an empty slot clicked once says New, clicked again gets `Preset::empty`, only In and
+Out, after asking to save or discard a sound that is in no file; double-click renames), SAVE (also Ctrl/Cmd+S; with no slot yet it opens the
 browser to choose one) and the 8 scene pads (right-click: Copy, Paste, Reset). Loading a preset
 over unsaved edits is instant and offers "Undo" for 6 seconds. One **Settings** button in the
 top bar opens a modal (`Dialog`) with the audio options only (the app's device settings; in the
