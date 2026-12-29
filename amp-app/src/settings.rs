@@ -902,6 +902,17 @@ impl Default for Filters {
 }
 
 impl Amp {
+    /// Settings from before 0.5.0, when Input and Output did nothing in a chain with no amp: there
+    /// Output now makes up for Input, so that the chain plays as it did.
+    fn upgrade_levels(&mut self) {
+        let grid = self.grid();
+        // A capture of an amp already followed both.
+        if !grid.has(BlockKind::Amp) && !grid.has(BlockKind::Nam) {
+            let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
+            self.model.knobs_mut().output_db = (-self.input_db).clamp(lo, hi);
+        }
+    }
+
     /// Settings from when Mix was the gain of the effect over a whole dry signal (squared on the
     /// reverb) and only the detune read a modulation's: the same sound with Mix as a share.
     fn upgrade_mix(&mut self) {
@@ -1317,6 +1328,9 @@ impl Settings {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .map(|mut s: Self| {
+                if !s.amp.mix_is_share {
+                    s.amp.upgrade_levels();
+                }
                 s.amp.upgrade_mix();
                 s
             })
@@ -1341,6 +1355,23 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_settings_with_no_amp_keep_their_volume() {
+        for (grid, output) in [
+            ("g1;1;io;e0", -12.0),
+            ("g1;1;io;a0", 0.0),
+            ("g1;1;io;n0", 0.0),
+        ] {
+            let mut amp = Amp {
+                input_db: 12.0,
+                grid: grid.into(),
+                ..Amp::default()
+            };
+            amp.upgrade_levels();
+            assert_eq!((amp.input_db, amp.controls(0).output_db), (12.0, output));
+        }
+    }
 
     #[test]
     fn a_mix_saved_as_a_gain_plays_as_it_did() {

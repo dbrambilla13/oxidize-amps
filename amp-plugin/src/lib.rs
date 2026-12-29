@@ -1613,6 +1613,30 @@ fn mix_at(name: &str, default: f32) -> FloatParam {
         }))
 }
 
+/// A project from before 0.5.0, when Input started at +12 dB and, like Output, did nothing in a
+/// chain with no amp: there Output now makes up for Input, so that the project plays as it did.
+fn upgrade_levels(state: &mut PluginState) {
+    let input = state.params.entry("input".into());
+    let ParamValue::F32(input_db) = *input.or_insert(ParamValue::F32(12.0)) else {
+        return;
+    };
+    // Saved as a JSON string, with nothing in it to escape.
+    let grid = state.fields.get("grid");
+    let Some(grid) = grid.and_then(|json| Grid::decode(json.trim_matches('"'))) else {
+        return;
+    };
+    // A capture of an amp already followed both.
+    if grid.has(BlockKind::Amp) || grid.has(BlockKind::Nam) {
+        return;
+    }
+    let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
+    for (id, value) in &mut state.params {
+        if id == "output" || id.ends_with("_output") {
+            *value = ParamValue::F32((-input_db).clamp(lo, hi));
+        }
+    }
+}
+
 /// A project from when Mix was the gain of the effect over a whole dry signal (squared on the
 /// reverb) and only the detune read a modulation's: the same sound with Mix as a share. The host's
 /// automation of Mix is out of reach.
@@ -1680,8 +1704,6 @@ impl Default for AmpParams {
             amp: AmpBlock::new(""),
             amp2: AmpBlock::new("Amp 2 "),
             input_channel: EnumParam::new("Input channel", InputChannel::One),
-            // An interface's instrument input reaches 0 dBFS at about 3-5 V: with the strongest
-            // strums peaking near -12 dBFS, +12 dB puts about 1 V into the amp, like a guitar.
             input_db: FloatParam::new(
                 "Input",
                 DEFAULT_INPUT_DB,
@@ -2251,6 +2273,9 @@ impl Plugin for AmpPlugin {
     }
 
     fn filter_state(state: &mut PluginState) {
+        if !state.fields.contains_key("mix-law") {
+            upgrade_levels(state);
+        }
         upgrade_mix(state);
     }
 
@@ -2434,6 +2459,41 @@ mod tests {
             (count(l.main_input_channels), count(l.main_output_channels))
         });
         assert_eq!(layouts.collect::<Vec<_>>(), [(2, 2), (1, 2), (1, 1)]);
+    }
+
+    #[test]
+    fn an_older_project_with_no_amp_keeps_its_volume() {
+        let load = |grid: &str, input: Option<f32>, new: bool| {
+            let p = AmpParams::default();
+            p.set_grid(Grid::decode(grid).unwrap());
+            let mut fields = p.serialize_fields();
+            if !new {
+                fields.remove("mix-law");
+            }
+            let params = p.param_map().into_iter().map(|(id, ..)| id);
+            let params = params.filter(|id| id.ends_with("output"));
+            let mut params: std::collections::BTreeMap<_, _> =
+                params.map(|id| (id, ParamValue::F32(3.0))).collect();
+            params.extend(input.map(|db| ("input".to_string(), ParamValue::F32(db))));
+            let mut state = PluginState {
+                version: "0.4.0".into(),
+                params,
+                fields,
+            };
+            AmpPlugin::filter_state(&mut state);
+            AmpPlugin::filter_state(&mut state);
+            ["input", "output", "crunch_output"].map(|id| match state.params.get(id) {
+                Some(ParamValue::F32(db)) => *db,
+                _ => f32::NAN,
+            })
+        };
+        // Input was at its old default, or where the player had put it.
+        assert_eq!(load("g1;1;io;e0", None, false), [12.0, -12.0, -12.0]);
+        assert_eq!(load("g1;1;io;o0", Some(3.0), false), [3.0, -3.0, -3.0]);
+        // Amps and captures always followed both; what this version saves is not converted.
+        assert_eq!(load("g1;1;io;a0", Some(12.0), false), [12.0, 3.0, 3.0]);
+        assert_eq!(load("g1;1;io;n0", Some(12.0), false), [12.0, 3.0, 3.0]);
+        assert_eq!(load("g1;1;io;e0", Some(12.0), true), [12.0, 3.0, 3.0]);
     }
 
     #[test]
