@@ -466,18 +466,20 @@ impl Binding {
             | Binding::PedalLevel
             | Binding::DelayFeedback
             | Binding::DelayTone
-            | Binding::DelayMix
             | Binding::ModDepth
             | Binding::ModTone
-            | Binding::ModMix
             | Binding::ModVolume
             | Binding::ToneBass
             | Binding::ToneMid
             | Binding::ToneTreble
             | Binding::ToneLevel
             | Binding::ReverbDecay
-            | Binding::ReverbTone
-            | Binding::ReverbMix => Scale::Knob,
+            | Binding::ReverbTone => Scale::Knob,
+            Binding::DelayMix | Binding::ModMix | Binding::ReverbMix => Scale::Linear {
+                min: 0.0,
+                max: 100.0,
+                unit: "%",
+            },
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
             Binding::Channel => Scale::Steps(&["Main", "Second"]),
             Binding::SecondClean => Scale::Steps(&["Drive", "Clean"]),

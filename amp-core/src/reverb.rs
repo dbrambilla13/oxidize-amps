@@ -17,11 +17,13 @@
 //!   dense and bright with no pre-delay to speak of, a hall large, slow and modulated.
 //!
 //! Mono in. With two outputs the wet signal is stereo: each side reads the network (or a
-//! spring) through its own taps. The dry signal always passes at unity: the reverb only adds.
+//! spring) through its own taps. **Mix** is the reverb's share of the sum, from dry to the reverb
+//! alone ([`crate::mix::effect_gains`]).
 //! Off is a bypass: the wet signal fades out, then nothing is computed.
 
 use std::f32::consts::TAU;
 
+use crate::mix::effect_gains;
 use crate::{Smoothed, StageValues, TriodeStage, Tube};
 
 /// The kinds of reverb.
@@ -216,7 +218,7 @@ pub struct ReverbControls {
     pub decay: f32,
     /// Dark to bright: how fast the high frequencies die in the tail.
     pub tone: f32,
-    /// Wet level added to the dry signal, which always passes at unity.
+    /// The reverb's share of the sum: 0 dry, 1 the reverb alone.
     pub mix: f32,
 }
 
@@ -227,7 +229,7 @@ impl Default for ReverbControls {
             kind: ReverbKind::default(),
             decay: 0.5,
             tone: 0.5,
-            mix: 0.3,
+            mix: 0.1,
         }
     }
 }
@@ -252,11 +254,6 @@ impl ReverbControls {
     fn damping_hz(&self) -> f32 {
         let (lo, hi) = self.kind.tone_range();
         lo * (hi / lo).powf(self.tone)
-    }
-
-    /// Wet gain from the Mix knob: a squared taper, so the first half of the knob is fine work.
-    fn wet_gain(mix: f32) -> f32 {
-        mix * mix
     }
 }
 
@@ -437,7 +434,9 @@ pub struct Reverb {
 
     decay: Smoothed,
     tone: Smoothed,
-    mix: Smoothed,
+    /// The reverb's gain, and the dry signal's: whole when off.
+    wet: Smoothed,
+    dry: Smoothed,
     /// 0 silent, 1 full: follows on/off and fades out and back in for a kind change.
     fade: Smoothed,
     /// The fade reached 0 with the block off: the state is clear and nothing is computed.
@@ -477,7 +476,8 @@ impl Reverb {
             osc_step: [(1.0, 0.0); 2],
             decay: Smoothed::new(c.decay, SMOOTH_MS, sample_rate),
             tone: Smoothed::new(c.tone, SMOOTH_MS, sample_rate),
-            mix: Smoothed::new(ReverbControls::wet_gain(c.mix), SMOOTH_MS, sample_rate),
+            wet: Smoothed::new(effect_gains(c.mix).0, SMOOTH_MS, sample_rate),
+            dry: Smoothed::new(1.0, FADE_MS, sample_rate),
             fade: Smoothed::new(0.0, FADE_MS, sample_rate),
             idle: true,
             clock: 0,
@@ -519,10 +519,11 @@ impl Reverb {
             let w = TAU * hz / sample_rate;
             *step = (w.cos(), w.sin());
         }
-        for s in [&mut self.decay, &mut self.tone, &mut self.mix] {
+        for s in [&mut self.decay, &mut self.tone, &mut self.wet] {
             s.set_time(SMOOTH_MS, sample_rate);
         }
         self.fade.set_time(FADE_MS, sample_rate);
+        self.dry.set_time(FADE_MS, sample_rate);
         self.configure();
         self.clear();
     }
@@ -536,7 +537,9 @@ impl Reverb {
         self.controls = c;
         self.decay.set_target(c.decay);
         self.tone.set_target(c.tone);
-        self.mix.set_target(ReverbControls::wet_gain(c.mix));
+        let (wet, dry) = effect_gains(c.mix);
+        self.wet.set_target(wet);
+        self.dry.set_target(if c.on { dry } else { 1.0 });
         let audible = c.on && c.kind == self.kind;
         self.fade.set_target(if audible { 1.0 } else { 0.0 });
         if c.on {
@@ -559,7 +562,8 @@ impl Reverb {
         for s in [
             &mut self.decay,
             &mut self.tone,
-            &mut self.mix,
+            &mut self.wet,
+            &mut self.dry,
             &mut self.fade,
         ] {
             s.snap();
@@ -665,6 +669,7 @@ impl Reverb {
         }
         if !self.controls.on {
             self.clear();
+            self.dry.snap();
             self.idle = true;
         }
     }
@@ -736,7 +741,7 @@ impl Reverb {
         }
     }
 
-    /// Mono: the wet signal of both sides is added to `block`. Real-time safe.
+    /// Mono: `block` gets the wet signal of both sides. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
         if self.idle {
             return;
@@ -744,8 +749,8 @@ impl Reverb {
         for sample in block.iter_mut() {
             self.tick();
             let (l, r) = self.wet(*sample);
-            let gain = self.mix.next_value() * self.fade.next_value();
-            *sample += gain * 0.5 * (l + r);
+            let gain = self.wet.next_value() * self.fade.next_value();
+            *sample = self.dry.next_value() * *sample + gain * 0.5 * (l + r);
         }
         self.after_fade();
     }
@@ -759,9 +764,10 @@ impl Reverb {
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             self.tick();
             let (wl, wr) = self.wet(0.5 * (*l + *r));
-            let gain = self.mix.next_value() * self.fade.next_value();
-            *l += gain * wl;
-            *r += gain * wr;
+            let gain = self.wet.next_value() * self.fade.next_value();
+            let dry = self.dry.next_value();
+            *l = dry * *l + gain * wl;
+            *r = dry * *r + gain * wr;
         }
         self.after_fade();
     }
@@ -807,7 +813,7 @@ mod tests {
         ReverbControls {
             on: true,
             kind,
-            mix: 1.0,
+            mix: 0.5,
             ..ReverbControls::default()
         }
     }
@@ -836,6 +842,28 @@ mod tests {
         let mut right = x.clone();
         r.process_stereo(&mut x, &mut right);
         assert_eq!(right, dry);
+    }
+
+    #[test]
+    fn at_full_mix_only_the_reverb_passes() {
+        for kind in ReverbKind::ALL {
+            let wet = impulse_response(&mut reverb(on(kind)), 0.5);
+            let full = ReverbControls {
+                mix: 1.0,
+                ..on(kind)
+            };
+            let mut x = vec![0.0f32; wet.len()];
+            x[0] = 1.0;
+            reverb(full).process(&mut x);
+            let mut l = vec![0.0f32; wet.len()];
+            l[0] = 1.0;
+            let mut r = l.clone();
+            reverb(full).process_stereo(&mut l, &mut r);
+            for i in 0..wet.len() {
+                assert!((x[i] - wet[i]).abs() < 1e-5, "{kind:?} {i}");
+                assert!((0.5 * (l[i] + r[i]) - wet[i]).abs() < 1e-5, "{kind:?} {i}");
+            }
+        }
     }
 
     #[test]

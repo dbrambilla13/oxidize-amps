@@ -362,8 +362,8 @@ struct Args {
     /// Delay tone, 0 to 10.
     #[arg(long, default_value_t = 7.0)]
     delay_tone: f32,
-    /// Delay mix, 0 to 10.
-    #[arg(long, default_value_t = 3.5)]
+    /// Delay mix, the repeats' share: 0 dry, 5 both in equal parts, 10 the repeats alone.
+    #[arg(long, default_value_t = 2.5)]
     delay_mix: f32,
     /// Switch on the modulation pedal after the delay, of this kind.
     #[arg(long, value_enum)]
@@ -377,7 +377,7 @@ struct Args {
     /// Modulation color (flanger regeneration, detune delay, rotary horn/drum balance; unused by the others), 0 to 10.
     #[arg(long, default_value_t = 6.0)]
     mod_tone: f32,
-    /// Modulation mix, 0 to 10, detune only: 5 is dry and effect in equal parts, 10 the effect alone.
+    /// Modulation mix, 0 to 10, on the chorus, flanger, phaser and detune: 5 is dry and effect in equal parts, 10 the effect alone.
     #[arg(long, default_value_t = 5.0)]
     mod_mix: f32,
     /// Turn on the type's switch: flanger Filter Matrix, phaser Script, vibe Vibrato, rotary Fast.
@@ -420,8 +420,8 @@ struct Args {
     /// Reverb Tone, 0–10.
     #[arg(long, default_value_t = 5.0)]
     rev_tone: f32,
-    /// Reverb Mix, 0–10.
-    #[arg(long, default_value_t = 3.0)]
+    /// Reverb Mix, the reverb's share: 0 dry, 5 both in equal parts, 10 the reverb alone.
+    #[arg(long, default_value_t = 1.0)]
     rev_mix: f32,
 }
 

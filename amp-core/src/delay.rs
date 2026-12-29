@@ -30,13 +30,14 @@
 //!   saturation, so at full Feedback the repeats hold instead of growing without end.
 //! - **Tone** moves the low-pass from 1.2 kHz to 16 kHz. The analog and tape originals have no
 //!   such knob: at 10 only their own circuit shapes the sound.
-//! - **Mix** is the level of the repeats on top of the dry signal, which always passes at unity.
+//! - **Mix** is the repeats' share of the sum, from dry to the repeats alone ([`crate::mix::effect_gains`]).
 //! - **Off** stops sending into the line; repeats already in it fade on their own (trails). With
 //!   nothing ever sent the output is the input, sample for sample.
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::Smoothed;
+use crate::mix::effect_gains;
 
 /// The Time parameter's range, in milliseconds. Each kind clamps it to its own range
 /// ([`DelayKind::time_range`]).
@@ -116,7 +117,7 @@ impl Default for DelayControls {
             time_ms: DEFAULT_TIME_MS,
             feedback: 0.35,
             tone: 0.7,
-            mix: 0.35,
+            mix: 0.25,
         }
     }
 }
@@ -167,7 +168,9 @@ pub struct Delay {
     time: Smoothed,
     feedback: Smoothed,
     tone: Smoothed,
-    mix: Smoothed,
+    /// The repeats' gain, and the dry signal's: whole when off, while the repeats fade out.
+    wet: Smoothed,
+    dry: Smoothed,
     send: Smoothed,
     /// Fades the block out and in again when the kind changes.
     fade: Smoothed,
@@ -193,7 +196,8 @@ impl Delay {
             time: Smoothed::new(c.time_ms, c.kind.glide_ms(), sample_rate),
             feedback: Smoothed::new(c.feedback, SMOOTH_MS, sample_rate),
             tone: Smoothed::new(c.tone, SMOOTH_MS, sample_rate),
-            mix: Smoothed::new(c.mix, SMOOTH_MS, sample_rate),
+            wet: Smoothed::new(effect_gains(c.mix).0, SMOOTH_MS, sample_rate),
+            dry: Smoothed::new(1.0, SMOOTH_MS, sample_rate),
             send: Smoothed::new(0.0, SMOOTH_MS, sample_rate),
             fade: Smoothed::new(1.0, SMOOTH_MS / 2.0, sample_rate),
             fade_now: 1.0,
@@ -219,7 +223,8 @@ impl Delay {
         for s in [
             &mut self.feedback,
             &mut self.tone,
-            &mut self.mix,
+            &mut self.wet,
+            &mut self.dry,
             &mut self.send,
         ] {
             s.set_time(SMOOTH_MS, sample_rate);
@@ -240,7 +245,9 @@ impl Delay {
         self.time.set_target(self.time_for(self.active));
         self.feedback.set_target(c.feedback);
         self.tone.set_target(c.tone);
-        self.mix.set_target(c.mix);
+        let (wet, dry) = effect_gains(c.mix);
+        self.wet.set_target(wet);
+        self.dry.set_target(if c.on { dry } else { 1.0 });
         self.send.set_target(if c.on { 1.0 } else { 0.0 });
         self.fade
             .set_target(if c.kind == self.active { 1.0 } else { 0.0 });
@@ -261,7 +268,8 @@ impl Delay {
             &mut self.time,
             &mut self.feedback,
             &mut self.tone,
-            &mut self.mix,
+            &mut self.wet,
+            &mut self.dry,
             &mut self.send,
             &mut self.fade,
         ] {
@@ -302,7 +310,8 @@ impl Delay {
             let x = *sample;
             let delay = self.time.next_value() * to_samples;
             let feedback = self.feedback.next_value();
-            let mix = self.mix.next_value();
+            let wet = self.wet.next_value();
+            let dry = self.dry.next_value();
             let send = self.send.next_value();
             let tone = self.tone.next_value();
             self.fade_now = self.fade.next_value();
@@ -323,7 +332,7 @@ impl Delay {
             };
             let repeat = self.loop_hp.high(self.tone_lp.low(echo));
             self.repeat = if repeat.abs() < 1e-20 { 0.0 } else { repeat };
-            *sample = x + self.fade_now * mix * repeat;
+            *sample = dry * x + self.fade_now * wet * repeat;
         }
     }
 }
@@ -783,7 +792,7 @@ mod tests {
         let mut d = delay(DelayControls {
             time_ms,
             feedback: 0.0,
-            mix: 1.0,
+            mix: 0.5,
             tone: 1.0,
             ..on(kind)
         });
@@ -809,12 +818,35 @@ mod tests {
     }
 
     #[test]
+    fn at_full_mix_only_the_repeats_pass_until_it_is_off() {
+        for kind in DelayKind::ALL {
+            let c = DelayControls {
+                time_ms: 250.0,
+                mix: 1.0,
+                ..on(kind)
+            };
+            let mut d = delay(c);
+            let mut y = burst(500.0, 48_000);
+            d.process(&mut y);
+            let t = (0.25 * SR) as usize;
+            assert!(peak(&y, 0, t - 50).1 < 1e-3, "{kind:?}");
+            assert!(peak(&y, t, t + 1_400).1 > 0.3, "{kind:?}");
+            d.set_controls(DelayControls { on: false, ..c });
+            d.process(&mut vec![0.0; 240_000]);
+            let x = burst(500.0, 4_800);
+            let mut y = x.clone();
+            d.process(&mut y);
+            assert!(x.iter().zip(&y).all(|(a, b)| (a - b).abs() < 1e-3));
+        }
+    }
+
+    #[test]
     fn the_repeat_comes_after_the_time() {
         for kind in DelayKind::ALL {
             let mut d = delay(DelayControls {
                 time_ms: 250.0,
                 feedback: 0.0,
-                mix: 1.0,
+                mix: 0.5,
                 tone: 1.0,
                 ..on(kind)
             });
@@ -823,7 +855,7 @@ mod tests {
             let t = (0.25 * SR) as usize;
             // Nothing between the note and the repeat.
             assert!(peak(&y, 1_400, t - 50).1 < 2e-3, "{kind:?}");
-            // The repeat, about as loud as the note (Mix at 10)...
+            // The repeat, about as loud as the note (Mix at half)...
             let (_, level) = peak(&y, t, t + 1_400);
             assert!(level > 0.3 && level < 0.6, "{kind:?} {level}");
             // ...and no second one without feedback.
@@ -837,7 +869,7 @@ mod tests {
             let mut d = delay(DelayControls {
                 time_ms: 200.0,
                 feedback: 0.5,
-                mix: 1.0,
+                mix: 0.5,
                 ..on(kind)
             });
             let mut y = burst(500.0, 48_000);
@@ -860,7 +892,7 @@ mod tests {
             let mut d = delay(DelayControls {
                 time_ms: 60.0,
                 feedback: 1.0,
-                mix: 1.0,
+                mix: 0.5,
                 tone: 1.0,
                 ..on(kind)
             });
@@ -876,7 +908,7 @@ mod tests {
             let mut d = delay(DelayControls {
                 time_ms: 100.0,
                 feedback: 0.0,
-                mix: 1.0,
+                mix: 0.5,
                 tone,
                 ..on(DelayKind::Digital)
             });
@@ -907,7 +939,7 @@ mod tests {
             let mut d = delay(DelayControls {
                 time_ms,
                 feedback: 0.0,
-                mix: 1.0,
+                mix: 0.5,
                 tone: 1.0,
                 ..on(DelayKind::Analog)
             });
@@ -933,7 +965,7 @@ mod tests {
             let mut d = delay(DelayControls {
                 time_ms: 300.0,
                 feedback: 0.0,
-                mix: 1.0,
+                mix: 0.5,
                 tone: 1.0,
                 ..on(kind)
             });
@@ -963,7 +995,7 @@ mod tests {
             let mut d = delay(DelayControls {
                 time_ms: 100.0,
                 feedback: 0.6,
-                mix: 1.0,
+                mix: 0.5,
                 ..on(kind)
             });
             let mut y = burst(500.0, 4_800);
@@ -991,7 +1023,7 @@ mod tests {
             let mut d = delay(DelayControls {
                 time_ms: 400.0,
                 feedback: 0.7,
-                mix: 0.8,
+                mix: 0.45,
                 ..on(kind)
             });
             let mut x = sine(330.0, 0.5, 48_000);
@@ -1014,7 +1046,7 @@ mod tests {
     fn changing_kind_while_playing_does_not_click() {
         let mut d = delay(DelayControls {
             feedback: 0.7,
-            mix: 1.0,
+            mix: 0.5,
             ..on(DelayKind::Tape)
         });
         let mut x = sine(330.0, 0.5, 48_000);
