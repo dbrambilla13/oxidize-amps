@@ -5,33 +5,52 @@ use std::ops::RangeInclusive;
 
 use amp_ir::CalibrationState;
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, RichText, Role, Sense, Shape,
-    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Response, RichText, Role, Sense,
+    Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
-use crate::theme::{ACCENT, BLACK, BORDER, DIM, GREY, OFF, WHITE};
+use crate::theme::{ACCENT, BLACK, BORDER, DIM, GREY, LETTERING, OFF, WHITE};
 
 /// The side of a square button.
 const BUTTON: f32 = 28.0;
 
-/// The website's logo: its monospaced capitals, spaced and semi-bold.
+/// The website's logo (`site/logo.svg`): the mark in place of the O, then the lettering.
 pub fn logo(ui: &mut Ui) {
-    const SIZE: f32 = 14.0;
+    /// Height of the capitals, and of the mark's glass.
+    const CAP: f32 = 11.0;
+    /// The font's em for one of its capitals.
+    const EM: f32 = 1.0 / 0.686;
     let mut job = egui::text::LayoutJob::default();
     let format = egui::TextFormat {
-        font_id: FontId::monospace(SIZE),
-        extra_letter_spacing: SIZE * 0.08,
+        font_id: FontId::new(CAP * EM, FontFamily::Name(LETTERING.into())),
+        extra_letter_spacing: CAP * 0.08,
         color: WHITE,
         ..Default::default()
     };
-    job.append("OXIDIZE AMPS", 0.0, format);
+    job.append("XIDIZE AMPS", 0.0, format);
     let galley = ui.painter().layout_job(job);
-    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+
+    let mark = amp_ui::icon::mark(CAP);
+    let (r, w) = mark.ring;
+    let side = CAP * 1.04 / (2.0 * r + w);
+    let ink = galley.mesh_bounds;
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(side + CAP * 0.03 + ink.width(), side), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, "Oxidize Amps"));
-    // egui ships no bold: the second pass, half a point to the side, thickens the strokes.
-    ui.painter().galley(rect.min, galley.clone(), WHITE);
-    ui.painter()
-        .galley(rect.min + vec2(0.5, 0.0), galley, WHITE);
+
+    let p = ui.painter();
+    p.circle_stroke(
+        rect.min + Vec2::splat(side * 0.5),
+        side * r,
+        Stroke::new(side * w, WHITE),
+    );
+    let at = |(x, y): (f32, f32)| rect.min + vec2(x, y) * side;
+    for b in &mark.bars {
+        let ink = if b.accent { ACCENT } else { WHITE };
+        p.rect_filled(Rect::from_min_max(at(b.min), at(b.max)), 0.0, ink);
+    }
+    let text = pos2(rect.right() - ink.right(), rect.center().y - ink.center().y);
+    p.galley(text, galley, WHITE);
 }
 
 /// What an [`icon_button`] shows.
@@ -136,7 +155,7 @@ pub fn badge(ui: &Ui, button: &Response, ink: Color32) {
 
 /// A fader's track: shorter in a narrow window, so the bar's other controls keep their room.
 pub fn fader_width(ctx: &egui::Context) -> f32 {
-    (ctx.content_rect().width() - 860.0).clamp(80.0, 180.0)
+    (ctx.content_rect().width() - 888.0).clamp(72.0, 180.0)
 }
 
 /// What a [`fader`] did in this frame. A plugin turns it into the host's gestures; a change

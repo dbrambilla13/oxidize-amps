@@ -29,7 +29,8 @@ pub use tuner::TunerWindow;
 /// `amp_ui::theme`'s tokens as egui colours, and egui's own widgets in the same look.
 pub mod theme {
     use amp_ui::theme::{self as t, Rgb};
-    use egui::{Color32, Stroke, Visuals};
+    use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+    use egui::{Color32, FontData, FontFamily, Stroke, Visuals};
 
     const fn c(rgb: Rgb) -> Color32 {
         Color32::from_rgb(rgb.0, rgb.1, rgb.2)
@@ -48,8 +49,20 @@ pub mod theme {
     pub const ALERT: Color32 = c(t::ALERT);
     pub const OK: Color32 = c(t::OK);
 
-    /// egui's own widgets (sliders, menus, buttons) in the same look.
+    /// The font of the logo: only the capitals of the name, from Archivo (OFL, in
+    /// `packaging/notices/archivo.txt`), semi-bold and expanded.
+    pub(crate) const LETTERING: &str = "lettering";
+
+    /// egui's own widgets (sliders, menus, buttons) in the same look, and the logo's font.
     pub fn apply(ctx: &egui::Context) {
+        ctx.add_font(FontInsert::new(
+            LETTERING,
+            FontData::from_static(include_bytes!("../assets/lettering.ttf")),
+            vec![InsertFontFamily {
+                family: FontFamily::Name(LETTERING.into()),
+                priority: FontPriority::Highest,
+            }],
+        ));
         let mut v = Visuals::dark();
         v.panel_fill = BLACK;
         v.window_fill = BLACK;

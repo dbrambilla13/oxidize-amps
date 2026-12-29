@@ -1702,16 +1702,20 @@ the **CPU** meter (`amp_ui_egui::load_meter`) shows how much of each buffer's ti
 callback spends computing (the maximum between one frame and the next, which then falls by
 1% per frame); from 80% it is in `ALERT`, because at 100% the sound drops out.
 
-**Bars** (`amp_ui_egui::bar`, the same in the app and the plugin). The logo is the website's: its
-monospaced capitals, spaced by 0.08 em, thickened by a second pass because egui ships no bold. Input
+**Bars** (`amp_ui_egui::bar`, the same in the app and the plugin). The logo is the website's
+(`site/logo.svg`): the triode of the schematics in place of the O, its leads leaving the glass and
+the grid, where the guitar goes in, in amber; then the capitals of Archivo, semi-bold and expanded.
+The mark's geometry is `amp_ui::icon::mark` (thicker lines below 40 pixels); the letters are a
+font of only those capitals (`amp-ui-egui/assets/lettering.ttf`, OFL, notice in
+`packaging/notices/archivo.txt`). A change to the mark goes in `site/logo.svg`, `site/icon.svg` and
+`site/og.png` too. Input
 and Output are the same `fader`: a track that shows the whole range, a mark at the default, and the
 value to type or drag. Metronome, Tuner, Settings and Save are square buttons with an icon drawn in
 lines; the name is in the tooltip and for screen readers. The app has no status line: Settings gets a
 red dot when the audio has an error and an amber one after a dropout, and the dialog says which. At
 the smallest width (960 points) the faders shorten and nothing overlaps.
 
-**Icon.** A head in white lines on black, with four knobs and the amber light, on a rounded
-square. It is drawn in code (`amp_ui::icon::rgba`), so there are no images in git: the app
+**Icon.** The logo's mark on a black rounded square. It is drawn in code (`amp_ui::icon::rgba`), so there are no icon images in git: the app
 uses it for the window (title bar and the taskbar on Windows), and for the Mac package
 `packaging/macos/icon.sh` writes it at every size (`cargo run -p amp-ui --example icon -- DIR`)
 and packs it with `iconutil` into `AppIcon.icns`. On Windows `amp-app/build.rs` writes an
