@@ -564,6 +564,25 @@ impl Snapshot {
 }
 
 impl Preset {
+    /// In and Out with nothing between them, and every setting that belongs to no block at its
+    /// default.
+    pub fn empty(name: &str) -> Self {
+        let chain = Grid::empty(1);
+        Self {
+            version: VERSION,
+            name: name.to_string(),
+            grid: grid_text(&chain),
+            wiring: chain.encode_wiring(),
+            blocks: Vec::new(),
+            globals: globals()
+                .into_iter()
+                .map(|(key, b)| (key, b.default_travel()))
+                .collect(),
+            scenes: BTreeMap::new(),
+            extra: Extra::new(),
+        }
+    }
+
     /// The host's current sound, as scene 1.
     pub fn capture(host: &mut dyn Host, name: &str) -> Self {
         let chain = host.grid();
@@ -879,6 +898,18 @@ mod tests {
                 .iter()
                 .any(|(k, b)| k == "low_pass_hz" && *b == Binding::LowPassHz)
         );
+    }
+
+    #[test]
+    fn an_empty_preset_leaves_only_in_and_out() {
+        let mut host = Mock::default();
+        host.set(Binding::OutEqOn, 1.0);
+        let new = Preset::empty("New");
+        new.apply(&mut host);
+        assert_eq!(host.grid().encode(), "g1;1;io;-");
+        assert_eq!(host.value(Binding::OutEqOn), 0.0);
+        // Loaded, it does not read as edited.
+        assert!(Preset::capture(&mut host, "New").same(&new));
     }
 
     #[test]
