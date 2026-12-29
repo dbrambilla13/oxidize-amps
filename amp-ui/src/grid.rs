@@ -539,6 +539,11 @@ impl Grid {
             .find(|&(r, c)| self.cells[r][c] == Some(Cell::Block(id)))
     }
 
+    /// Whether the chain has a block of this kind.
+    pub fn has(&self, kind: BlockKind) -> bool {
+        (0..kind.copies()).any(|copy| self.contains(BlockId::new(kind, copy)))
+    }
+
     /// The amp the bottom bar's Output belongs to: `selected`, or the first in the chain. With
     /// no amp it is the first copy's, which the rig then applies to the whole chain.
     pub fn output_amp(&self, selected: usize) -> usize {

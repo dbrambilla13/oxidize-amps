@@ -376,9 +376,9 @@ impl Rig {
         self.snap_trim();
     }
 
-    /// What Input and Output are worth at the end of a chain where no amp applies them. An amp
-    /// that plays, or an amp's capture, is driven by Input: without one Input is a volume, with
-    /// its default as unity. An amp's block has its Output even when it is off.
+    /// What Input and Output are worth at the end of a chain where no amp applies them. An amp, or
+    /// an amp's capture, is driven by Input: without one Input is a volume. Turned off, they still
+    /// pass the guitar at the level it came in, the amp with its Output.
     fn trim_gain(&self) -> f32 {
         let (mut driven, mut has_output) = (false, false);
         if let Some(grid) = &self.active {
@@ -388,25 +388,17 @@ impl Rig {
                 };
                 let copy = usize::from(id.copy);
                 match id.kind {
-                    BlockKind::Amp => {
-                        driven |= self.amps[copy].controls().amp_on;
-                        has_output = true;
-                    }
-                    BlockKind::Nam if self.nam_controls[copy].on => {
-                        let amp = self.nams[copy].unit().is_some_and(Capture::is_amp);
-                        driven |= amp;
-                        has_output |= amp;
+                    BlockKind::Amp => (driven, has_output) = (true, true),
+                    BlockKind::Nam if self.nams[copy].unit().is_some_and(Capture::is_amp) => {
+                        driven = true;
+                        has_output |= self.nam_controls[copy].on;
                     }
                     _ => {}
                 }
             });
         }
         let (input_db, output_db) = self.nam_levels;
-        let input = if driven {
-            0.0
-        } else {
-            input_db - DEFAULT_INPUT_DB
-        };
+        let input = if driven { 0.0 } else { input_db };
         let output = if has_output { 0.0 } else { output_db };
         10f32.powf((input + output) / 20.0)
     }
@@ -813,12 +805,12 @@ mod tests {
         }
     }
 
-    /// Input and Output always act: on the amp that plays, or on the whole chain without one.
+    /// Input and Output act on the amp, or on the whole chain without one.
     #[test]
     fn input_and_output_act_in_every_chain() {
         let level = |grid: &str, amp_on, input: f32, output_db| {
             let mut c = controls();
-            c.input_db = DEFAULT_INPUT_DB + input;
+            c.input_db = input;
             for amp in &mut c.amps {
                 *amp = Controls {
                     amp_on,
@@ -840,11 +832,10 @@ mod tests {
             assert!((rms(&l) / rms(&r) - 1.0).abs() < 1e-3);
             20.0 * rms(&l).log10()
         };
-        // Nothing, an EQ, an amp that is off or on, a pedal, an empty NAM block.
+        // Nothing, an EQ, an amp that is on, a pedal, an empty NAM block.
         for (grid, amp_on) in [
             ("g1;1;io;-", false),
             ("g1;1;io;e0", false),
-            ("g1;1;io;a0", false),
             ("g1;1;io;a0", true),
             ("g1;1;io;a1", true),
             ("g1;1;io;o0", false),
@@ -859,6 +850,10 @@ mod tests {
                 );
             }
         }
+        // An amp that is off passes the guitar as it came in, at its Output.
+        let off = |input, output| level("g1;1;io;a0", false, input, output);
+        assert!((off(-6.0, 0.0) - off(0.0, 0.0)).abs() < 0.01);
+        assert!((off(0.0, -6.0) - off(0.0, 0.0) + 6.0).abs() < 0.01);
         // At the defaults a chain with no amp is a wire.
         let x = sine(48_000);
         let dry = 20.0 * (0.01 * x[24_000..].iter().map(|v| v * v).sum::<f32>().sqrt()).log10();

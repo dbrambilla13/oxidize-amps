@@ -917,13 +917,17 @@ everything at noon the three styles come out at about −20 dBFS RMS, within 6 d
 other (test `archetypes_match_in_level_at_noon`). Calibration by ear with the user's DIs is
 still to do (step 8).
 
-**Input**: `Controls::input_db` (0 dB in the core: 1.0 = 1 V). The plugin has the Input
-parameter at +12 dB: with hard picks at −12 dBFS in the audio interface, about 1 V reaches
-the amp. Input and Output live in the amps (and in an amp's NAM capture). Where none of them
-plays, or none is in the chain, the rig applies them itself after the Out block's filters
-(`Rig::trim_gain`): Input as a volume with +12 dB (`DEFAULT_INPUT_DB`) as unity, so that at the
-default the chain passes the guitar as it came in, and the first amp's Output. The volts the pedals
-see do not change. An amp's block keeps its own Output even when it is off.
+**Input**: `Controls::input_db` (0 dB: 1.0 = 1 V). The plugin and the app start at 0 dB
+(`DEFAULT_INPUT_DB`): the player sets the interface's gain so that the hardest picks just miss
+clipping, for the least noise, and they reach the amp at about 1 V. Up to 0.5.0-beta.2 it started at
++12 dB, for picks at −12 dBFS; projects and settings keep the value they saved.
+
+Input and Output live in the amps (and in an amp's NAM capture). With none in the chain the rig
+applies them itself after the Out block's filters (`Rig::trim_gain`): Input as a volume, so that at
+0 dB the chain passes the guitar as it came in, and the first amp's Output. The volts the pedals see
+do not change. An amp that is off passes the guitar at the level it came in, whatever Input is, and
+keeps its Output. In projects from before, where the two did nothing without an amp, Output becomes
+the opposite of Input (`upgrade_levels`): the same sound.
 
 ## Overdrive pedal
 
@@ -1719,7 +1723,7 @@ value to type or drag. Metronome, Tuner, Settings and Save are square buttons wi
 lines; the name is in the tooltip and for screen readers. Every
 button, field and meter in the bars is 28 points tall (`BUTTON`), and the small ones are square. The app has no status line: Settings gets a
 red dot when the audio has an error and an amber one after a dropout, and the dialog says which. At
-the smallest width (960 points) the faders shorten and nothing overlaps.
+the smallest width (1000 points) the faders shorten and nothing overlaps.
 
 **Icon.** The logo's mark on a black rounded square. It is drawn in code (`amp_ui::icon::rgba`), so there are no icon images in git: the app
 uses it for the window (title bar and the taskbar on Windows), and for the Mac package
