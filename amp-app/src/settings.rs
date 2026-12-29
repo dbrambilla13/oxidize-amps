@@ -20,12 +20,12 @@ use amp_ui::grid::MAX_ROWS;
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 
 use crate::audio::Live;
+use amp_core::DEFAULT_INPUT_DB;
 use serde::{Deserialize, Serialize};
 
 /// Buffer sizes offered, in samples.
 pub const BUFFERS: [u32; 6] = [32, 64, 128, 256, 512, 1024];
 pub const DEFAULT_BUFFER: u32 = 128;
-pub const DEFAULT_INPUT_DB: f32 = 12.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

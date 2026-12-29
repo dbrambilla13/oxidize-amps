@@ -642,6 +642,7 @@ impl NiceEguiApp for App {
         for nam in nams {
             nam.collect();
         }
+        let output_amp = params.grid().output_amp(gui.selected.amp);
         if let Some(result) = levels.take_calibration() {
             match result {
                 Calibration::InputDb(db) => {
@@ -650,7 +651,7 @@ impl NiceEguiApp for App {
                     setter.end_set_parameter(&params.input_db);
                 }
                 Calibration::OutputChangeDb(db) => {
-                    let output = &params.amp(gui.selected.amp).chosen().output_db;
+                    let output = &params.amp(output_amp).chosen().output_db;
                     let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
                     setter.begin_set_parameter(output);
                     setter.set_parameter(output, (output.value() + db).clamp(lo, hi));
@@ -721,7 +722,7 @@ impl NiceEguiApp for App {
             .frame(frame)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let k = params.amp(gui.selected.amp).chosen();
+                    let k = params.amp(output_amp).chosen();
                     db_fader(ui, setter, &k.output_db, "OUTPUT");
                     let auto = amp_ui_egui::auto_button(
                         ui,

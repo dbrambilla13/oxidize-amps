@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use amp_core::{Archetype, Calibration, Oversampling, SimCab};
+use amp_core::{Archetype, Calibration, DEFAULT_INPUT_DB, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
@@ -24,7 +24,7 @@ use amp_ui_egui::{BUTTON, Icon, OVERSAMPLING_HINT, SPEAKER_LOAD_HINT, icon_butto
 use eframe::egui::{self, RichText};
 
 use audio::{DeviceInfo, Engine, Shared};
-use settings::{BUFFERS, DEFAULT_INPUT_DB, PedalType, ReverbType, Settings};
+use settings::{BUFFERS, PedalType, ReverbType, Settings};
 
 const DEFAULT_DEVICE: &str = "System default";
 const BAR_H: f32 = 48.0;
@@ -490,6 +490,11 @@ impl App {
         });
     }
 
+    /// The amp the bottom bar's Output belongs to.
+    fn output_amp(&self) -> usize {
+        self.settings.amp.grid().output_amp(self.selected.amp)
+    }
+
     /// Take a finished calibration: set Input or Output and say what happened.
     fn collect_calibration(&mut self) {
         if let Some(result) = self.shared.levels.take_calibration() {
@@ -500,7 +505,8 @@ impl App {
                 }
                 Calibration::OutputChangeDb(db) => {
                     let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
-                    let k = self.settings.amp.model_mut(self.selected.amp).knobs_mut();
+                    let amp = self.output_amp();
+                    let k = self.settings.amp.model_mut(amp).knobs_mut();
                     k.output_db = ((k.output_db + db) * 10.0)
                         .round()
                         .clamp(lo * 10.0, hi * 10.0)
@@ -1034,7 +1040,7 @@ impl eframe::App for App {
             .frame(bar_frame)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let amp = self.selected.amp;
+                    let amp = self.output_amp();
                     let output_db = &mut self.settings.amp.model_mut(amp).knobs_mut().output_db;
                     amp_ui_egui::fader(
                         ui,
