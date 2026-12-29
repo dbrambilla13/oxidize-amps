@@ -834,3 +834,111 @@ impl NiceEguiApp for App {
         self.repaint.request_repaint();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use amp_ui::Scale;
+    use amp_ui::preset::{Preset, all_bindings};
+    use nice_plug::context::PluginApi;
+    use nice_plug::context::gui::GuiContextInner;
+
+    /// A host that takes every parameter at once.
+    struct Immediate;
+
+    impl GuiContextInner for Immediate {
+        fn plugin_api(&self) -> PluginApi {
+            PluginApi::Clap
+        }
+        unsafe fn raw_begin_set_parameter(&self, _: ParamPtr) {}
+        unsafe fn raw_set_parameter_normalized(&self, param: ParamPtr, normalized: f32) {
+            // SAFETY: the parameters outlive the test's `PluginHost`, the only caller.
+            unsafe { param._internal_set_normalized_value(normalized) };
+        }
+        unsafe fn raw_end_set_parameter(&self, _: ParamPtr) {}
+        fn get_state(&self) -> PluginState {
+            unimplemented!()
+        }
+        fn set_state(&self, _: PluginState) {}
+        fn request_restart(&self) {}
+    }
+
+    fn with_host(test: impl FnOnce(&mut PluginHost, &AmpParams)) {
+        let params = AmpParams::default();
+        let mut gui = Gui {
+            dir: PathBuf::new(),
+            irs: Vec::new(),
+            nam_dir: PathBuf::new(),
+            nams: Vec::new(),
+            selected: Selected::default(),
+            style: [None; amp_ir::AMPS],
+            message: None,
+        };
+        let mut host = PluginHost {
+            params: &params,
+            setter: &ParamSetter::new(&Immediate),
+            shared: &std::array::from_fn(|_| Arc::default()),
+            nams: &std::array::from_fn(|_| Arc::default()),
+            gui: &mut gui,
+        };
+        test(&mut host, &params);
+    }
+
+    #[test]
+    fn every_control_spans_its_parameters_range() {
+        with_host(|host, _| {
+            let mut wrong = Vec::new();
+            for style in Archetype::ALL {
+                host.set_archetype(style);
+                for b in all_bindings() {
+                    let Target::Float(p) = host.target(b) else {
+                        continue;
+                    };
+                    // By number, with room for more names in the parameter.
+                    if matches!(b.scale(), Scale::Steps(_)) {
+                        continue;
+                    }
+                    for end in [0.0, 1.0] {
+                        let (param, panel) = (p.preview_plain(end), b.scale().plain(end));
+                        if (param - panel).abs() > 1e-3 * param.abs().max(1.0) {
+                            wrong.push(format!("{style:?} {b:?}: {param}, panel {panel}"));
+                        }
+                    }
+                }
+            }
+            assert!(wrong.is_empty(), "{wrong:#?}");
+        });
+    }
+
+    #[test]
+    fn a_preset_from_the_app_has_the_same_mix_in_the_plugin() {
+        // What the app writes: 10 % in scene 1, 70 % in scene 2.
+        let blocks = |mix: f32| {
+            ["delay", "modulation", "reverb"]
+                .map(|b| format!(r#"{{"block":"{b}","copy":1,"values":{{"mix":{mix}}}}}"#))
+                .join(",")
+        };
+        let json = format!(
+            r#"{{"version":2,"name":"","grid":"g1;3;io;d1,m1,r1","blocks":[{}],
+            "scenes":{{"1":{{"blocks":[{}]}}}}}}"#,
+            blocks(0.1),
+            blocks(0.7),
+        );
+        let preset: Preset = serde_json::from_str(&json).unwrap();
+        with_host(|host, p| {
+            preset.apply(host);
+            for (scene, percent) in [(0, 10.0), (1, 70.0)] {
+                preset.apply_scene(scene, host);
+                for mix in [&p.delay(1).mix, &p.modulation(1).mix, &p.reverb(1).mix] {
+                    assert!((mix.value() * 10.0 - percent).abs() < 0.01, "{mix}");
+                }
+                // And back: what the plugin saves is what the app reads.
+                let saved = serde_json::to_value(Preset::capture(host, "")).unwrap();
+                for block in saved["blocks"].as_array().unwrap() {
+                    let mix = block["values"]["mix"].as_f64().unwrap() * 100.0;
+                    assert!((mix - f64::from(percent)).abs() < 0.01, "{block}");
+                }
+            }
+        });
+    }
+}

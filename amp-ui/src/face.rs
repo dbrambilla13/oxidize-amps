@@ -282,6 +282,8 @@ const REVERB_NAMES: [&str; 4] = ["Spring", "Room", "Plate", "Hall"];
 pub enum Scale {
     /// An amp's 0–10.
     Knob,
+    /// A knob's 0–10, read as 0–100 %.
+    Percent,
     /// Off or on.
     Switch,
     /// `min..=max` evenly, in `unit`.
@@ -307,7 +309,7 @@ impl Scale {
     pub fn plain(self, travel: f32) -> f32 {
         let t = travel.clamp(0.0, 1.0);
         match self {
-            Scale::Knob => t * 10.0,
+            Scale::Knob | Scale::Percent => t * 10.0,
             Scale::Switch => f32::from(u8::from(t > 0.5)),
             Scale::Linear { min, max, .. } => min + t * (max - min),
             Scale::Log { min, max, .. } => min * (max / min).powf(t),
@@ -319,7 +321,7 @@ impl Scale {
     /// The travel for a value in its unit. The inverse of [`Scale::plain`].
     pub fn travel(self, plain: f32) -> f32 {
         let t = match self {
-            Scale::Knob => plain / 10.0,
+            Scale::Knob | Scale::Percent => plain / 10.0,
             Scale::Switch => f32::from(u8::from(plain > 0.5)),
             Scale::Linear { min, max, .. } => (plain - min) / (max - min),
             Scale::Log { min, max, .. } => (plain / min).ln() / (max / min).ln(),
@@ -334,6 +336,7 @@ impl Scale {
         let v = self.plain(travel);
         match self {
             Scale::Knob => format!("{v:.1}"),
+            Scale::Percent => format!("{:.0} %", v * 10.0),
             Scale::Switch => if v > 0.5 { "On" } else { "Off" }.to_string(),
             Scale::Steps(names) => names.get(v as usize).copied().unwrap_or("").to_string(),
             Scale::Pan => match (v * 100.0).round() as i32 {
@@ -475,11 +478,7 @@ impl Binding {
             | Binding::ToneLevel
             | Binding::ReverbDecay
             | Binding::ReverbTone => Scale::Knob,
-            Binding::DelayMix | Binding::ModMix | Binding::ReverbMix => Scale::Linear {
-                min: 0.0,
-                max: 100.0,
-                unit: "%",
-            },
+            Binding::DelayMix | Binding::ModMix | Binding::ReverbMix => Scale::Percent,
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
             Binding::Channel => Scale::Steps(&["Main", "Second"]),
             Binding::SecondClean => Scale::Steps(&["Drive", "Clean"]),

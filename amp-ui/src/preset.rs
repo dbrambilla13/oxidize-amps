@@ -192,6 +192,15 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
     }
 }
 
+/// Every binding a preset holds, once.
+pub fn all_bindings() -> impl Iterator<Item = Binding> {
+    let blocks = BlockKind::ALL
+        .into_iter()
+        .flat_map(bindings)
+        .map(|(_, b)| *b);
+    blocks.chain(globals().into_iter().map(|(_, b)| b))
+}
+
 /// The pedal's type is saved as its position / 3, from when there were four: files keep their
 /// pedal as the list grows (a later type is above 1).
 fn pedal_type_scale() -> f32 {
