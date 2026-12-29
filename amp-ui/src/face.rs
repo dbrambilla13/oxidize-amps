@@ -355,6 +355,11 @@ impl Scale {
 }
 
 impl Binding {
+    /// Whether it does something only in a stereo block: a mono one's panel leaves it out.
+    pub fn stereo_only(self) -> bool {
+        matches!(self, Binding::SimCab(SimControl::Pan | SimControl::Pan2))
+    }
+
     /// Where a binding starts, and where a double click brings it back: knobs at noon, the
     /// amp and the cabinet on, everything else off, the gate and filters at their defaults.
     pub fn default_travel(self) -> f32 {
@@ -502,6 +507,7 @@ impl Binding {
                         max,
                         unit: "°",
                     },
+                    (SimControl::Pan | SimControl::Pan2, _) => Scale::Pan,
                     _ => Scale::Knob,
                 }
             }

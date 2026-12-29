@@ -1548,7 +1548,8 @@ stereo path balances its two sides. On a mono output the two sides are averaged.
 **Mono and stereo** (DBR-287; decisions by Daniele, 24/12/2026). Pedals and amps are mono. Delay,
 modulation, reverb, the EQs, Cab and IR are mono or stereo, chosen above the block's panel; a
 new one starts mono, even after a stereo one. A stereo block runs the same processing on each
-side with the same settings (only the reverb has two sides of its own): what each effect should
+side with the same settings (only the reverb has two sides of its own, and the Cab pans its
+microphones): what each effect should
 do in stereo is still open (DBR-292). An IR file with two channels is still averaged.
 
 - **Wires**: a stereo one is drawn double, in amber. Stereo into a mono block is averaged
@@ -1775,6 +1776,12 @@ were fitted to and are compared with.
   minimum phase, without the delay of its distance, as two aligned tracks, so they do not comb.
   Each is at unity gain before the blend, and the sum after it. Checked on the eight Fredman pairs of
   a measured 4x12: such a sum is within 0.8 dB (third octaves) of the two recordings added up aligned.
+- **Pan** (`SimCab::sides`): in a stereo block each microphone has its place between left and right,
+  both in the middle by default. Each side of the signal goes through what the microphones send to that
+  side, so a mono amp comes out stereo, a stereo signal keeps its sides, and it costs what any
+  stereo Cab does. Constant power: the two sides together are as powerful wherever the microphones are.
+  In phase as they are, they fold back to mono without a comb. A mono block ignores the pans and its
+  panel hides them.
 - **Speaker drive** (`amp_core::cone`, on by default): the speaker being pushed, in front of the linear
   part. The excursion (a low-pass at the resonance) weakens the force on the coil, so the lows flatten
   and squeeze what plays on top; the band in breakup (1 to 5 kHz) is rounded; the coil heats up (0.7 s,
@@ -1821,7 +1828,7 @@ were fitted to and are compared with.
 Changes happen off the audio thread (the plugin's background task, the app's window); the
 convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`, `sim_box`,
 `sim_vol`, `sim_back`, `sim_spk`, `sim_mic`, `sim_dist`, `sim_pos`, `sim_ang`, `sim_mic2`, `sim_dist2`, `sim_pos2`,
-`sim_ang2`, `sim_blend`, `sim_drive_on`, `sim_drive`, `sim_body_on`, `sim_wood`, `sim_floor` and the filters
+`sim_ang2`, `sim_blend`, `sim_drive_on`, `sim_drive`, `sim_body_on`, `sim_wood`, `sim_floor`, `sim_pan`, `sim_pan2` and the filters
 `sim_cab_hpf_on`… (`sim2_…` for the second); preset kind `sim_cab`, with menus stored by number.
 
 The five menus have 16 fixed places in the host parameters (`SIM_MENU_SLOTS`), taken or not, so a new

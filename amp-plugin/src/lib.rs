@@ -964,6 +964,10 @@ struct SimCabParams {
     wood: FloatParam,
     #[id = "sim_floor"]
     floor: FloatParam,
+    #[id = "sim_pan"]
+    pan: FloatParam,
+    #[id = "sim_pan2"]
+    pan2: FloatParam,
     #[nested(id_prefix = "sim")]
     filters: CabFilterParams,
 }
@@ -1022,6 +1026,8 @@ impl SimCabParams {
             body_on: param("wood and floor on", SimControl::BodyOn),
             wood: param("wood", SimControl::Wood),
             floor: param("floor", SimControl::Floor),
+            pan: param("pan", SimControl::Pan),
+            pan2: param("pan 2", SimControl::Pan2),
             filters: CabFilterParams::new(name),
         }
     }
@@ -1046,6 +1052,8 @@ impl SimCabParams {
             SimControl::BodyOn => &self.body_on,
             SimControl::Wood => &self.wood,
             SimControl::Floor => &self.floor,
+            SimControl::Pan => &self.pan,
+            SimControl::Pan2 => &self.pan2,
         }
     }
 
@@ -2583,6 +2591,8 @@ mod tests {
             "sim_body_on",
             "sim_wood",
             "sim_floor",
+            "sim_pan",
+            "sim2_sim_pan2",
             "sim_cab_hpf_on",
             "sim2_sim_on",
             "sim2_sim_cab_lpf_hz",

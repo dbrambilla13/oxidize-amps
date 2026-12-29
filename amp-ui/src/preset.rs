@@ -120,6 +120,8 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("body_on", Binding::SimCab(SimControl::BodyOn)),
             ("wood", Binding::SimCab(SimControl::Wood)),
             ("floor", Binding::SimCab(SimControl::Floor)),
+            ("pan", Binding::SimCab(SimControl::Pan)),
+            ("pan2", Binding::SimCab(SimControl::Pan2)),
             ("high_pass_on", Binding::SimCabHighPassOn),
             ("high_pass_hz", Binding::SimCabHighPassHz),
             ("low_pass_on", Binding::SimCabLowPassOn),
