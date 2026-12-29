@@ -5,7 +5,8 @@
 //! it (its copy, its values as the binding's `0.0..=1.0` travel, an amp's style, a cabinet's IR
 //! file name) and the settings that belong to no block (gate, Out filters, speaker load, path
 //! levels and pans). Input is not in it: it matches the guitar and the interface, not the
-//! sound. Files are JSON; `version` is 1. A newer file opens with what this version understands:
+//! sound. Files are JSON; `version` is 2 (in 1 a delay's or a reverb's Mix only added the effect,
+//! see [`Preset::upgrade`]). A newer file opens with what this version understands:
 //! a block it cannot play is a missing block in the grid, and that block and every key it does
 //! not know are written back as they were.
 //!
@@ -14,6 +15,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use amp_core::mix::mix_for_gain;
 use amp_core::{Archetype, SimControl};
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +28,7 @@ pub const SLOTS: usize = 8;
 pub const SCENES: usize = 8;
 /// Banks, named A to H.
 pub const BANKS: usize = 8;
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 type Extra = serde_json::Map<String, serde_json::Value>;
 
@@ -584,6 +586,29 @@ impl Preset {
         }
     }
 
+    /// From version 1, where Mix was the gain of the effect over a whole dry signal (squared on
+    /// the reverb) and only the detune read a modulation's: the same sound with Mix as a share.
+    fn upgrade(&mut self) {
+        if self.version >= 2 {
+            return;
+        }
+        self.version = 2;
+        let detune = amp_core::ModulationKind::Detune.display_name();
+        let scenes = self.scenes.values_mut().flat_map(|s| &mut s.blocks);
+        for b in self.blocks.iter_mut().chain(scenes) {
+            let (kind, pedal) = (b.kind(), b.pedal());
+            let Some(mix) = b.values.get_mut("mix") else {
+                continue;
+            };
+            match kind {
+                Some(BlockKind::Delay) => *mix = mix_for_gain(*mix),
+                Some(BlockKind::Reverb) => *mix = mix_for_gain(*mix * *mix),
+                Some(BlockKind::Modulation) if pedal != Some(detune) => *mix = 0.5,
+                _ => {}
+            }
+        }
+    }
+
     /// The IR and NAM files it plays, with the kind of their blocks.
     pub fn files(&self) -> Vec<(BlockKind, String)> {
         let file = |b: &BlockState| Some((b.id()?.kind, b.ir.clone()?));
@@ -781,6 +806,7 @@ impl Bank {
         if b.slots.len() < SLOTS {
             b.slots.resize(SLOTS, None);
         }
+        b.slots.iter_mut().flatten().for_each(Preset::upgrade);
         b
     }
 
@@ -814,6 +840,25 @@ mod tests {
     use super::*;
     use crate::{AmpControl, Binding, Spot};
     use std::collections::HashMap;
+
+    #[test]
+    fn a_version_1_mix_plays_as_it_did() {
+        let text = r#"{"version":1,"name":"x","grid":"g1;4;io;d0,r0,m0,m1",
+            "blocks":[{"block":"delay","copy":0,"values":{"mix":1.0}},
+                {"block":"reverb","copy":0,"values":{"mix":0.5}},
+                {"block":"modulation","copy":0,"values":{"kind":0.0,"mix":0.9}},
+                {"block":"modulation","copy":1,"values":{"kind":0.5,"mix":0.9}}],
+            "scenes":{"1":{"blocks":[{"block":"delay","copy":0,"values":{"mix":0.25}}]}}}"#;
+        let mut p: Preset = serde_json::from_str(text).unwrap();
+        p.upgrade();
+        let once = p.clone();
+        p.upgrade();
+        assert_eq!(p, once);
+        let mixes: Vec<f32> = p.blocks.iter().map(|b| b.values["mix"]).collect();
+        assert_eq!(mixes, [0.5, 0.2, 0.5, 0.9]);
+        assert_eq!(p.scenes[&1].blocks[0].values["mix"], 0.2);
+        assert_eq!(p.version, VERSION);
+    }
 
     #[test]
     fn an_old_file_takes_the_default_of_a_newer_control() {
