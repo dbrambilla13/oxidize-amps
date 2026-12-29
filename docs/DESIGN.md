@@ -2070,6 +2070,16 @@ For search engines: titles and texts target "free guitar amp sim" and its long-t
 The site's address is written in the pages' heads, the sitemap, `robots.txt` and
 `vercel.json`: a new domain changes them all.
 
+**Update notice.** The window (`amp-ir/src/update.rs`, polled by the settings dialog) asks
+`https://oxidizeamps.app/releases.json` at most once a day; it only says that a version is out, and
+installing stays with the player. The address is a redirect in `site/vercel.json` to the GitHub
+releases API: installed versions cannot be changed, so if the repository moves or closes, only the
+redirect changes (the answer needs `tag_name`, `prerelease`, `html_url` and `body`). The system's
+`curl` runs as a child process: a thread of ours could outlive the plugin's unloading and crash the
+host, and an HTTP crate would bring TLS into the build. The answer, the time and the two choices (check
+at all, include pre-releases; on and off by default) are in `Music/Oxidize Amps/updates.json`, shared
+by the plugin and the app. The dot on the gear is white; red and amber stay for the audio and win over it.
+
 ## Plan
 
 1. ✅ Workspace, `Amp`/`Controls` interface, CLI, plugin, CI; VST3 for Mac.
