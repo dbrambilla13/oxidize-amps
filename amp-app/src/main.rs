@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use amp_core::{Archetype, Calibration, DEFAULT_INPUT_DB, Oversampling, SimCab};
+use amp_core::{Archetype, Calibration, DEFAULT_INPUT_DB, INPUT_DB_RANGE, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
@@ -976,7 +976,7 @@ impl eframe::App for App {
                         ui,
                         "INPUT",
                         &mut self.settings.amp.input_db,
-                        -12.0..=30.0,
+                        INPUT_DB_RANGE.0..=INPUT_DB_RANGE.1,
                         DEFAULT_INPUT_DB,
                         amp_ui_egui::fader_width(&ctx),
                     );
