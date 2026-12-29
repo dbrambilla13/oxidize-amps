@@ -26,7 +26,7 @@ use amp_ir::{
     self as cab, CAB_STAGES, CABS, CabShared, CalibrationState, LevelShared, NAMS, NamShared,
 };
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
-use amp_ui_egui::theme::GREY;
+use amp_ui_egui::theme::{GREY, WHITE};
 use amp_ui_egui::{
     Dialog, Icon, MetronomeWindow, OVERSAMPLING_HINT, PresetBar, SPEAKER_LOAD_HINT, TunerWindow,
     icon_button,
@@ -694,8 +694,13 @@ impl NiceEguiApp for App {
                     }
                     // Right to left: added from the window's edge inwards.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_button(ui, Icon::Settings, "Settings", dialog.open).clicked() {
+                        let settings = icon_button(ui, Icon::Settings, "Settings", dialog.open);
+                        if settings.clicked() {
                             dialog.open = !dialog.open;
+                        }
+                        if let Some(news) = dialog.news() {
+                            amp_ui_egui::badge(ui, &settings, WHITE);
+                            settings.on_hover_text(news);
                         }
                         if icon_button(ui, Icon::Tuner, "Tuner", self.tuner.open).clicked() {
                             self.tuner.open = !self.tuner.open;
