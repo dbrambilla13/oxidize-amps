@@ -20,7 +20,7 @@ use amp_core::{Archetype, Calibration, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK};
-use amp_ui_egui::{Icon, OVERSAMPLING_HINT, SPEAKER_LOAD_HINT, icon_button};
+use amp_ui_egui::{BUTTON, Icon, OVERSAMPLING_HINT, SPEAKER_LOAD_HINT, icon_button};
 use eframe::egui::{self, RichText};
 
 use audio::{DeviceInfo, Engine, Shared};
@@ -914,20 +914,22 @@ fn caption(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).small().color(GREY));
 }
 
-fn meter(ui: &mut egui::Ui, label: &str, level: f32) {
-    amp_ui_egui::meter(ui, level, egui::vec2(96.0, 14.0));
+fn meter(ui: &mut egui::Ui, label: &str, level: f32, height: f32) {
+    amp_ui_egui::meter(ui, level, egui::vec2(96.0, height));
     caption(ui, label);
 }
 
-/// The output's two sides, left above right, in the space of one meter.
+/// The output's two sides, left above right, as tall together as one meter.
 fn stereo_meter(ui: &mut egui::Ui, label: &str, levels: [f32; 2]) {
-    let size = egui::vec2(112.0, 31.0);
+    const GAP: f32 = 2.0;
+    let height = (BUTTON - GAP) / 2.0;
+    let size = egui::vec2(112.0, BUTTON);
     ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Max), |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(4.0, 3.0);
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, GAP);
         for (side, level) in ["L", "R"].into_iter().zip(levels) {
-            let row = egui::vec2(size.x, 14.0);
+            let row = egui::vec2(size.x, height);
             let layout = egui::Layout::right_to_left(egui::Align::Center);
-            ui.allocate_ui_with_layout(row, layout, |ui| meter(ui, side, level));
+            ui.allocate_ui_with_layout(row, layout, |ui| meter(ui, side, level, height));
         }
     });
     caption(ui, label);
@@ -1012,9 +1014,9 @@ impl eframe::App for App {
                         amp_ui_egui::limit_lamp(ui, self.shared.levels.take_held());
                         stereo_meter(ui, "OUT", self.meters.1);
                         ui.add_space(8.0);
-                        meter(ui, "IN", self.meters.0);
+                        meter(ui, "IN", self.meters.0, BUTTON);
                         ui.add_space(12.0);
-                        amp_ui_egui::load_meter(ui, self.cpu, egui::vec2(56.0, 14.0))
+                        amp_ui_egui::load_meter(ui, self.cpu, egui::vec2(56.0, BUTTON))
                             .on_hover_text(
                                 "Audio CPU: time spent processing over the time each buffer \
                                  lasts. Near 100% the sound drops out.",

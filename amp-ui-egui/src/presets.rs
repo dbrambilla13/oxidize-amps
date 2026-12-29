@@ -14,7 +14,7 @@ use amp_ui::preset::{BANKS, Bank, Preset, SCENES, SLOTS, Snapshot, bank_name};
 use amp_ui::{BlockKind, Host};
 use egui::{Align2, Context, Key, Modifiers, Order, RichText, Sense, Ui, pos2, vec2};
 
-use crate::bar::{Icon, icon_button};
+use crate::bar::{BUTTON, Icon, icon_button};
 use crate::theme::{ACCENT, BLACK, DIM, GREY, WHITE};
 
 const NOTE_TIME: Duration = Duration::from_secs(4);
@@ -387,7 +387,7 @@ impl PresetBar {
                 DIM
             };
             let pad = egui::Button::new(RichText::new((n + 1).to_string()).color(color))
-                .min_size(vec2(24.0, 0.0));
+                .min_size(vec2(BUTTON, BUTTON));
             let r = ui.add(pad);
             if r.clicked() {
                 act = Some((n, 0));
@@ -453,7 +453,7 @@ impl PresetBar {
         ui.add_space((room - last).max(8.0));
         let left = ui.cursor().left();
 
-        if ui.small_button("<").clicked() {
+        if icon_button(ui, Icon::Previous, "Previous preset", false).clicked() {
             self.step(-1, host);
         }
         let shown = match (self.loaded, self.work.as_ref()) {
@@ -461,7 +461,7 @@ impl PresetBar {
             _ => "Not saved".to_string(),
         };
         let name_rect = self.name_box(ui, &shown, dirty);
-        if ui.small_button(">").clicked() {
+        if icon_button(ui, Icon::Next, "Next preset", false).clicked() {
             self.step(1, host);
         }
         let can_save = dirty || self.loaded.is_none();
@@ -491,6 +491,8 @@ impl PresetBar {
             let edit = ui.add(
                 egui::TextEdit::singleline(text)
                     .desired_width(220.0)
+                    .min_size(vec2(0.0, BUTTON))
+                    .align(Align2::LEFT_CENTER)
                     .char_limit(24),
             );
             if !edit.has_focus() && !edit.lost_focus() {
@@ -509,8 +511,8 @@ impl PresetBar {
         }
         let color = if dirty { ACCENT } else { WHITE };
         let text = format!("{shown}{}", if dirty { "  \u{2022}" } else { "" });
-        let r =
-            ui.add(egui::Button::new(RichText::new(text).color(color)).min_size(vec2(220.0, 0.0)));
+        let r = ui
+            .add(egui::Button::new(RichText::new(text).color(color)).min_size(vec2(220.0, BUTTON)));
         if r.double_clicked() {
             self.close_browser();
             self.rename_now = Some(
