@@ -15,6 +15,8 @@ cargo about generate --frozen -m "$root/Cargo.toml" -c "$root/about.toml" \
   --features amp-plugin/vst3 -o "$tmp" "$root/packaging/notices/notices.hbs"
 # The VST3 interfaces the `vst3` crate is generated from: Steinberg's SDK, MIT since 3.8.
 cat "$root/packaging/notices/steinberg-vst3.txt" >>"$tmp"
+# The logo's font (amp-ui-egui/assets/lettering.ttf).
+cat "$root/packaging/notices/archivo.txt" >>"$tmp"
 if [ "${1:-}" = "--check" ]; then
   diff -q "$tmp" "$out" >/dev/null || {
     echo "THIRD-PARTY-NOTICES is out of date: run bash packaging/notices/generate.sh" >&2
