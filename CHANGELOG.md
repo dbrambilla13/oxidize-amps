@@ -19,9 +19,10 @@ way to edit the chain. Everything since 0.4.0 is here, the 0.5.0 test versions i
   keep working, and so do your own.
 - **Mix of delay and reverb** is now the effect's share: 50% is as loud as your dry sound, the old maximum, and
   100% is the effect alone. Saved sounds are converted, but **automation of Mix in your DAW has to be drawn again**.
-- **Input, Output and their Auto work with any chain**, even with no amp in it or with the amp off. Before, they did
-  nothing there, so a saved chain like that can change volume: put **Input** at +12 dB and **Output** at 0 dB to
-  have it as it was. With an amp on, nothing changes.
+- **Input starts at 0 dB** instead of +12. Plug into your interface's instrument (Hi-Z) input and turn its gain up
+  until your hardest strums almost clip; **Auto** refines it from there. Saved projects keep their own Input.
+- **Input, Output and their Auto now work with no amp in the chain too.** Projects like that play as before; a preset
+  with no amp now follows your Input and its own Output.
 - **Output protection** starts on in saved projects too. If your mix goes over 0 dBFS on purpose, turn it
   off in the plugin's **Settings**.
 
