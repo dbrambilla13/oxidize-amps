@@ -1719,7 +1719,7 @@ value to type or drag. Metronome, Tuner, Settings and Save are square buttons wi
 lines; the name is in the tooltip and for screen readers. Every
 button, field and meter in the bars is 28 points tall (`BUTTON`), and the small ones are square. The app has no status line: Settings gets a
 red dot when the audio has an error and an amber one after a dropout, and the dialog says which. At
-the smallest width (960 points) the faders shorten and nothing overlaps.
+the smallest width (1000 points) the faders shorten and nothing overlaps.
 
 **Icon.** The logo's mark on a black rounded square. It is drawn in code (`amp_ui::icon::rgba`), so there are no icon images in git: the app
 uses it for the window (title bar and the taskbar on Windows), and for the Mac package

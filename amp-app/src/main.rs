@@ -44,7 +44,7 @@ fn main() -> eframe::Result {
             .with_title("Oxidize Amps")
             .with_inner_size([rack.x + 2.0 * MARGIN, rack.y + 2.0 * BAR_H + 2.0 * MARGIN])
             // Narrower, the bars' controls would overlap.
-            .with_min_inner_size([960.0, 480.0])
+            .with_min_inner_size([1000.0, 480.0])
             .with_icon(Arc::new(egui::IconData {
                 rgba: amp_ui::icon::rgba(ICON_SIZE),
                 width: ICON_SIZE,
