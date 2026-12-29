@@ -2054,8 +2054,8 @@ macOS or Windows workflows by hand on a branch and download the artifacts.
 
 **Packages.** Mac: the `Oxidize Amps` folder with `Oxidize Amps.vst3`, `Oxidize Amps.app`
 (universal, ad hoc signature), `install.sh` and `Install Oxidize Amps.command`, which runs
-`install.sh --bundles` on the folder: it installs, removes the quarantine, re-signs if needed
-and downloads the IRs. Windows: the `Oxidize Amps` folder with `Oxidize Amps.vst3` (x86_64),
+`install.sh --bundles` on the folder: it installs, removes the quarantine and re-signs if
+needed. Windows: the `Oxidize Amps` folder with `Oxidize Amps.vst3` (x86_64),
 `Oxidize Amps.exe` (no console) and the instructions. Both have `README.txt`, `LICENSE.txt`,
 `THIRD-PARTY-NOTICES.txt` and `VERSION`. IRs never go into the packages (licence).
 
@@ -2075,9 +2075,9 @@ in the Windows workflow, because nice-plug's allocation check refuses that targe
 `.github/workflows/pages.yml` publishes there only pages that lead to the new one. It reads
 the latest release's version, date and notes from the GitHub API, so a release does not
 require touching it. The screenshot `site/rack.png` comes from the
-`amp-ui-egui --example preview` example, with `AMP_UI_GRID='g1;5;io;o0,a0,c0,d0,r0'` and
+`amp-ui-egui --example preview` example, with `AMP_UI_GRID='g1;5;io;o0,a0,s0,d0,r0'` and
 `WINIT_X11_SCALE_FACTOR=1.45` (under Xvfb `import -window root` is enough), cropped to the
-chain. `site/guide.html` is the guide for players (how the chain works, the levels, what each
+chain (the pointer away from it). `site/guide.html` is the guide for players (how the chain works, the levels, what each
 style emulates, in generic terms without brands): it is updated in the same PR as every
 change you can see or hear. The two pages share `style.css`.
 For search engines: titles and texts target "free guitar amp sim" and its long-tail variants;
