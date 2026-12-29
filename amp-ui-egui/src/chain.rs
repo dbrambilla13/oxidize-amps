@@ -872,6 +872,7 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
             &Draw {
                 p: p.clone(),
                 editable,
+                stereo: matches!(item, Item::Block(b) if grid.ports(b).is_some()),
             },
             xf,
             &face,

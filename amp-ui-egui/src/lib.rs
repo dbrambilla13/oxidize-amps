@@ -113,10 +113,12 @@ impl Xf {
     }
 }
 
-/// How a face is drawn: with which painter (its opacity and clip) and whether it takes input.
+/// How a face is drawn: with which painter (its opacity and clip), whether it takes input and
+/// whether its block is stereo.
 struct Draw {
     p: Painter,
     editable: bool,
+    stereo: bool,
 }
 
 /// An outlined button with a label. Returns whether it was clicked.
@@ -189,6 +191,9 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
     }
     for (i, control) in face.controls.iter().enumerate() {
         let id = id.with(("control", i));
+        if !d.stereo && control.binding.is_some_and(Binding::stereo_only) {
+            continue;
+        }
         match control.kind {
             ControlKind::Knob => knob(ui, host, d, xf, control, id),
             ControlKind::Slider => slider(ui, host, d, xf, control, id),

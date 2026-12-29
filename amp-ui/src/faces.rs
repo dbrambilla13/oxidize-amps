@@ -1401,7 +1401,7 @@ static SIM_CAB_DRAWING: [Shape; 15] = [
     small_text(1050.0, 498.0, "LOW-PASS"),
 ];
 
-static SIM_CAB: [Control; 25] = [
+static SIM_CAB: [Control; 27] = [
     Control::widget(
         ControlKind::Toggle,
         "On",
@@ -1428,7 +1428,9 @@ static SIM_CAB: [Control; 25] = [
     sim_knob("Distance", MIC_X.0, 164.0, SimControl::Distance),
     sim_knob("Position", MIC_X.1, 164.0, SimControl::Position),
     sim_knob("Angle", MIC_X.2, 164.0, SimControl::Angle),
+    sim_knob("Pan 1", MIC_X.0, 254.0, SimControl::Pan),
     sim_knob("Mic 1 / 2", MIC_X.1, 254.0, SimControl::Blend),
+    sim_knob("Pan 2", MIC_X.2, 254.0, SimControl::Pan2),
     sim_menu("Microphone 2", 892.0, 1176.0, 332.0, SimControl::Mic2),
     sim_knob("Distance", MIC_X.0, 400.0, SimControl::Distance2),
     sim_knob("Position", MIC_X.1, 400.0, SimControl::Position2),

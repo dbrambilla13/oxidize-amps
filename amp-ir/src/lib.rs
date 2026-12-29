@@ -476,12 +476,14 @@ impl CabStage {
         self.filters[0].process(block);
     }
 
-    /// [`CabStage::process`] on both sides of a stereo signal, through the same cabinet.
+    /// [`CabStage::process`] on both sides of a stereo signal, through the same cabinet: each side
+    /// hears the microphones panned to it.
     pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32], on: bool) {
         // The right goes through the same fades as the left: both start from the same state.
         let f = &self.file;
         let fades = (f.swap, f.mix, f.stale);
-        self.process(left, on);
+        self.file.run(left, on, Cabinet::process_left);
+        self.filters[0].process(left);
         let f = &mut self.file;
         (f.swap, f.mix, f.stale) = fades;
         f.run(right, on, Cabinet::process_right);
@@ -531,6 +533,29 @@ mod tests {
         let expect = b.clone();
         stage.process(&mut b, false);
         assert_eq!(b, expect);
+    }
+
+    #[test]
+    fn microphones_panned_apart_make_a_mono_signal_stereo() {
+        use amp_core::SimControl;
+        let mut sim = SimCab::default();
+        for (control, value) in [
+            (SimControl::Mic2, 3.0),
+            (SimControl::Pan, -1.0),
+            (SimControl::Pan2, 1.0),
+        ] {
+            sim.set(control, value);
+        }
+        let mut stage = CabStage::new(48_000.0, 64);
+        stage.file.set(Some(Box::new(sim.cabinet(48_000))));
+        let mut click = [0.0; 64];
+        click[0] = 0.1;
+        let (mut left, mut right, mut mono) = (click, click, click);
+        stage.process_stereo(&mut left, &mut right, true);
+        assert_ne!(left, right);
+        stage.reset();
+        stage.process(&mut mono, true);
+        assert!(mono != left && mono != right);
     }
 
     #[test]
