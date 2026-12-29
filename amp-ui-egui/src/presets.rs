@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use amp_ir::update::Updates;
 use amp_ui::preset::{BANKS, Bank, Preset, SCENES, SLOTS, Snapshot, bank_name};
 use amp_ui::{BlockKind, Host};
 use egui::{Align2, Context, Key, Modifiers, Order, RichText, Sense, Ui, pos2, vec2};
@@ -886,14 +887,24 @@ pub const OVERSAMPLING_HINT: &str = "Lower: less CPU, but high notes with a lot 
 pub const SPEAKER_LOAD_HINT: &str = "Leave it on: the power amp then reacts to the speaker. Off \
      only when a real cabinet follows the amp. Saved with the preset.";
 
-/// The settings dialog: a modal with the audio options; `content` draws them.
+/// The settings dialog: a modal with the audio options, which `content` draws, and the check for
+/// updates.
 #[derive(Default)]
 pub struct Dialog {
     pub open: bool,
+    updates: Updates,
 }
 
 impl Dialog {
+    /// What the settings button says when a newer version is out.
+    pub fn news(&self) -> Option<String> {
+        let release = self.updates.available()?;
+        Some(format!("Version {} is out", release.version()))
+    }
+
+    /// Call at every frame, open or not: it also keeps the daily check for updates going.
     pub fn show(&mut self, ctx: &Context, content: impl FnOnce(&mut Ui)) {
+        self.updates.poll();
         if !self.open {
             return;
         }
@@ -906,7 +917,7 @@ impl Dialog {
             .show(ctx, |ui| {
                 ui.set_width(880.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Audio").color(ACCENT));
+                    ui.label(RichText::new("Settings").color(ACCENT));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("Close").clicked() {
                             self.open = false;
@@ -916,11 +927,54 @@ impl Dialog {
                 ui.separator();
                 ui.add_space(6.0);
                 content(ui);
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(6.0);
+                version(ui, &mut self.updates);
             });
         if response.should_close() {
             self.open = false;
         }
     }
+}
+
+/// The settings' last lines: this version, the daily check, and the newer version if it is out.
+fn version(ui: &mut Ui, updates: &mut Updates) {
+    let (mut check, mut betas) = updates.choices();
+    ui.horizontal(|ui| {
+        let version = format!("VERSION {}", amp_ir::update::VERSION);
+        ui.label(RichText::new(version).small().color(GREY));
+        ui.add_space(12.0);
+        let mut changed = ui
+            .checkbox(&mut check, "Check for updates once a day")
+            .changed();
+        ui.add_enabled_ui(check, |ui| {
+            changed |= ui.checkbox(&mut betas, "Include test versions").changed();
+        });
+        if changed {
+            updates.set_choices((check, betas));
+        }
+    });
+    let Some(release) = updates.available() else {
+        return;
+    };
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label(format!("Version {} is out", release.version()));
+        let download = ui
+            .button(RichText::new("Download").color(ACCENT))
+            .on_hover_text("Opens the download page in your browser");
+        if download.clicked() {
+            amp_ir::reveal(release.page());
+        }
+    });
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical()
+        .max_height(120.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.label(RichText::new(release.notes()).small().color(GREY));
+        });
 }
 
 #[cfg(test)]

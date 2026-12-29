@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use amp_core::{Archetype, Calibration, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
-use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK};
+use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use amp_ui_egui::{BUTTON, Icon, OVERSAMPLING_HINT, SPEAKER_LOAD_HINT, icon_button};
 use eframe::egui::{self, RichText};
 
@@ -1001,6 +1001,9 @@ impl eframe::App for App {
                         } else if self.dropouts() > 0 {
                             amp_ui_egui::badge(ui, &settings, ACCENT);
                             settings.on_hover_text(self.dropouts_text());
+                        } else if let Some(news) = self.dialog.news() {
+                            amp_ui_egui::badge(ui, &settings, WHITE);
+                            settings.on_hover_text(news);
                         }
                         if icon_button(ui, Icon::Tuner, "Tuner", self.tuner.open).clicked() {
                             self.tuner.open = !self.tuner.open;

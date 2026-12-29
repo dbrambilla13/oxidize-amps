@@ -2,6 +2,11 @@
   "ignoreCommand": "git diff --quiet \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" HEAD -- . || exit 1",
   "redirects": [
     {
+      "source": "/releases.json",
+      "destination": "https://api.github.com/repos/dbrambilla13/oxidize-amps/releases?per_page=30",
+      "permanent": false
+    },
+    {
       "source": "/(.*)",
       "has": [
         {

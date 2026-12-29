@@ -23,6 +23,7 @@ pub use rig::{
     AMPS, CAB_STAGES, CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, NAMS, PEDALS, REVERBS, RIG_BLOCK,
     Rig, RigControls, SIM_CABS, SPLITS, TONES,
 };
+pub mod update;
 
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where `HOME` is usually unset.
 pub fn home_dir() -> PathBuf {
@@ -96,9 +97,9 @@ fn ir_dir_in(music: &Path) -> PathBuf {
     }
 }
 
-/// Open `dir` in the Finder, the Explorer or the desktop's file manager. Errors are ignored:
-/// the window shows the folder's path anyway.
-pub fn reveal(dir: &Path) {
+/// Open a folder in the Finder, the Explorer or the desktop's file manager, or a web page in the
+/// browser. Errors are ignored: the window shows the folder's path anyway.
+pub fn reveal(target: impl AsRef<std::ffi::OsStr>) {
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(windows) {
@@ -106,7 +107,7 @@ pub fn reveal(dir: &Path) {
     } else {
         "xdg-open"
     };
-    let _ = std::process::Command::new(opener).arg(dir).spawn();
+    let _ = std::process::Command::new(opener).arg(target).spawn();
 }
 
 /// The `.wav` files in `dir`, sorted by name. Creates the folder if it is missing, so that it is
