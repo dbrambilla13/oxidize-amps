@@ -90,6 +90,8 @@ pub struct ModulationControls {
     /// The original's switch: the flanger's Filter Matrix, the phaser's Script, the vibe's
     /// Vibrato, the rotary's Fast.
     pub switch: bool,
+    /// The flanger's sum: upside down, as the Mistress has it, or in phase.
+    pub invert: bool,
     /// The vibe's Volume.
     pub volume: f32,
 }
@@ -104,6 +106,7 @@ impl Default for ModulationControls {
             tone: 0.6,
             mix: 0.5,
             switch: false,
+            invert: false,
             volume: 1.0,
         }
     }
@@ -209,8 +212,10 @@ struct Resonance {
 }
 
 impl Resonance {
-    fn resize(&mut self, sample_rate: f32) {
-        self.high_pass.set(LOOP_HIGH_PASS_HZ, sample_rate);
+    fn new(sample_rate: f32) -> Self {
+        let mut r = Self::default();
+        r.high_pass.set(LOOP_HIGH_PASS_HZ, sample_rate);
+        r
     }
 
     fn clear(&mut self) {
@@ -219,15 +224,23 @@ impl Resonance {
     }
 
     /// Runs `effect` in the loop. Returns the wet signal and the level for the sum with the dry.
+    /// `sign` −1 turns the effect upside down, in the sum and in the loop: the resonances stay on
+    /// the peaks.
     #[inline]
-    fn process(&mut self, x: f32, amount: f32, effect: impl FnOnce(f32) -> f32) -> (f32, f32) {
+    fn process(
+        &mut self,
+        x: f32,
+        amount: f32,
+        sign: f32,
+        effect: impl FnOnce(f32) -> f32,
+    ) -> (f32, f32) {
         // Only what is fed back is soft-clipped: it bounds the loop and leaves the input clean.
-        let back = amount * self.fed_back;
+        let back = sign * amount * self.fed_back;
         let y = effect(x + back);
         self.fed_back = self.high_pass.high(y).tanh();
         // With `back` in the sum too the notches stay full at any amount: the dry side of the sum
         // is then the same signal that enters the effect.
-        (y + back, (1.0 - amount * amount).sqrt())
+        (sign * y + back, (1.0 - amount * amount).sqrt())
     }
 }
 
@@ -246,6 +259,8 @@ pub struct Modulation {
     mix: Smoothed,
     /// 1 with the flanger's sweep stopped, 0 sweeping.
     held: Smoothed,
+    /// The flanger's sign, 1 or −1.
+    sign: Smoothed,
     /// As a gain.
     volume: Smoothed,
     /// 1 on, 0 off.
@@ -276,11 +291,12 @@ impl Modulation {
             color: s(c.tone),
             mix: s(c.mix),
             held: s(0.0),
+            sign: s(1.0),
             volume: s(c.volume),
             amount: s(0.0),
             phase: 0.0,
-            chorus: Chorus::default(),
-            flanger: Flanger::default(),
+            chorus: Chorus::new(sample_rate),
+            flanger: Flanger::new(sample_rate),
             phaser: Phaser::default(),
             detune: Detune::default(),
             vibe: Vibe::default(),
@@ -297,8 +313,8 @@ impl Modulation {
             s.set_time(SMOOTH_MS, sample_rate);
         }
         self.fade.set_time(FADE_MS, sample_rate);
-        self.chorus.resize(sample_rate);
-        self.flanger.resize(sample_rate);
+        self.chorus = Chorus::new(sample_rate);
+        self.flanger = Flanger::new(sample_rate);
         self.phaser.resize(sample_rate);
         self.detune.resize(sample_rate);
         self.vibe.resize(sample_rate);
@@ -321,6 +337,7 @@ impl Modulation {
         self.color.set_target(c.tone);
         self.mix.set_target(c.mix);
         self.held.set_target(if c.switch { 1.0 } else { 0.0 });
+        self.sign.set_target(if c.invert { -1.0 } else { 1.0 });
         // Squared: an audio-taper pot, near enough.
         self.volume.set_target(c.volume * c.volume);
         self.amount.set_target(if c.on { 1.0 } else { 0.0 });
@@ -341,13 +358,14 @@ impl Modulation {
         self.clear();
     }
 
-    fn knobs(&mut self) -> [&mut Smoothed; 7] {
+    fn knobs(&mut self) -> [&mut Smoothed; 8] {
         [
             &mut self.rate,
             &mut self.depth,
             &mut self.color,
             &mut self.mix,
             &mut self.held,
+            &mut self.sign,
             &mut self.volume,
             &mut self.amount,
         ]
@@ -378,6 +396,7 @@ impl Modulation {
             };
             let mix = self.mix.next_value();
             let held = self.held.next_value();
+            let sign = self.sign.next_value();
             let volume = self.volume.next_value();
             let amount = self.amount.next_value() * self.fade.next_value();
             if amount < 1e-4 && self.amount.target() == 0.0 {
@@ -393,7 +412,7 @@ impl Modulation {
             let (x, phase) = (*sample, self.phase);
             let (wet, level) = match self.active {
                 ModulationKind::Chorus => (self.chorus.process(x, phase, k), 1.0),
-                ModulationKind::Flanger => self.flanger.process(x, phase, held, k),
+                ModulationKind::Flanger => self.flanger.process(x, phase, held, sign, k),
                 ModulationKind::Phaser => self.phaser.process(x, phase, k),
                 ModulationKind::Detune => (self.detune.process(x, k), 1.0),
                 ModulationKind::Tremolo => (tremolo(x, phase, k), 1.0),
@@ -703,15 +722,15 @@ mod tests {
     #[test]
     fn controls_the_original_lacks_do_nothing() {
         use ModulationKind::*;
-        // Rate, depth, color, mix, switch, volume: which ones each type has.
+        // Rate, depth, color, mix, switch, volume, invert: which ones each type has.
         let has = |kind| match kind {
-            Chorus => [true, true, false, true, false, false],
-            Flanger => [true, true, true, true, true, false],
-            Phaser => [true, false, false, true, true, false],
-            Detune => [false, true, true, true, false, false],
-            Tremolo => [true, true, false, false, false, false],
-            Vibe => [true, true, false, false, true, true],
-            Rotary => [false, false, true, false, true, false],
+            Chorus => [true, true, false, true, false, false, false],
+            Flanger => [true, true, true, true, true, false, true],
+            Phaser => [true, false, false, true, true, false, false],
+            Detune => [false, true, true, true, false, false, false],
+            Tremolo => [true, true, false, false, false, false, false],
+            Vibe => [true, true, false, false, true, true, false],
+            Rotary => [false, false, true, false, true, false, false],
         };
         let x = tone(24_000);
         for kind in ModulationKind::ALL {
@@ -726,6 +745,7 @@ mod tests {
                 ModulationControls { mix: 0.9, ..c },
                 ModulationControls { switch: true, ..c },
                 ModulationControls { volume: 0.5, ..c },
+                ModulationControls { invert: true, ..c },
             ];
             let y = run(c, &x);
             for (i, (other, has)) in changed.into_iter().zip(has(kind)).enumerate() {

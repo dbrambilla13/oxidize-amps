@@ -178,8 +178,8 @@ sources', not measured by us. Where the engine differs, the map and DBR-296's su
 
 | Dataset | What is there | Licence |
 | --- | --- | --- |
-| [ToneTwist AFx](https://github.com/mcomunita/tonetwist-afx-dataset) ([paper](https://arxiv.org/abs/2502.14405)) | DI and output of tens of units: TS9, Big Muff, a RAT-like and a Klon-like drive, Dyna-style and optical compressors, tremolo, chorus. Dry signal: Zenodo 10901426 | CC BY-NC 4.0: for our measurements, never in the repository |
-| [EGFxSet](https://egfxset.github.io) ([Zenodo](https://zenodo.org/record/7044411)) | Single notes through a TS9, BD-2, RAT2, chorus, flanger, Phase 45, two tape echoes, spring, plate and hall, each at one setting | see the record |
+| [ToneTwist AFx](https://github.com/mcomunita/tonetwist-afx-dataset) ([paper](https://arxiv.org/abs/2502.14405)) | DI and output of tens of units: TS9, Big Muff, a RAT-like and a Klon-like drive, Dyna-style and optical compressors, tremolo, chorus. Dry signal: Zenodo 10901426; the TS9: 10797988 | CC BY-NC 4.0: for our measurements, never in the repository |
+| [EGFxSet](https://egfxset.github.io) ([Zenodo](https://zenodo.org/record/7044411)) | Single notes through a TS9, BD-2, RAT2, chorus, flanger, Phase 45, two tape echoes, spring, plate and hall, each at one setting. The chorus is a CE-3: its delay, read from the notes, is a triangle from 4.3 to 6.6 ms at 2 Hz | CC BY 4.0 |
 
 ### Which pedals a rig is expected to have
 

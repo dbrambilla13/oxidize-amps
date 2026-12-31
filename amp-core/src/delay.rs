@@ -34,9 +34,10 @@
 //! - **Off** stops sending into the line; repeats already in it fade on their own (trails). With
 //!   nothing ever sent the output is the input, sample for sample.
 
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::TAU;
 
 use crate::Smoothed;
+use crate::bbd::{Bbd, LowPass, soft_clip};
 use crate::mix::effect_gains;
 
 /// The Time parameter's range, in milliseconds. Each kind clamps it to its own range
@@ -206,7 +207,7 @@ impl Delay {
             repeat: 0.0,
             clock: 0,
             line: Line::default(),
-            bbd: Bbd::new(sample_rate as f64),
+            bbd: bbd(sample_rate),
             tape: Tape::default(),
         };
         d.set_sample_rate(sample_rate);
@@ -217,7 +218,7 @@ impl Delay {
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
         self.line.resize(TIME_MS_RANGE.1 * 1e-3 * sample_rate);
-        self.bbd = Bbd::new(sample_rate as f64);
+        self.bbd = bbd(sample_rate);
         self.tape.set_sample_rate(sample_rate);
         self.time.set_time(self.active.glide_ms(), sample_rate);
         for s in [
@@ -337,12 +338,6 @@ impl Delay {
     }
 }
 
-/// Saturates smoothly towards ±`level`; nearly linear well below it.
-#[inline]
-fn soft_clip(x: f32, level: f32) -> f32 {
-    level * (x / level).tanh()
-}
-
 /// A one-pole filter: low-pass, and the high-pass as what it leaves.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct OnePole {
@@ -433,193 +428,15 @@ impl Line {
     }
 }
 
-/// A complex number, for the filters' poles.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-struct C {
-    re: f64,
-    im: f64,
-}
-
-impl C {
-    const ONE: C = C::new(1.0, 0.0);
-
-    const fn new(re: f64, im: f64) -> Self {
-        Self { re, im }
-    }
-
-    fn exp(self) -> Self {
-        let m = self.re.exp();
-        Self::new(m * self.im.cos(), m * self.im.sin())
-    }
-
-    fn inv(self) -> Self {
-        let d = self.re * self.re + self.im * self.im;
-        Self::new(self.re / d, -self.im / d)
-    }
-}
-
-impl std::ops::Add for C {
-    type Output = C;
-    fn add(self, o: C) -> C {
-        C::new(self.re + o.re, self.im + o.im)
-    }
-}
-
-impl std::ops::Sub for C {
-    type Output = C;
-    fn sub(self, o: C) -> C {
-        C::new(self.re - o.re, self.im - o.im)
-    }
-}
-
-impl std::ops::Mul for C {
-    type Output = C;
-    fn mul(self, o: C) -> C {
-        C::new(
-            self.re * o.re - self.im * o.im,
-            self.re * o.im + self.im * o.re,
-        )
-    }
-}
-
-impl std::ops::Mul<f64> for C {
-    type Output = C;
-    fn mul(self, k: f64) -> C {
-        C::new(self.re * k, self.im * k)
-    }
-}
-
-/// Stages of the bucket-brigade line: two 4096-stage chips in a row, each moving a sample one
-/// stage per half clock, so a sample spends `STAGES / 2` clock periods in the line.
-const BBD_STAGES: usize = 8_192;
-const BBD_SAMPLES: usize = BBD_STAGES / 2;
-/// Corner of the anti-aliasing and of the reconstruction low-pass: fourth-order Butterworth
-/// each (typical values for these pedals' filters, around half the clock at the longest time).
+/// Two 4096-stage chips in a row: a sample spends half as many clock periods in the line.
+const BBD_SAMPLES: usize = 2 * 4_096 / 2;
+/// Corner of the anti-aliasing and of the reconstruction low-pass, fourth order each (typical
+/// values for these pedals' filters, around half the clock at the longest time).
 const BBD_FILTER_HZ: f64 = 3_400.0;
-/// Level at which the chip's buckets saturate (1.0 is 0 dBFS).
-const BBD_CLIP: f32 = 1.2;
 
-/// A low-pass as a sum of complex one-pole sections, `H(s) = Σ 2·Re(r / (s − p))` over one pole
-/// of each conjugate pair. With the input held over a sample, each section has an exact
-/// solution at any instant, which is how the chip's clock edges fall between audio samples.
-#[derive(Debug, Clone, Copy, Default)]
-struct Sections {
-    /// Poles in rad/s, `r / p` for each, and `e^{pT}` for one audio sample.
-    p: [C; 2],
-    r_over_p: [C; 2],
-    step: [C; 2],
-}
-
-impl Sections {
-    /// A fourth-order Butterworth low-pass at `hz`.
-    fn butterworth4(hz: f64, sample_period: f64) -> Self {
-        let wc = TAU * hz;
-        let poles: [C; 4] = std::array::from_fn(|k| {
-            let angle = FRAC_PI_2 + (2 * k + 1) as f64 * PI / 8.0;
-            C::new(wc * angle.cos(), wc * angle.sin())
-        });
-        let residue = |k: usize| {
-            let mut d = C::ONE;
-            for (j, pj) in poles.iter().enumerate() {
-                if j != k {
-                    d = d * (poles[k] - *pj);
-                }
-            }
-            d.inv() * wc.powi(4)
-        };
-        // Poles 0 and 1 are in the upper half plane; 3 and 2 are their conjugates.
-        let p = [poles[0], poles[1]];
-        let r_over_p = [residue(0) * p[0].inv(), residue(1) * p[1].inv()];
-        let step = p.map(|p| (p * sample_period).exp());
-        Self { p, r_over_p, step }
-    }
-}
-
-/// The bucket-brigade engine: anti-aliasing filter, the chip at its clock, reconstruction
-/// filter.
-#[derive(Debug, Clone)]
-struct Bbd {
-    sample_period: f64,
-    input: Sections,
-    output: Sections,
-    in_state: [C; 2],
-    out_state: [C; 2],
-    buckets: Vec<f32>,
-    index: usize,
-    /// The chip's output, held between clock edges.
-    held: f32,
-    /// Time to the next clock edge, in audio samples.
-    phase: f64,
-}
-
-impl Bbd {
-    fn new(sample_rate: f64) -> Self {
-        let t = 1.0 / sample_rate;
-        Self {
-            sample_period: t,
-            input: Sections::butterworth4(BBD_FILTER_HZ, t),
-            output: Sections::butterworth4(BBD_FILTER_HZ, t),
-            in_state: [C::default(); 2],
-            out_state: [C::default(); 2],
-            buckets: vec![0.0; BBD_SAMPLES],
-            index: 0,
-            held: 0.0,
-            phase: 0.0,
-        }
-    }
-
-    fn clear(&mut self) {
-        self.in_state = [C::default(); 2];
-        self.out_state = [C::default(); 2];
-        self.buckets.fill(0.0);
-        self.index = 0;
-        self.held = 0.0;
-        self.phase = 0.0;
-    }
-
-    /// One audio sample in, held over the sample; the reconstruction filter's output at its end.
-    /// `delay` in audio samples sets the clock.
-    fn process(&mut self, x: f32, delay: f32) -> f32 {
-        let t = self.sample_period;
-        let u = x as f64;
-        // Clock period in audio samples.
-        let period = (delay as f64 / BBD_SAMPLES as f64).max(1e-3);
-        let held_before = self.held as f64;
-        let mut steps = [C::default(); 2];
-        while self.phase < 1.0 {
-            let tau = self.phase * t;
-            // The anti-aliasing filter's output at the edge.
-            let mut sampled = 0.0;
-            for i in 0..2 {
-                let e = (self.input.p[i] * tau).exp();
-                let x_tau = e * self.in_state[i] + (e - C::ONE) * self.input.r_over_p[i] * u;
-                sampled += 2.0 * x_tau.re;
-            }
-            let out = self.buckets[self.index];
-            self.buckets[self.index] = soft_clip(sampled as f32, BBD_CLIP);
-            self.index = (self.index + 1) % BBD_SAMPLES;
-            // The held output steps at the edge; the reconstruction filter sees the step for the
-            // rest of the sample.
-            let delta = (out - self.held) as f64;
-            self.held = out;
-            for (i, s) in steps.iter_mut().enumerate() {
-                let e = (self.output.p[i] * (t - tau)).exp();
-                *s = *s + (e - C::ONE) * self.output.r_over_p[i] * delta;
-            }
-            self.phase += period;
-        }
-        self.phase -= 1.0;
-        let mut y = 0.0;
-        for (i, step) in steps.into_iter().enumerate() {
-            let e = self.input.step[i];
-            self.in_state[i] = e * self.in_state[i] + (e - C::ONE) * self.input.r_over_p[i] * u;
-            let e = self.output.step[i];
-            self.out_state[i] =
-                e * self.out_state[i] + (e - C::ONE) * self.output.r_over_p[i] * held_before + step;
-            y += 2.0 * self.out_state[i].re;
-        }
-        y as f32
-    }
+fn bbd(sample_rate: f32) -> Bbd {
+    let filter = LowPass::Fourth(BBD_FILTER_HZ);
+    Bbd::new(BBD_SAMPLES, filter, filter, sample_rate)
 }
 
 /// A second-order section (state variable, topology-preserving): low-pass and high-pass.

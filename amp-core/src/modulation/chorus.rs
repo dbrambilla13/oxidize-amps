@@ -1,39 +1,41 @@
-//! Chorus (reference: the CE-2): one bucket-brigade delay swept by a triangle, darkened by the
-//! chip's filters. A triangle moves the delay at a steady speed, so the shifted voice sits a fixed
-//! few cents above, then below, the note.
+//! Chorus (reference: the CE-2 and the CE-3): one bucket-brigade chip swept by a triangle, between
+//! two third-order low-passes. A triangle moves the delay at a steady speed, so the shifted voice
+//! sits a fixed few cents above, then below, the note.
+//!
+//! The filters are those of the CE-2's drawing. The delay is measured on a CE-3 with Depth full
+//! (EGFxSet recordings against their dry take): a triangle between 4.3 and 6.6 ms.
 
 use super::{Knobs, triangle};
-use crate::delay::{Line, OnePole};
+use crate::bbd::{Bbd, LowPass};
 
-/// Delay centre and the sweep at Depth 10, in ms.
-const DELAY_MS: f32 = 7.0;
-const SWEEP_MS: f32 = 3.5;
+/// A 1024-stage chip holds 512 samples.
+const SAMPLES: usize = 512;
+const IN_HZ: f64 = 6_600.0;
+const OUT_HZ: f64 = 6_900.0;
+/// Delay centre, and the sweep at Depth 10: twice the pedal's, which is at 5.
+const DELAY_MS: f32 = 5.4;
+const SWEEP_MS: f32 = 2.3;
 /// The most the sweep may bend the pitch (3% is about 50 cents). The pedal stops at 3.5 Hz; our
-/// Rate goes on to 10 Hz, where the full sweep would bend it by more than two semitones.
+/// Rate goes on to 10 Hz, where the full sweep would bend it by more than a semitone.
 const MAX_BEND: f32 = 0.03;
-/// The chip's pre-filter, and the post-filter at Color 0 and 10.
-const PRE_HZ: f32 = 9_000.0;
-const POST_HZ: (f32, f32) = (2_500.0, 12_000.0);
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(super) struct Chorus {
     sample_rate: f32,
-    line: Line,
-    pre: OnePole,
-    post: OnePole,
+    chip: Bbd,
 }
 
 impl Chorus {
-    pub(super) fn resize(&mut self, sample_rate: f32) {
-        self.sample_rate = sample_rate;
-        self.line.resize((DELAY_MS + SWEEP_MS) * 1e-3 * sample_rate);
-        self.pre.set(PRE_HZ, sample_rate);
+    pub(super) fn new(sample_rate: f32) -> Self {
+        let (input, output) = (LowPass::Third(IN_HZ), LowPass::Third(OUT_HZ));
+        Self {
+            sample_rate,
+            chip: Bbd::new(SAMPLES, input, output, sample_rate),
+        }
     }
 
     pub(super) fn clear(&mut self) {
-        self.line.clear();
-        self.pre.reset();
-        self.post.reset();
+        self.chip.clear();
     }
 
     #[inline]
@@ -41,13 +43,6 @@ impl Chorus {
         // The triangle covers four times its peak in each turn.
         let sweep_ms = SWEEP_MS.min(1e3 * MAX_BEND / (4.0 * k.rate));
         let delay_ms = DELAY_MS + sweep_ms * k.depth * triangle(phase);
-        self.post.set(
-            POST_HZ.0 * (POST_HZ.1 / POST_HZ.0).powf(k.color),
-            self.sample_rate,
-        );
-        let echo = self
-            .line
-            .process(self.pre.low(x), delay_ms * 1e-3 * self.sample_rate);
-        self.post.low(echo)
+        self.chip.process(x, delay_ms * 1e-3 * self.sample_rate)
     }
 }

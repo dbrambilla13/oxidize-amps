@@ -398,6 +398,9 @@ struct Args {
     /// Turn on the type's switch: flanger Filter Matrix, phaser Script, vibe Vibrato, rotary Fast.
     #[arg(long)]
     mod_switch: bool,
+    /// The flanger's delayed signal upside down in the sum.
+    #[arg(long)]
+    mod_invert: bool,
     /// Vibe volume, 0 to 10.
     #[arg(long, default_value_t = 10.0)]
     mod_volume: f32,
@@ -1126,6 +1129,7 @@ fn render(args: Args) -> Result<()> {
             tone: args.mod_tone / 10.0,
             mix: args.mod_mix / 10.0,
             switch: args.mod_switch,
+            invert: args.mod_invert,
             volume: args.mod_volume / 10.0,
         });
         modulation.reset();

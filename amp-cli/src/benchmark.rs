@@ -13,7 +13,7 @@ use crate::{bench, stray, synth};
 
 /// Median distance between two captures of the same channel at different settings, in dB (48
 /// captures, December 2026). Frozen: with other values the votes no longer compare with old ones.
-mod scale {
+pub mod scale {
     pub const RESPONSE: f64 = 3.01;
     pub const LOUD_RESPONSE: f64 = 2.46;
     pub const DI_TIMBRE: f64 = 1.83;

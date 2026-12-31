@@ -537,6 +537,7 @@ pub struct ModSettings {
     pub tone: f32,
     pub mix: f32,
     pub switch: bool,
+    pub invert: bool,
     pub volume: f32,
 }
 
@@ -551,6 +552,7 @@ impl Default for ModSettings {
             tone: d.tone * 10.0,
             mix: d.mix * 10.0,
             switch: d.switch,
+            invert: d.invert,
             volume: d.volume * 10.0,
         }
     }
@@ -1221,6 +1223,7 @@ impl Amp {
                     tone: m.tone / 10.0,
                     mix: m.mix / 10.0,
                     switch: m.switch,
+                    invert: m.invert,
                     volume: m.volume / 10.0,
                 }
             }),

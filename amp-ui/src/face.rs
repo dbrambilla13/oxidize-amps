@@ -234,6 +234,8 @@ pub enum Binding {
     ModMix,
     /// The original's switch: Filter Matrix, Script, Vibrato or Fast.
     ModSwitch,
+    /// The flanger's sum turned upside down.
+    ModInvert,
     /// The vibe's volume.
     ModVolume,
     /// The reverb block.
@@ -402,6 +404,7 @@ impl Binding {
             | Binding::ModOn
             | Binding::ModKind
             | Binding::ModSwitch
+            | Binding::ModInvert
             | Binding::PedalOn
             | Binding::PedalType
             | Binding::GateOn
@@ -535,6 +538,7 @@ impl Binding {
             Binding::DelayOn
             | Binding::ModOn
             | Binding::ModSwitch
+            | Binding::ModInvert
             | Binding::Jumped
             | Binding::SpeakerLoad
             | Binding::AmpOn

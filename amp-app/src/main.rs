@@ -627,6 +627,7 @@ impl Host for App {
             Binding::ModTone => modulation.tone / 10.0,
             Binding::ModMix => modulation.mix / 10.0,
             Binding::ModSwitch => f32::from(u8::from(modulation.switch)),
+            Binding::ModInvert => f32::from(u8::from(modulation.invert)),
             Binding::ModVolume => modulation.volume / 10.0,
             Binding::ReverbOn => f32::from(u8::from(reverb.on)),
             Binding::ReverbType => binding.scale().travel(reverb.kind.index() as f32),
@@ -786,6 +787,7 @@ impl Host for App {
             Binding::ModTone => amp.modulation_mut(sel.modulation).tone = knob,
             Binding::ModMix => amp.modulation_mut(sel.modulation).mix = knob,
             Binding::ModSwitch => amp.modulation_mut(sel.modulation).switch = on,
+            Binding::ModInvert => amp.modulation_mut(sel.modulation).invert = on,
             Binding::ModVolume => amp.modulation_mut(sel.modulation).volume = knob,
             Binding::ReverbOn => amp.reverb_mut(sel.reverb).on = on,
             Binding::ReverbType => {

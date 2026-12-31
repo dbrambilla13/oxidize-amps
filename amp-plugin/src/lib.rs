@@ -1273,6 +1273,9 @@ struct ModParams {
     /// Filter Matrix, Script, Vibrato or Fast, by type.
     #[id = "mod_switch"]
     switch: BoolParam,
+    /// The flanger's.
+    #[id = "mod_invert"]
+    invert: BoolParam,
     #[id = "mod_volume"]
     volume: FloatParam,
 }
@@ -1299,6 +1302,7 @@ impl ModParams {
             tone: knob_at(&format!("{name} color"), d.tone),
             mix: mix_at(&format!("{name} mix"), d.mix),
             switch: BoolParam::new(format!("{name} switch"), d.switch),
+            invert: BoolParam::new(format!("{name} inverted"), d.invert),
             volume: knob_at(&format!("{name} volume"), d.volume),
         }
     }
@@ -2036,6 +2040,7 @@ impl AmpParams {
             tone: m.tone.value() / 10.0,
             mix: m.mix.value() / 10.0,
             switch: m.switch.value(),
+            invert: m.invert.value(),
             volume: m.volume.value() / 10.0,
         }
     }
@@ -2783,6 +2788,7 @@ mod tests {
             "mod_tone",
             "mod_mix",
             "mod_switch",
+            "mod_invert",
             "mod_volume",
             "mod2_mod_on",
             "eq_on",

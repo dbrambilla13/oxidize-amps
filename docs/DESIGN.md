@@ -1093,7 +1093,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
 
 - **Analog**: Time sets the clock like the pedal's pot (`clock = stages / (2 · time)`): at
   600 ms the chip runs at 6.8 kHz and the repeats darken and alias; turning Time makes the
-  pitch slide. The two filters are fourth-order Butterworths at 3.4 kHz (typical values for
+  pitch slide. The chip and its filters are `bbd.rs`, shared with the chorus and the flanger. Here the two filters are fourth-order Butterworths at 3.4 kHz (typical values for
   these pedals, not copied from a schematic), written as a sum of first-order complex
   sections: with the input held constant within the sample they have an exact solution at
   any instant, so they are evaluated right at the clock edges, which fall between audio
@@ -1137,19 +1137,19 @@ fixed, read by each type its own way. Off by default.
 | Pedal | Controls (host parameter) | Held |
 | --- | --- | --- |
 | Chorus | Rate, Depth, Mix | |
-| Flanger | Rate, Range (depth), Color, Filter Matrix (switch: the sweep stops, Range places the comb), Mix | |
+| Flanger | Rate, Range (depth), Color, Filter Matrix (switch: the sweep stops, Range places the comb), Inverted (switch, `mod_invert`), Mix | |
 | Phaser | Speed (rate), Script (switch: no regeneration, from the Phase 95), Mix | full depth |
 | Detune | Pitch (depth: one knob for both voices, where the original has two), Delay (color), Mix | |
 | Tremolo | Speed (rate), Intensity (depth) | Mix 100% |
 | Vibe | Speed (rate), Intensity (depth), Volume, Vibrato (switch: down is Chorus) | Mix 50%, or 100% on Vibrato |
 | Rotary | Fast (switch: 0.8 or 6.7 Hz), Balance (color: horn against drum, the mics' job) | full depth, Mix 100% |
 
-`ModulationControls::as_built` holds what a pedal lacks: Color at its default, the rest as above.
+`ModulationControls::as_built` holds what a pedal lacks: Color at its default, Inverted off, the rest as above.
 
 | Type | Reference | Model | Color |
 | --- | --- | --- | --- |
-| Chorus | BBD pedals (CE-2) | one delay line around 7 ms, up to ±3.5 ms, swept by a triangle like the pedal's; 9 kHz pre-filter. Above 2 Hz the sweep shrinks so the pitch never bends more than about 50 cents | post-filter, 2.5–12 kHz |
-| Flanger | BBD flangers (Electric Mistress) | 0.8 to 6 ms, the range measured on the pedal; the triangle sweeps the chip's clock, so the delay is its inverse; Range lowers the bottom of the sweep. Summed in phase (the pedal inverts), which keeps the lows | regeneration, 0–85% |
+| Chorus | BBD pedals (CE-2, CE-3) | the bucket brigade chip (512 samples) between the CE-2's third-order filters, 6.6 and 6.9 kHz. The delay is measured on a CE-3 with Depth full (EGFxSet): a triangle of ±1.15 ms around 5.4, ours at Depth 5; 10 is twice that. The sweep shrinks where the pitch would bend more than about 50 cents | |
+| Flanger | BBD flangers (Electric Mistress) | 0.8 to 6 ms, the range measured on the pedal; the triangle sweeps the clock of a bucket brigade chip (512 samples, 12 kHz filters, a guess), so the delay is its inverse; Range lowers the bottom of the sweep. Summed in phase, which keeps the lows, as a recording of a clone does; Inverted subtracts, as measured on the original: 100 Hz sits 12 dB under the peaks | regeneration, 0–85% |
 | Phaser | Phase 90 | four equal all-pass stages, 141 Hz (47 nF and 24k, the FET closed) to 2 kHz, swept in octaves by a triangle | regeneration, 0–75% |
 | Detune | Eventide micro-pitch patches | main voice plus one up and one down by Depth (0–50 cents), each reading a delay line that drifts between 2 and 28 ms; at the ends it jumps by the length that best matches the wave (autocorrelation, 6–24 ms) with an 8 ms crossfade | delay of the two voices, 0–30 ms |
 | Tremolo | 1960s American amps | gain from 1 down to 1 − Depth | wave, sine to chop (`tanh` of the sine) |
@@ -1172,9 +1172,9 @@ fixed, read by each type its own way. Off by default.
 - **Off**: the effect fades out in 20 ms; with the block never turned on the output equals the
   input, sample for sample.
 - **Host parameters**: `mod_on`, `mod_type`, `mod_rate` (Hz), `mod_depth`, `mod_tone`,
-  `mod_mix`, `mod_switch`, `mod_volume` (Vibe only); copies 2 to 4 are `mod2_mod_on` and so on. Grid code `m`.
+  `mod_mix`, `mod_switch`, `mod_volume` (Vibe only), `mod_invert` (Flanger only); copies 2 to 4 are `mod2_mod_on` and so on. Grid code `m`.
 - **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --modulation chorus --mod-rate 1.2`;
-  `--mod-switch` turns on the pedal's switch.
+  `--mod-switch` turns on the pedal's switch, `--mod-invert` the flanger's Inverted.
 
 ## Reverb
 

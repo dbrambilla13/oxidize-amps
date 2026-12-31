@@ -8,6 +8,7 @@
 
 mod amp;
 mod archetype;
+mod bbd;
 mod cab;
 mod chain;
 mod controls;

@@ -897,12 +897,16 @@ const MOD_FOOTSWITCH: Control = Control::widget(
 
 /// The original's switch, centred at `x`, `y`; `label` is what it does when up.
 const fn mod_switch(label: &'static str, x: f32, y: f32) -> Control {
+    mod_toggle(label, x, y, Binding::ModSwitch)
+}
+
+const fn mod_toggle(label: &'static str, x: f32, y: f32, binding: Binding) -> Control {
     Control::widget(
         ControlKind::Toggle,
         label,
         Rect::new(x - 14.0, y - 18.0, x + 14.0, y + 18.0),
     )
-    .bound(Binding::ModSwitch)
+    .bound(binding)
 }
 
 /// The effect's share, on the types that add to the signal: their originals fix it at half.
@@ -924,13 +928,14 @@ static TREMOLO: [Control; 4] = [
     MOD_FOOTSWITCH,
 ];
 /// Reference: Electro-Harmonix Electric Mistress.
-static FLANGER: [Control; 7] = [
+static FLANGER: [Control; 8] = [
     MOD_LED,
     Control::knob("Rate", 54.0, 64.0, 16.0, Binding::ModRate),
     Control::knob("Range", 122.0, 64.0, 16.0, Binding::ModDepth),
     Control::knob("Color", 54.0, 124.0, 16.0, Binding::ModTone),
     mod_switch("Filter Matrix", 122.0, 124.0),
-    Control::knob("Mix", 88.0, 184.0, 14.0, Binding::ModMix),
+    mod_toggle("Inverted", 54.0, 184.0, Binding::ModInvert),
+    Control::knob("Mix", 122.0, 184.0, 14.0, Binding::ModMix),
     MOD_FOOTSWITCH,
 ];
 /// Reference: MXR Phase 90, with the Phase 95's Script switch.
@@ -2018,7 +2023,7 @@ mod tests {
             .into_iter()
             .zip([
                 &["Rate", "Depth", "Mix"][..],
-                &["Rate", "Range", "Color", "Filter Matrix", "Mix"],
+                &["Rate", "Range", "Color", "Filter Matrix", "Inverted", "Mix"],
                 &["Speed", "Script", "Mix"],
                 &["Pitch", "Delay", "Mix"],
                 &["Speed", "Intensity"],
