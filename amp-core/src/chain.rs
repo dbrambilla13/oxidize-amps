@@ -29,12 +29,10 @@ pub struct Chain {
     pub v5: Option<StageValues>,
     /// A sixth stage after the fifth, driving the tone stack. Needs `v5`.
     pub v6: Option<StageValues>,
-    /// Run `v5` and `v6` at twice the rate of the stages around them, with every
-    /// [`crate::Oversampling`]: for an amp over the limits of `tests/aliasing.rs`. It costs CPU.
-    pub double_v5: bool,
-    /// Run the `fast` stages at the full rate with [`crate::Oversampling::Low`] too, so that it is
-    /// [`crate::Oversampling::Hybrid`]: for the same reason, at the same price.
-    pub double_fast: bool,
+    /// Run the last gain stages at twice the rate around them, with every [`crate::Oversampling`]:
+    /// `v5` and `v6`, or the one that drives the follower with the stack. For an amp over the limits
+    /// of `tests/aliasing.rs`: it costs CPU.
+    pub double_last: bool,
     /// A gain stage after the Master, before the phase inverter.
     pub recovery: Option<StageValues>,
     /// A cathode follower with its grid on the last gain stage's plate and its plate on the same
@@ -181,8 +179,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: None,
@@ -240,8 +237,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -284,8 +280,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -354,8 +349,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -411,8 +405,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: None,
@@ -492,8 +485,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         // V5A: 1M from the plate back to the grid, 1M in and 1M to ground.
-        double_v5: true,
-        double_fast: false,
+        double_last: true,
         v6: Some(StageValues {
             ra: 83.3e3,
             rk: 2.2e3,
@@ -587,8 +579,7 @@ impl Chain {
         }),
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -645,8 +636,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -749,8 +739,7 @@ impl Chain {
             c_grid: 170e-12,
             ..StageValues::ECC83_PREAMP
         }),
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: None,
@@ -813,8 +802,7 @@ impl Chain {
         v4: Some(RECTIFIED_V3A),
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: true,
+        double_last: true,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -875,7 +863,7 @@ impl Chain {
         feedback: Some(2.0),
         master_bypass: Some(82e3),
         volume_coupling: None,
-        double_fast: false,
+        double_last: false,
         level_db: -8.63,
         ..Self::RECTIFIED_ORANGE
     };
@@ -1011,8 +999,7 @@ impl Chain {
         volume: Some(MODERN_RHYTHM_VOLUME),
         bright: Some([470.0, 470.0]),
         level_db: 11.18,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         ..Self::MODERN_HIGH_GAIN
     };
 
@@ -1108,8 +1095,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -1303,8 +1289,7 @@ impl Chain {
         // V8b, DC-coupled to V7a's 220k plate, 47k cathode.
         lead_drive: None,
         v5: None,
-        double_v5: false,
-        double_fast: false,
+        double_last: false,
         v6: None,
         recovery: None,
         follower: Some(47e3),

@@ -166,7 +166,7 @@ of the neck), host at 48 kHz:
 | Solo 100 | −36 dB | −48 dB | −59 dB | −48 dB | third triode to tone stack |
 | Little Box | −38 dB | −51 dB | −62 dB | −51 dB | third triode to tone stack |
 | Landmark 2C+ | −70 dB | −98 dB | −100 dB | −93 dB | third triode to tone stack |
-| Double Recto | −45 dB | −44 dB | −58 dB | −45 dB | third triode to tone stack |
+| Double Recto | −45 dB | −57 dB | −67 dB | −57 dB | third triode to tone stack |
 | Euphoria 101 (red, Boost and Structure on) | −39 dB | −54 dB | −66 dB | −54 dB | third triode to tone stack (clean: power amp) |
 
 The test holds every amp to limits on three notes, and at 1320 Hz at every host rate from 44.1 to
@@ -185,10 +185,10 @@ less than −50 dB at every host rate; the worst are the chorus and the detune a
 4190 Hz note), from reading between samples.
 
 The rebuilt Lead 6160 has more gain before its last clippers than any other amp and was over the
-limits (−28, −40 and −55 dB). `Chain::double_v5` runs its fifth and sixth triodes at twice the rate
+limits (−28, −40 and −55 dB). `Chain::double_last` runs its fifth and sixth triodes at twice the rate
 around them with every choice: 23% more CPU for the amp. Its rhythm channel does without.
-The Double Recto went 1 dB over at 96 kHz once its follower was solved with the stage before it, which clips
-harder: with `Chain::double_fast` it plays at 96 kHz as with Hybrid. Its Clean does without.
+So does the Double Recto's last triode, with the follower and the stack: solved as one circuit it clips
+harder, and went 1 dB over at 96 kHz. Its Clean does without.
 
 **Hybrid** runs each amp at 96 kHz and only the stages that alias, `Chain::fast`, at 192: another 2×
 half-band pair around them, sample by sample (`Doubler`), so the power supply's sag still reaches

@@ -39,12 +39,11 @@ pub struct Amp {
     /// Output gain of that fade.
     duck: f32,
     oversampler: Oversampler,
-    /// Runs the stages of [`Chain::fast`] at twice the rest's rate, when it [`Amp::doubles`].
+    /// Runs the stages of [`Chain::fast`] at twice the rest's rate, when `hybrid`.
     doubler: Doubler,
     hybrid: bool,
-    /// The current archetype's [`Chain::fast`] and [`Chain::double_fast`].
+    /// The current archetype's [`Chain::fast`].
     fast: [usize; 2],
-    double_fast: bool,
     v1: TriodeStage,
     /// The second channel's triode, with the inputs jumped ([`Chain::jumped`]).
     v1_normal: TriodeStage,
@@ -61,9 +60,10 @@ pub struct Amp {
     /// The fifth stage, on archetypes that have one ([`Chain::v5`]).
     v5: TriodeStage,
     has_v5: bool,
-    /// Runs `v5` and `v6` at twice the rate of what is around them, on [`Chain::double_v5`].
-    v5_doubler: Doubler,
-    double_v5: bool,
+    /// Runs the first to the last stage of `double_last`, numbered as in [`Chain::fast`], at twice the
+    /// rate of what is around them.
+    last_doubler: Doubler,
+    double_last: Option<[usize; 2]>,
     /// The sixth stage, on archetypes that have one ([`Chain::v6`]).
     v6: TriodeStage,
     has_v6: bool,
@@ -146,7 +146,6 @@ impl Amp {
             doubler: Doubler::new(),
             hybrid: false,
             fast: chain.fast,
-            double_fast: chain.double_fast,
             v1: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
             v1_normal: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
             has_normal: false,
@@ -158,8 +157,8 @@ impl Amp {
             has_v4: false,
             v5: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v5: false,
-            v5_doubler: Doubler::new(),
-            double_v5: false,
+            last_doubler: Doubler::new(),
+            double_last: None,
             v6: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v6: false,
             recovery: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
@@ -249,21 +248,14 @@ impl Amp {
         self.oversampler.factor()
     }
 
-    fn v5_rate(&self) -> f64 {
-        self.stage_rate(5) * if self.double_v5 { 2.0 } else { 1.0 }
-    }
-
-    /// Whether the stages of [`Chain::fast`] run at twice the rest's rate.
-    fn doubles(&self) -> bool {
-        let full = Factor::for_rate(self.sample_rate).ratio();
-        self.hybrid || self.double_fast && self.oversampler.factor().ratio() < full
-    }
-
     /// Rate of one stage, numbered as in [`Chain::fast`].
     fn stage_rate(&self, stage: usize) -> f64 {
         let [first, last] = self.fast;
-        let fast = self.doubles() && (first..=last).contains(&stage);
-        self.internal_rate() as f64 * if fast { 2.0 } else { 1.0 }
+        let fast = self.hybrid && (first..=last).contains(&stage);
+        let last = self
+            .double_last
+            .is_some_and(|[a, b]| (a..=b).contains(&stage));
+        self.internal_rate() as f64 * f64::from(1 << (u8::from(fast) + u8::from(last)))
     }
 
     /// Every stage at `factor`. Real-time safe, but clears the filter state: change it while
@@ -305,8 +297,8 @@ impl Amp {
         self.v2.set_sample_rate(self.stage_rate(2));
         self.v3.set_sample_rate(self.stage_rate(3));
         self.v4.set_sample_rate(self.stage_rate(4));
-        self.v5.set_sample_rate(self.v5_rate());
-        self.v6.set_sample_rate(self.v5_rate());
+        self.v5.set_sample_rate(self.stage_rate(5));
+        self.v6.set_sample_rate(self.stage_rate(5));
         self.recovery.set_sample_rate(self.stage_rate(POWER));
         self.set_volume_cap();
         self.lead.set_sample_rate(self.stage_rate(3));
@@ -344,7 +336,11 @@ impl Amp {
         };
         let power_rate = self.stage_rate(POWER);
         self.fast = chain.fast;
-        self.double_fast = chain.double_fast;
+        self.follower_on = chain.follower_on();
+        self.double_last = chain.double_last.then_some(match self.follower_on {
+            0 => [5, 5],
+            stage => [stage, TONE],
+        });
         let rates: [f64; POWER + 1] = std::array::from_fn(|stage| self.stage_rate(stage));
         self.v1 = TriodeStage::new(chain.v1, rates[1]);
         let normal = chain.jumped.filter(|_| jumped);
@@ -357,10 +353,9 @@ impl Amp {
         self.has_v4 = chain.v4.is_some();
         self.v4 = TriodeStage::new(chain.v4.unwrap_or(chain.v2), rates[4]);
         self.has_v5 = chain.v5.is_some();
-        self.double_v5 = chain.double_v5;
-        self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), self.v5_rate());
+        self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), self.stage_rate(5));
         self.has_v6 = chain.v6.is_some();
-        self.v6 = TriodeStage::new(chain.v6.unwrap_or(chain.v2), self.v5_rate());
+        self.v6 = TriodeStage::new(chain.v6.unwrap_or(chain.v2), self.stage_rate(5));
         self.has_recovery = chain.recovery.is_some();
         self.recovery = TriodeStage::new(chain.recovery.unwrap_or(chain.v2), rates[POWER]);
         self.has_eq = chain.eq;
@@ -399,7 +394,6 @@ impl Amp {
             },
             None => chain.stack,
         });
-        self.follower_on = chain.follower_on();
         if self.follower_on > 0 {
             driver(self.follower_on, &mut self.v2, &mut self.v3, &mut self.v4)
                 .set_follower(chain.follower);
@@ -573,7 +567,7 @@ impl Amp {
         self.v3.reset();
         self.v4.reset();
         self.v5.reset();
-        self.v5_doubler.reset();
+        self.last_doubler.reset();
         self.v6.reset();
         self.recovery.reset();
         self.volume_cap.reset();
@@ -618,10 +612,10 @@ impl Amp {
         for sample in block.iter_mut() {
             *sample *= self.input_gain.next_value();
         }
-        let doubles = self.doubles();
         let Self {
             oversampler,
             doubler,
+            hybrid,
             fast,
             v1,
             v1_normal,
@@ -634,8 +628,8 @@ impl Amp {
             has_v4,
             v5,
             has_v5,
-            v5_doubler,
-            double_v5,
+            last_doubler,
+            double_last,
             v6,
             has_v6,
             recovery,
@@ -680,8 +674,8 @@ impl Amp {
         let (grid_coupled, stack_presence) = (*grid_coupled, *stack_presence);
         let (drive_trim, master_bypass) = (*drive_trim, *master_bypass);
         let volume_coupled = volume_coupling.is_some();
-        let [first, last] = *fast;
-        let double_v5 = *double_v5;
+        let (hybrid, [first, last]) = (*hybrid, *fast);
+        let double_last = *double_last;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
@@ -794,15 +788,10 @@ impl Amp {
                         x = v4.process(x);
                     }
                     if has_v5 && on(5) {
-                        let mut last = |x: f64| {
-                            let x = v5.process(x);
-                            if has_v6 { v6.process(x) } else { x }
-                        };
-                        x = if double_v5 {
-                            v5_doubler.process(x, last)
-                        } else {
-                            last(x)
-                        };
+                        x = v5.process(x);
+                        if has_v6 {
+                            x = v6.process(x);
+                        }
                     }
                     if on(TONE) {
                         if follower {
@@ -827,9 +816,17 @@ impl Amp {
                     }
                     x
                 };
+                let mut run = |x: f64, from: usize, to: usize| match double_last {
+                    Some([a, b]) if from <= a && b <= to => {
+                        let x = run(x, from, a - 1);
+                        let x = last_doubler.process(x, |x| run(x, a, b));
+                        run(x, b + 1, to)
+                    }
+                    _ => run(x, from, to),
+                };
                 let wet = if mix > 0.0 {
                     let input = input * (1.0 - 0.5 * low);
-                    if doubles {
+                    if hybrid {
                         let x = run(input, 1, first - 1);
                         let x = doubler.process(x, |x| run(x, first, last));
                         run(x, last + 1, POWER)
