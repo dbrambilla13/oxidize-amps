@@ -1131,7 +1131,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix; the Tape adds it
   host's automation of Mix cannot be converted. The parameters keep their ids and 0–10 range and read in %.
   Switching the block off brings the dry signal back whole. There is one Time for the three types: each limits it to
   its range.
-- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`; `--delay-heads 1,3` for the Tape.
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`; `--delay-heads 1,3` for the Tape, `--stereo --delay-ping-pong` for a stereo block.
 
 ## Modulation
 
@@ -1161,7 +1161,7 @@ fixed, read by each type its own way. Off by default.
 | Detune | Eventide micro-pitch patches | main voice plus one up and one down by Depth (0–50 cents), each reading a delay line that drifts between 2 and 28 ms; at the ends it jumps by the length that best matches the wave (autocorrelation, 6–24 ms) with an 8 ms crossfade | delay of the two voices, 0–30 ms |
 | Tremolo | 1960s American amps | gain from 1 down to 1 − Depth | wave, sine to chop (`tanh` of the sine) |
 | Vibe | Uni-Vibe | four all-pass stages with the pedal's capacitors (15 nF, 220 nF, 470 pF, 4.7 nF) on photocells from 250k to 10k, each stage with the gains measured on a unit (DAFx 2019, paper 31) | how long the lamp lingers dark before it flashes |
-| Rotary | Leslie 122/147 | split at 800 Hz (6 dB per octave) into horn and drum; path, level and the horn's brightness peak together as the rotor faces the mic. The drum runs at 85% of the horn; they settle in about 1.2 s and 5.5 s. Mono, no cabinet reflections | horn against drum |
+| Rotary | Leslie 122/147 | an amplifier with a soft clip (a few percent on the peaks), then a split at 800 Hz (Linkwitz-Riley, 24 dB per octave). The horn is geometry: its mouth goes round a 17 cm circle in a 74 by 52 cm cabinet and a microphone 60 cm from the axis hears it straight and off three walls, each path with its own length, level and side of the mouth (6 dB down and dark from 2 kHz from behind). What the walls send back is by ear. The drum moves path and level only and runs at 85% of the horn; they settle in about 1.2 s and 7 s (measured: 5 to 8) | horn against drum |
 
 - **Mix** is on the pedals that add to the signal, whose originals fix it at half (the detune apart): asked by Daniele on
   29/12/2026 for branches of effect alone. It goes from the dry signal to the effect alone; at 50% they are equal, as in the pedals. For
@@ -1587,9 +1587,19 @@ stereo path balances its two sides. On a mono output the two sides are averaged.
 **Mono and stereo** (DBR-287; decisions by Daniele, 24/12/2026). Pedals and amps are mono. Delay,
 modulation, reverb, the EQs, Cab and IR are mono or stereo, chosen above the block's panel; a
 new one starts mono, even after a stereo one. A stereo block runs the same processing on each
-side with the same settings (only the reverb has two sides of its own, and the Cab pans its
-microphones): what each effect should
-do in stereo is still open (DBR-292). An IR file with two channels is still averaged.
+side with the same settings; the EQs stop there, the reverb has two sides of its own, the Cab pans
+its microphones, and an effect moves its two sides apart (DBR-292):
+
+| Effect | Right side against the left |
+| --- | --- |
+| Chorus, tremolo | the sweep runs opposite: one voice above the note and one below; one side loud while the other is quiet. A tremolo summed to mono pulses less |
+| Flanger, phaser, vibe | the sweep runs a quarter turn ahead |
+| Detune | the voice above on the left, the one below on the right |
+| Rotary | each side has a microphone on the horn, 45 degrees left and right of the front; the drum's is in the middle |
+| Delay | the same; with **Ping-pong** (`dly_ping`, shown only in stereo) both sides go into the left line and each line feeds the other, 3 dB louder because a repeat is on one side only |
+
+A stereo effect summed to mono stays within 4 dB of the mono one (a test).
+
 
 - **Wires**: a stereo one is drawn double, in amber. Stereo into a mono block is averaged
   (`(L + R) / 2`, so the same signal on both sides keeps its level), marked Σ.

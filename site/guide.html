@@ -61,7 +61,7 @@
       <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, NAM, cab, IR, delay, modulation, reverb, split) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own volume and pan. Rest the pointer on the small knob drawn on its wire (the main row's is before Out) and two open, <b>VOL</b> above and <b>PAN</b> below: drag them up or down. The mark is amber once you have changed one. The <b>+</b> under a block adds one in parallel with it, on a new row right below. Drag a branch's amber dots to change where it leaves and comes back.</li>
-      <li><b>Mono or stereo</b>: delay, modulation, reverb, EQ, cab and IR blocks can be either; choose above the block's panel. A new block starts mono. Pedals and amps are always mono. For now a stereo block treats both sides alike; only the reverb spreads out by itself, and the cab with its two microphones panned.</li>
+      <li><b>Mono or stereo</b>: delay, modulation, reverb, EQ, cab and IR blocks can be either; choose above the block's panel. A new block starts mono. Pedals and amps are always mono. In stereo the reverb and the modulations spread out by themselves: each side moves in its own way. The delay can bounce between the sides with <b>Ping-pong</b>, and the cab can have its two microphones panned.</li>
       <li><b>Stereo wires</b> are drawn double. When one enters a mono block, left and right are blended into one: the wire closes on a <b>Σ</b>.</li>
       <li><b>L and R</b>: a stereo block has two dots at each end, left above and right below. Click one to disconnect that side, click again to bring it back.</li>
       <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 NAMs, 2 cabs, 2 IRs, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
@@ -187,7 +187,7 @@
     </div>
     <div class="card">
       <h3>Delay</h3>
-      <p>After the cabinet, so the repeats stay clean of the amp's distortion. Three types: <b>Analog</b> (a bucket-brigade pedal, 20–600 ms: darker repeats as the time gets longer), <b>Tape</b> (a tape echo, 50–1000 ms: saturation, wow and flutter, pitch that slides for a couple of seconds when you turn Time, and three playback heads to switch on: <b>Head 3</b> repeats at Time, <b>Head 1</b> and <b>Head 2</b> earlier, and together they make a rhythm), <b>Digital</b> (clean, up to 2 s). <b>Time</b>, <b>Feedback</b> (how many repeats), <b>Tone</b>, <b>Mix</b> (how much of the sound is repeats: at 50% they are as loud as your dry sound, at 100% you hear only the repeats). Switching it off lets the last repeats fade out.</p>
+      <p>After the cabinet, so the repeats stay clean of the amp's distortion. Three types: <b>Analog</b> (a bucket-brigade pedal, 20–600 ms: darker repeats as the time gets longer), <b>Tape</b> (a tape echo, 50–1000 ms: saturation, wow and flutter, pitch that slides for a couple of seconds when you turn Time, and three playback heads to switch on: <b>Head 3</b> repeats at Time, <b>Head 1</b> and <b>Head 2</b> earlier, and together they make a rhythm), <b>Digital</b> (clean, up to 2 s). <b>Time</b>, <b>Feedback</b> (how many repeats), <b>Tone</b>, <b>Mix</b> (how much of the sound is repeats: at 50% they are as loud as your dry sound, at 100% you hear only the repeats). In a stereo block, <b>Ping-pong</b> sends the repeats from left to right and back. Switching the delay off lets the last repeats fade out.</p>
     </div>
     <div class="card">
       <h3>Modulation</h3>
@@ -199,7 +199,7 @@
         <li><b>Detune</b>: two extra voices, one a few cents above your note and one below. <b>Pitch</b> sets how far (up to 50 cents, half a semitone), <b>Delay</b> how late they come: none for a thick shimmer, some for a doubled guitar.</li>
         <li><b>Tremolo</b>: the level pulses like the tremolo of an old amp. <b>Speed</b> and <b>Intensity</b>.</li>
         <li><b>Vibe</b>: the throbbing, uneven swirl of the 1960s lamp-and-photocell pedals. <b>Speed</b>, <b>Intensity</b>, <b>Volume</b>, and a switch: down for the usual swirl, up for <b>Vibrato</b>, the effect without your dry sound.</li>
-        <li><b>Rotary</b>: a rotating-speaker cabinet in mono, with a horn for the highs and a drum for the lows. <b>Fast</b> switches between the two speeds; both take a moment to get there, the drum much longer. <b>Balance</b> goes from drum to horn.</li>
+        <li><b>Rotary</b>: a rotating-speaker cabinet with its own amplifier, a horn for the highs and a drum for the lows. <b>Fast</b> switches between the two speeds; both take a moment to get there, the drum much longer. In stereo it has two microphones, one on each side of the horn. <b>Balance</b> goes from drum to horn.</li>
       </ul>
     </div>
     <div class="card">

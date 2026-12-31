@@ -32,7 +32,7 @@ use rotary::Rotary;
 pub const RATE_HZ: (f32, f32) = (0.1, 10.0);
 pub const DEFAULT_RATE_HZ: f32 = 0.8;
 /// The horn's two speeds, in Hz: 48 and 400 rpm.
-const ROTARY_HZ: (f32, f32) = (0.8, 6.7);
+const ROTARY_HZ: (f32, f32) = (0.8, 400.0 / 60.0);
 const SMOOTH_MS: f32 = 20.0;
 /// Fade when the type changes, in ms.
 const FADE_MS: f32 = 10.0;
@@ -273,6 +273,15 @@ pub struct Modulation {
     detune: Detune,
     vibe: Vibe,
     rotary: Rotary,
+    /// In a stereo block, which side this is.
+    side: Option<Place>,
+}
+
+/// A side of a stereo block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Left,
+    Right,
 }
 
 impl Modulation {
@@ -301,6 +310,7 @@ impl Modulation {
             detune: Detune::default(),
             vibe: Vibe::default(),
             rotary: Rotary::new(),
+            side: None,
         };
         m.set_sample_rate(sample_rate);
         m
@@ -380,8 +390,39 @@ impl Modulation {
         self.rotary.clear();
     }
 
-    /// Process a block in place. Real-time safe.
+    /// Process a mono block in place. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
+        self.run(block, None);
+    }
+
+    /// Process a stereo block in place, a side with each of the two; both must have had the same
+    /// controls and resets. Real-time safe.
+    pub fn process_stereo([l, r]: &mut [Self; 2], left: &mut [f32], right: &mut [f32]) {
+        l.run(left, Some(Place::Left));
+        r.run(right, Some(Place::Right));
+    }
+
+    /// How far the right side's sweep runs ahead of the left's: opposite ways where that widens
+    /// most (a voice above the note against one below; one side loud while the other is quiet),
+    /// a quarter turn where the sweep moves notches.
+    #[inline]
+    fn ahead(&self) -> f32 {
+        match (self.side, self.active) {
+            (Some(Place::Right), ModulationKind::Chorus | ModulationKind::Tremolo) => 0.5,
+            (Some(Place::Right), _) => 0.25,
+            _ => 0.0,
+        }
+    }
+
+    fn run(&mut self, block: &mut [f32], side: Option<Place>) {
+        if self.side != side {
+            self.side = side;
+            self.rotary.set_side(match side {
+                None => 0.0,
+                Some(Place::Left) => -1.0,
+                Some(Place::Right) => 1.0,
+            });
+        }
         for sample in block.iter_mut() {
             // A new type starts once the old one has faded out, with an empty line.
             if self.active != self.controls.kind && self.fade.current() < 1e-4 {
@@ -409,12 +450,12 @@ impl Modulation {
             }
             self.idle = false;
             self.phase = (self.phase + k.rate / self.sample_rate).fract();
-            let (x, phase) = (*sample, self.phase);
+            let (x, phase) = (*sample, (self.phase + self.ahead()).fract());
             let (wet, level) = match self.active {
                 ModulationKind::Chorus => (self.chorus.process(x, phase, k), 1.0),
                 ModulationKind::Flanger => self.flanger.process(x, phase, held, sign, k),
                 ModulationKind::Phaser => self.phaser.process(x, phase, k),
-                ModulationKind::Detune => (self.detune.process(x, k), 1.0),
+                ModulationKind::Detune => (self.detune.process(x, side, k), 1.0),
                 ModulationKind::Tremolo => (tremolo(x, phase, k), 1.0),
                 ModulationKind::Vibe => (self.vibe.process(x, phase, k), 1.0),
                 ModulationKind::Rotary => (self.rotary.process(x, k), 1.0),
@@ -787,6 +828,35 @@ mod tests {
         m.process(&mut y);
         assert_eq!(m.active, ModulationKind::Flanger);
         assert!(y.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn stereo_sides_move_apart_and_survive_the_sum_to_mono() {
+        let x = sine(440.0, 96_000);
+        for kind in ModulationKind::ALL {
+            let c = ModulationControls {
+                on: true,
+                kind,
+                rate_hz: 3.0,
+                depth: 0.3,
+                ..Default::default()
+            };
+            let mut pair = [(); 2].map(|()| Modulation::new(SR));
+            for m in &mut pair {
+                m.set_controls(c);
+                m.reset();
+            }
+            let (mut l, mut r) = (x.clone(), x.clone());
+            Modulation::process_stereo(&mut pair, &mut l, &mut r);
+            let half = |sign: f32| -> Vec<f32> {
+                let sides = l.iter().zip(&r).skip(9_600);
+                sides.map(|(l, r)| 0.5 * (l + sign * r)).collect()
+            };
+            let (middle, side) = (rms(&half(1.0)), rms(&half(-1.0)));
+            assert!(side > 0.05 * middle, "{kind:?} is as narrow as mono");
+            let db = 20.0 * (middle / rms(&run(c, &x)[9_600..])).log10();
+            assert!(db.abs() < 4.0, "{kind:?}: {db} dB in mono");
+        }
     }
 
     #[test]

@@ -226,6 +226,8 @@ pub enum Binding {
     DelayMix,
     /// One of the Tape's playback heads, from the nearest.
     DelayHead(u8),
+    /// The delay's repeats alternate between the sides.
+    DelayPingPong,
     /// The modulation block.
     ModOn,
     /// Which modulation: one of [`MOD_KINDS`].
@@ -364,7 +366,10 @@ impl Scale {
 impl Binding {
     /// Whether it does something only in a stereo block: a mono one's panel leaves it out.
     pub fn stereo_only(self) -> bool {
-        matches!(self, Binding::SimCab(SimControl::Pan | SimControl::Pan2))
+        matches!(
+            self,
+            Binding::SimCab(SimControl::Pan | SimControl::Pan2) | Binding::DelayPingPong
+        )
     }
 
     /// Where a binding starts, and where a double click brings it back: knobs at noon, the
@@ -387,6 +392,7 @@ impl Binding {
             Binding::DelayTone => delay.tone,
             Binding::DelayMix => delay.mix,
             Binding::DelayHead(i) => f32::from(u8::from(delay.heads[usize::from(i)])),
+            Binding::DelayPingPong => f32::from(u8::from(delay.ping_pong)),
             Binding::ModRate => s.travel(modulation.rate_hz),
             Binding::ModDepth => modulation.depth,
             Binding::ModTone => modulation.tone,
@@ -540,6 +546,7 @@ impl Binding {
             },
             Binding::DelayOn
             | Binding::DelayHead(_)
+            | Binding::DelayPingPong
             | Binding::ModOn
             | Binding::ModSwitch
             | Binding::ModInvert

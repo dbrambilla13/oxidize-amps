@@ -32,9 +32,12 @@
 //! - **Tone** moves the low-pass from 1.2 kHz to 16 kHz. The analog and tape originals have no
 //!   such knob: at 10 only their own circuit shapes the sound.
 //! - **Mix** is the repeats' share of the sum, from dry to the repeats alone ([`crate::mix::effect_gains`]).
+//! - **Ping-pong** (stereo only) sums the two sides into the left line and crosses the feedback:
+//!   the repeats alternate, left first.
 //! - **Off** stops sending into the line; repeats already in it fade on their own (trails). With
 //!   nothing ever sent the output is the input, sample for sample.
 
+use std::f32::consts::SQRT_2;
 use std::f64::consts::TAU;
 
 use crate::Smoothed;
@@ -114,6 +117,8 @@ pub struct DelayControls {
     pub mix: f32,
     /// Which playback heads of the Tape sound, from the nearest. Time is the last one's.
     pub heads: [bool; 3],
+    /// In a stereo block the repeats go from one side to the other, starting from the left.
+    pub ping_pong: bool,
 }
 
 impl Default for DelayControls {
@@ -126,6 +131,7 @@ impl Default for DelayControls {
             tone: 0.7,
             mix: 0.25,
             heads: [false, false, true],
+            ping_pong: false,
         }
     }
 }
@@ -188,6 +194,8 @@ pub struct Delay {
     send: Smoothed,
     /// Each tape head's gain.
     heads: [Smoothed; 3],
+    /// How much of each repeat crosses to the other side.
+    cross: Smoothed,
     /// Fades the block out and in again when the kind changes.
     fade: Smoothed,
     fade_now: f32,
@@ -218,6 +226,7 @@ impl Delay {
             heads: c
                 .head_gains()
                 .map(|g| Smoothed::new(g, SMOOTH_MS, sample_rate)),
+            cross: Smoothed::new(0.0, SMOOTH_MS, sample_rate),
             fade: Smoothed::new(1.0, SMOOTH_MS / 2.0, sample_rate),
             fade_now: 1.0,
             tone_lp: OnePole::default(),
@@ -245,6 +254,7 @@ impl Delay {
             &mut self.wet,
             &mut self.dry,
             &mut self.send,
+            &mut self.cross,
         ]
         .into_iter()
         .chain(&mut self.heads)
@@ -274,6 +284,7 @@ impl Delay {
         self.wet.set_target(wet);
         self.dry.set_target(if c.on { dry } else { 1.0 });
         self.send.set_target(if c.on { 1.0 } else { 0.0 });
+        self.cross.set_target(if c.ping_pong { 1.0 } else { 0.0 });
         self.fade
             .set_target(if c.kind == self.active { 1.0 } else { 0.0 });
     }
@@ -302,6 +313,7 @@ impl Delay {
             &mut self.wet,
             &mut self.dry,
             &mut self.send,
+            &mut self.cross,
             &mut self.fade,
         ]
         .into_iter()
@@ -328,54 +340,74 @@ impl Delay {
         self.tone_lp.set(hz, self.sample_rate);
     }
 
-    /// Process a block in place. Real-time safe.
+    /// Process a mono block in place. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
-        let to_samples = self.sample_rate * 1e-3;
         for sample in block.iter_mut() {
-            // A new kind starts once the old one has faded out, with empty lines.
-            if self.active != self.controls.kind && self.fade_now < 1e-4 {
-                self.active = self.controls.kind;
-                self.clear();
-                self.set_time();
-                self.time.snap();
-                self.fade.set_target(1.0);
-            }
-            let x = *sample;
-            let delay = self.time.next_value() * to_samples;
-            let feedback = self.feedback.next_value();
-            let wet = self.wet.next_value();
-            let dry = self.dry.next_value();
-            let send = self.send.next_value();
-            let tone = self.tone.next_value();
-            let mut heads = [0.0; 3];
-            for (g, s) in heads.iter_mut().zip(&mut self.heads) {
-                *g = s.next_value();
-            }
-            self.fade_now = self.fade.next_value();
-            self.clock += 1;
-            if self.clock >= UPDATE_EVERY {
-                self.clock = 0;
-                self.set_tone(tone);
-            }
-
-            // Several heads together feed back their mean, so that Feedback keeps its range.
-            let feedback = match self.active {
-                DelayKind::Tape => feedback / heads.iter().sum::<f32>().max(1.0),
-                _ => feedback,
-            };
-            let mut into = self.fade_now * send * x + feedback * self.repeat;
-            if into.abs() < 1e-20 {
-                into = 0.0;
-            }
-            let echo = match self.active {
-                DelayKind::Digital => self.line.process(soft_clip(into, 1.0), delay),
-                DelayKind::Analog => self.bbd.process(into, delay),
-                DelayKind::Tape => self.tape.process(&mut self.line, into, delay, heads),
-            };
-            let repeat = self.loop_hp.high(self.tone_lp.low(echo));
-            self.repeat = if repeat.abs() < 1e-20 { 0.0 } else { repeat };
-            *sample = dry * x + self.fade_now * wet * repeat;
+            *sample = self.step(*sample, *sample, 1.0);
         }
+    }
+
+    /// Process a stereo block in place, a side with each of the two; both must have had the same
+    /// controls and resets. Real-time safe.
+    pub fn process_stereo([l, r]: &mut [Self; 2], left: &mut [f32], right: &mut [f32]) {
+        for (a, b) in left.iter_mut().zip(right) {
+            // Ping-pong: both sides go into the left line, and each line feeds the other. A
+            // repeat is then on one side only, so it is as loud as it was on two.
+            let (cross, _) = (l.cross.next_value(), r.cross.next_value());
+            let gain = 1.0 + cross * (SQRT_2 - 1.0);
+            let into = *a + cross * 0.5 * (*b - *a);
+            (*a, *b) = (l.step(*a, into, gain), r.step(*b, *b * (1.0 - cross), gain));
+            let across = cross * (r.repeat - l.repeat);
+            l.repeat += across;
+            r.repeat -= across;
+        }
+    }
+
+    /// One sample: the dry signal `x`, what goes into the line, and the repeats' gain.
+    #[inline]
+    fn step(&mut self, x: f32, input: f32, gain: f32) -> f32 {
+        // A new kind starts once the old one has faded out, with empty lines.
+        if self.active != self.controls.kind && self.fade_now < 1e-4 {
+            self.active = self.controls.kind;
+            self.clear();
+            self.set_time();
+            self.time.snap();
+            self.fade.set_target(1.0);
+        }
+        let delay = self.time.next_value() * self.sample_rate * 1e-3;
+        let feedback = self.feedback.next_value();
+        let wet = self.wet.next_value();
+        let dry = self.dry.next_value();
+        let send = self.send.next_value();
+        let tone = self.tone.next_value();
+        let mut heads = [0.0; 3];
+        for (g, s) in heads.iter_mut().zip(&mut self.heads) {
+            *g = s.next_value();
+        }
+        self.fade_now = self.fade.next_value();
+        self.clock += 1;
+        if self.clock >= UPDATE_EVERY {
+            self.clock = 0;
+            self.set_tone(tone);
+        }
+
+        // Several heads together feed back their mean, so that Feedback keeps its range.
+        let feedback = match self.active {
+            DelayKind::Tape => feedback / heads.iter().sum::<f32>().max(1.0),
+            _ => feedback,
+        };
+        let mut into = self.fade_now * send * input + feedback * self.repeat;
+        if into.abs() < 1e-20 {
+            into = 0.0;
+        }
+        let echo = match self.active {
+            DelayKind::Digital => self.line.process(soft_clip(into, 1.0), delay),
+            DelayKind::Analog => self.bbd.process(into, delay),
+            DelayKind::Tape => self.tape.process(&mut self.line, into, delay, heads),
+        };
+        let repeat = self.loop_hp.high(self.tone_lp.low(echo));
+        self.repeat = if repeat.abs() < 1e-20 { 0.0 } else { repeat };
+        dry * x + self.fade_now * wet * gain * repeat
     }
 }
 
@@ -482,7 +514,7 @@ fn bbd(sample_rate: f32) -> Bbd {
 
 /// A second-order section (state variable, topology-preserving): low-pass and high-pass.
 #[derive(Debug, Clone, Copy, Default)]
-struct Svf {
+pub(crate) struct Svf {
     g: f32,
     k: f32,
     s1: f32,
@@ -490,7 +522,7 @@ struct Svf {
 }
 
 impl Svf {
-    fn set(&mut self, hz: f32, q: f32, sample_rate: f32) {
+    pub(crate) fn set(&mut self, hz: f32, q: f32, sample_rate: f32) {
         let hz = hz.min(sample_rate * 0.45);
         self.g = (std::f32::consts::PI * hz / sample_rate).tan();
         self.k = 1.0 / q;
@@ -498,7 +530,7 @@ impl Svf {
 
     /// (low-pass, high-pass) outputs for `x`.
     #[inline]
-    fn process(&mut self, x: f32) -> (f32, f32) {
+    pub(crate) fn process(&mut self, x: f32) -> (f32, f32) {
         let Self { g, k, s1, s2 } = *self;
         let hp = (x - (k + g) * s1 - s2) / (1.0 + g * (g + k));
         let bp = g * hp + s1;
@@ -508,7 +540,7 @@ impl Svf {
         (lp, hp)
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.s1 = 0.0;
         self.s2 = 0.0;
     }
@@ -1087,6 +1119,38 @@ mod tests {
                     .collect();
                 d.process(&mut y);
                 assert!(y.iter().all(|v| v.is_finite()), "{sr} {kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ping_pong_repeats_alternate_from_the_left() {
+        for kind in DelayKind::ALL {
+            let c = DelayControls {
+                on: true,
+                kind,
+                time_ms: 200.0,
+                feedback: 0.6,
+                ping_pong: true,
+                ..Default::default()
+            };
+            let mut pair = [(); 2].map(|()| Delay::new(SR));
+            for d in &mut pair {
+                d.set_controls(c);
+                d.reset();
+            }
+            // A click on the right alone: its repeats still start from the left.
+            let (mut l, mut r) = (vec![0.0; 48_000], vec![0.0; 48_000]);
+            r[..48].fill(0.5);
+            Delay::process_stereo(&mut pair, &mut l, &mut r);
+            let near = |y: &[f32], ms: usize| {
+                let at = ms * 48;
+                y[at - 1_920..at + 1_920].iter().map(|v| v * v).sum::<f32>()
+            };
+            for (turn, (here, there)) in [(&l, &r), (&r, &l), (&l, &r)].into_iter().enumerate() {
+                let ms = 200 * (turn + 1);
+                let (loud, quiet) = (near(here, ms), near(there, ms));
+                assert!(loud > 1e-6 && loud > 100.0 * quiet, "{kind:?} at {ms} ms");
             }
         }
     }

@@ -261,9 +261,11 @@ fn phaser() -> Vec<Fact> {
 }
 
 /// The horn turns at 400 rpm and the drum at 340, which takes 5 to 8 s to get there (Fractal's
-/// measurements). Turns are counted on the level of a note only one of them plays.
+/// measurements). Read on the level of a note only one of them plays: the drum's rises once a
+/// turn; the horn's more than once, as its echoes off the walls come and go, so there it is the
+/// time after which the whole pattern comes back.
 fn rotary() -> Vec<Fact> {
-    let turns = |hz: f64| -> Vec<f64> {
+    let level = |hz: f64| -> Vec<f64> {
         let mut m = Modulation::new(RATE);
         let set = |m: &mut Modulation, switch| {
             m.set_controls(ModulationControls {
@@ -278,11 +280,12 @@ fn rotary() -> Vec<Fact> {
         set(&mut m, true);
         let y = run_through(|b| m.process(b), sine(hz, 0.05, 20.0));
         let hop = SR as usize / 100;
-        let level: Vec<f64> = y
-            .chunks_exact(hop)
+        y.chunks_exact(hop)
             .enumerate()
             .map(|(k, c)| tone(c, k * hop, hz).0)
-            .collect();
+            .collect()
+    };
+    let turns = |level: &[f64]| -> Vec<f64> {
         let mean = level.iter().sum::<f64>() / level.len() as f64;
         level
             .windows(2)
@@ -295,12 +298,27 @@ fn rotary() -> Vec<Fact> {
         let last = &turns[turns.len() - 11..];
         600.0 / (last[10] - last[0])
     };
-    let (horn, drum) = (turns(4_000.0), turns(100.0));
+    let horn = level(4_000.0);
+    let settled = &horn[horn.len() / 2..];
+    let mean = settled.iter().sum::<f64>() / settled.len() as f64;
+    let alike = |lag: usize| -> f64 {
+        let pairs = settled.iter().zip(&settled[lag..]);
+        pairs.map(|(a, b)| (a - mean) * (b - mean)).sum::<f64>() / (settled.len() - lag) as f64
+    };
+    let best = |lags: std::ops::Range<usize>| {
+        let score = |lag: &usize| alike(*lag);
+        lags.max_by(|a, b| score(a).total_cmp(&score(b)))
+            .unwrap_or(1)
+    };
+    // One turn first, between 200 and 1200 rpm, then ten of them for the precision.
+    let turn = best(5..30);
+    let ten = best(10 * turn - 5..10 * turn + 6);
+    let drum = turns(&level(100.0));
     let full = rpm(&drum);
     // There when a turn is within 5 % of the last ones.
     let there = drum.windows(2).find(|w| 60.0 / (w[1] - w[0]) > 0.95 * full);
     vec![
-        times("horn, rpm", rpm(&horn), 400.0, PARTS),
+        times("horn, rpm", 60_000.0 / ten as f64, 400.0, PARTS),
         times("drum, rpm", full, 340.0, PARTS),
         times(
             "drum from slow to fast, s",

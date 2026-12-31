@@ -619,6 +619,7 @@ impl Host for App {
             Binding::DelayTone => delay.tone / 10.0,
             Binding::DelayMix => delay.mix / 10.0,
             Binding::DelayHead(i) => f32::from(u8::from(delay.heads[usize::from(i)])),
+            Binding::DelayPingPong => f32::from(u8::from(delay.ping_pong)),
             Binding::ModOn => f32::from(u8::from(modulation.on)),
             Binding::ModKind => binding
                 .scale()
@@ -777,6 +778,7 @@ impl Host for App {
             Binding::DelayTone => amp.delay_mut(sel.delay).tone = knob,
             Binding::DelayMix => amp.delay_mut(sel.delay).mix = knob,
             Binding::DelayHead(i) => amp.delay_mut(sel.delay).heads[usize::from(i)] = on,
+            Binding::DelayPingPong => amp.delay_mut(sel.delay).ping_pong = on,
             Binding::ModOn => amp.modulation_mut(sel.modulation).on = on,
             Binding::ModKind => {
                 amp.modulation_mut(sel.modulation).kind =

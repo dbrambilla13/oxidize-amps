@@ -829,6 +829,8 @@ struct DelayParams {
     head_2: BoolParam,
     #[id = "dly_head3"]
     head_3: BoolParam,
+    #[id = "dly_ping"]
+    ping_pong: BoolParam,
 }
 
 impl DelayParams {
@@ -856,6 +858,7 @@ impl DelayParams {
             head_1: BoolParam::new(format!("{name} head 1"), d.heads[0]),
             head_2: BoolParam::new(format!("{name} head 2"), d.heads[1]),
             head_3: BoolParam::new(format!("{name} head 3"), d.heads[2]),
+            ping_pong: BoolParam::new(format!("{name} ping-pong"), d.ping_pong),
         }
     }
 }
@@ -2086,6 +2089,7 @@ impl AmpParams {
             tone: d.tone.value() / 10.0,
             mix: d.mix.value() / 10.0,
             heads: [d.head_1.value(), d.head_2.value(), d.head_3.value()],
+            ping_pong: d.ping_pong.value(),
         }
     }
 
@@ -2785,6 +2789,7 @@ mod tests {
             "dly_mix",
             "dly_head1",
             "dly_head3",
+            "dly_ping",
             "rev_on",
             "rev_type",
             "rev_decay",

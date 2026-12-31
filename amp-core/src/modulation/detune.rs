@@ -1,12 +1,12 @@
 //! Detune (reference: the Eventide harmonizers' micro-pitch patches): the main voice plus one a few
-//! cents above and one below. Each shifted voice reads a delay line slightly faster or slower than
+//! cents above and one below (in stereo, one on each side, as in those patches). Each shifted voice reads a delay line slightly faster or slower than
 //! it is written; when it reaches the end of its range it jumps back. As in the harmonizers from
 //! the H949 on, the jump is chosen by autocorrelation, so it lands on the same point of the wave:
 //! a jump of a fixed length would cancel some notes at every splice and make them flutter.
 
 use std::f32::consts::FRAC_1_SQRT_2;
 
-use super::Knobs;
+use super::{Knobs, Place};
 use crate::delay::Line;
 
 /// The shift at Depth 10, and the voices' extra delay at Color 10.
@@ -62,10 +62,14 @@ impl Detune {
     }
 
     #[inline]
-    pub(super) fn process(&mut self, x: f32, k: Knobs) -> f32 {
+    pub(super) fn process(&mut self, x: f32, side: Option<Place>, k: Knobs) -> f32 {
         let [up, down] = self.process_voices(x, k);
-        // Together the two voices are as loud as the main one.
-        FRAC_1_SQRT_2 * (up + down)
+        match side {
+            // Together the two voices are as loud as the main one.
+            None => FRAC_1_SQRT_2 * (up + down),
+            Some(Place::Left) => up,
+            Some(Place::Right) => down,
+        }
     }
 
     /// The two voices, up and down.

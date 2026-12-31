@@ -259,6 +259,7 @@ impl PluginHost<'_> {
             Binding::DelayHead(0) => Target::Switch(&delay.head_1),
             Binding::DelayHead(1) => Target::Switch(&delay.head_2),
             Binding::DelayHead(_) => Target::Switch(&delay.head_3),
+            Binding::DelayPingPong => Target::Switch(&delay.ping_pong),
             Binding::ModOn => Target::Switch(&modulation.on),
             Binding::ModKind => Target::ModType(&modulation.kind),
             Binding::ModRate => Target::Float(&modulation.rate),

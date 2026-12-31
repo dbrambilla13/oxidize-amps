@@ -864,18 +864,19 @@ const DELAY_FOOTSWITCH: Control = Control::widget(
 )
 .bound(Binding::DelayOn);
 
-static DELAY: [Control; 7] = [
+static DELAY: [Control; 8] = [
     DELAY_LED,
     DELAY_TYPE,
     Control::knob("Time", 54.0, 108.0, 20.0, Binding::DelayTime),
     Control::knob("Feedback", 122.0, 108.0, 20.0, Binding::DelayFeedback),
     Control::knob("Tone", 54.0, 180.0, 15.0, Binding::DelayTone),
     Control::knob("Mix", 122.0, 180.0, 15.0, Binding::DelayMix),
+    mod_toggle("Ping-pong", 39.0, 296.0, Binding::DelayPingPong),
     DELAY_FOOTSWITCH,
 ];
 
 /// The Tape also has the Space Echo's playback heads.
-static TAPE_DELAY: [Control; 10] = [
+static TAPE_DELAY: [Control; 11] = [
     DELAY_LED,
     DELAY_TYPE,
     Control::knob("Time", 54.0, 86.0, 15.0, Binding::DelayTime),
@@ -885,6 +886,7 @@ static TAPE_DELAY: [Control; 10] = [
     mod_toggle("Head 1", 36.0, 188.0, Binding::DelayHead(0)),
     mod_toggle("Head 2", 88.0, 188.0, Binding::DelayHead(1)),
     mod_toggle("Head 3", 140.0, 188.0, Binding::DelayHead(2)),
+    mod_toggle("Ping-pong", 39.0, 296.0, Binding::DelayPingPong),
     DELAY_FOOTSWITCH,
 ];
 

@@ -383,6 +383,12 @@ struct Args {
     /// The tape's playback heads, such as `1,3`; Time is the third's.
     #[arg(long, value_delimiter = ',', default_value = "3", value_parser = clap::value_parser!(u8).range(1..=3))]
     delay_heads: Vec<u8>,
+    /// With --stereo, the repeats alternate between the sides.
+    #[arg(long)]
+    delay_ping_pong: bool,
+    /// Run the delay and the modulation as stereo blocks; the output is stereo.
+    #[arg(long)]
+    stereo: bool,
     /// Switch on the modulation pedal after the delay, of this kind.
     #[arg(long, value_enum)]
     modulation: Option<ModType>,
@@ -522,7 +528,7 @@ enum ModType {
     Tremolo,
     /// Uni-Vibe style: four all-pass stages far apart, lopsided sweep.
     Vibe,
-    /// Leslie style rotating horn and drum, in mono.
+    /// Leslie style rotating horn and drum.
     Rotary,
 }
 
@@ -1104,9 +1110,10 @@ fn render(args: Args) -> Result<()> {
         eprintln!("cabinet: {} ({} samples)", path.display(), ir.len());
     }
 
+    let mut right = args.stereo.then(|| out.clone());
     if let Some(kind) = args.delay {
-        let mut delay = Delay::new(sample_rate as f32);
-        delay.set_controls(DelayControls {
+        let mut delay = [(); 2].map(|()| Delay::new(sample_rate as f32));
+        let c = DelayControls {
             on: true,
             kind: kind.into(),
             time_ms: args.delay_time,
@@ -1114,18 +1121,29 @@ fn render(args: Args) -> Result<()> {
             tone: args.delay_tone / 10.0,
             mix: args.delay_mix / 10.0,
             heads: [1, 2, 3].map(|h| args.delay_heads.contains(&h)),
-        });
-        delay.reset();
+            ping_pong: args.delay_ping_pong,
+        };
+        for d in &mut delay {
+            d.set_controls(c);
+            d.reset();
+        }
         // Room for the last repeats to ring out.
         out.extend(std::iter::repeat_n(0.0, 2 * sample_rate as usize));
-        for block in out.chunks_mut(BLOCK) {
-            delay.process(block);
+        if let Some(r) = &mut right {
+            r.resize(out.len(), 0.0);
+            for (l, r) in out.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)) {
+                Delay::process_stereo(&mut delay, l, r);
+            }
+        } else {
+            for block in out.chunks_mut(BLOCK) {
+                delay[0].process(block);
+            }
         }
     }
 
     if let Some(kind) = args.modulation {
-        let mut modulation = Modulation::new(sample_rate as f32);
-        modulation.set_controls(ModulationControls {
+        let mut modulation = [(); 2].map(|()| Modulation::new(sample_rate as f32));
+        let c = ModulationControls {
             on: true,
             kind: kind.into(),
             rate_hz: args.mod_rate,
@@ -1135,14 +1153,22 @@ fn render(args: Args) -> Result<()> {
             switch: args.mod_switch,
             invert: args.mod_invert,
             volume: args.mod_volume / 10.0,
-        });
-        modulation.reset();
-        for block in out.chunks_mut(BLOCK) {
-            modulation.process(block);
+        };
+        for m in &mut modulation {
+            m.set_controls(c);
+            m.reset();
+        }
+        if let Some(r) = &mut right {
+            for (l, r) in out.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)) {
+                Modulation::process_stereo(&mut modulation, l, r);
+            }
+        } else {
+            for block in out.chunks_mut(BLOCK) {
+                modulation[0].process(block);
+            }
         }
     }
 
-    let mut right = None;
     if let Some(kind) = args.reverb {
         let mut reverb = Reverb::new(sample_rate as f32);
         reverb.set_controls(ReverbControls {
@@ -1155,7 +1181,8 @@ fn render(args: Args) -> Result<()> {
         reverb.reset();
         let tail = (reverb.rt60() as f64 * sample_rate as f64) as usize;
         out.resize(out.len() + tail, 0.0);
-        let mut r = out.clone();
+        let mut r = right.take().unwrap_or_else(|| out.clone());
+        r.resize(out.len(), 0.0);
         for (l, r) in out.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)) {
             reverb.process_stereo(l, r);
         }
