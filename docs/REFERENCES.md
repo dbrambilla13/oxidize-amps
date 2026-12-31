@@ -102,6 +102,90 @@ Ampbooks pages saved in `research/pages/`:
 - TS808: [ElectroSmash](https://electrosmash.com/posts/tube-screamer-analysis/), `research/pages/es_tube-screamer-analysis.txt`.
 - Klon: [Coda Effects](https://www.coda-effects.com/p/klon-centaur-circuit-analysis.html), `research/pages/coda_klon.txt`. Linear MNA analysis on [tiburonboy.github.io](https://tiburonboy.github.io/Symbolic-Modified-Nodal-Analysis-using-Python/).
 
+## Effects
+
+Searched in December 2026 for the effects map. Read in full or in part unless marked "not read"; the numbers are the
+sources', not measured by us. Where the engine differs, the map and DBR-296's sub-issues say so.
+
+### Drives, boosts and fuzzes
+
+| Source | What it gives |
+| --- | --- |
+| Yeh, Abel, Smith, [DAFx-07](https://ccrma.stanford.edu/~dtyeh/papers/yeh07_dafx_distortion.pdf) | TS and DS-1 stage by stage. TS: 4.7k + 47 nF to ground, 51 pF, 51k + 500k Drive; the tone stage is second order (1k, 220 Ω, 20k pot, 10k, 0.22 µF twice). DS-1: transistor stage of 36 dB (3 and 600 Hz), op-amp with a 100k pot and 250 pF, 2.2k + 10 nF clipper, tone mix of a 320 Hz low-pass and a 1.16 kHz high-pass. The real pedals give even harmonics the models lack |
+| Yeh, [thesis](https://ccrma.stanford.edu/~dtyeh/papers/DavidYehThesissinglesided.pdf) and [clipper ODE](https://ccrma.stanford.edu/~dtyeh/papers/yeh07_dafx_clipode.pdf) | Which solver and oversampling a diode clipper needs |
+| ElectroSmash, [TS](https://electrosmash.com/posts/tube-screamer-analysis/), [Klon](https://electrosmash.com/posts/klon-centaur-analysis), [DS-1](https://electrosmash.com/boss-ds1-analysis) | TS: 723 Hz low-pass, active tone at about 3.2 kHz, 100k audio volume, 446k in and 1.2k out. Klon: 40 dB at 1 kHz, 1N34A after the op-amp, treble shelf from 408 Hz, −8 to +18 dB, 27 V supply |
+| Chowdhury, [Klon Centaur](https://arxiv.org/abs/2009.02833) ([code](https://github.com/jatinchowdhury18/KlonCentaur)) | Nodal and wave digital circuit against recurrent networks; network error (ESR) 0.5 to 1.7 % |
+| Electric Druid, [Tube Screamer family](https://electricdruid.net/?p=66938) | OD-1, SD-1 and TS808: 1.56 kHz against 5.6 kHz roll-off in the feedback |
+| Holmes, Holters, van Walstijn, [DAFx-17](https://dafx.de/paper-archive/details/WArE-_jX9kqCS3vD56Vyxg); Holmes, [thesis](https://bholmesqub.github.io/DAFx19/thesis.pdf) | Germanium transistors measured and modelled, for the Fuzz Face and the Rangemaster |
+| [DAFx23, paper 60](https://dafx.de/paper-archive/2023/DAFx23_paper_60.pdf) | Transistor stages as wave digital filters, Big Muff |
+| [diystompboxes on the RAT](https://www.diystompboxes.com/smfforum/index.php?topic=127757.0) | The LM308's slew rate is part of the sound |
+| Fractal, [Blocks Guide](https://www.fractalaudio.com/downloads/manuals/fas-guides/Fractal-Audio-Blocks-Guide.pdf) | What a competitor models: clip type, diodes per side, bias, slew rate, dry level |
+
+### Compressors
+
+- ElectroSmash, [Dyna Comp](https://www.electrosmash.com/mxr-dyna-comp-analysis): between the OTA's inputs the gain rises about 1 dB at 300 Hz
+  and 4 dB at 10 kHz; 1 nF at the OTA's output; output high-pass from 52 to 310 Hz with the knob. Not in our model.
+- [DAFx-11, paper 22](https://www.dafx.de/paper-archive/2011/Papers/22_e.pdf): the same family of circuits, modelled.
+
+### Bucket brigades: chorus, flanger, analog delay
+
+| Source | What it gives |
+| --- | --- |
+| Raffel, Smith, [DAFx-10](https://www.dafx.de/paper-archive/2010/DAFx10/RaffelSmith_DAFx10_P42.pdf) | About 1 % distortion per 1024 stages, a cubic curve with even harmonics; NE570 compander 2:1 with 10k · 0.22–1 µF; −60 dB of noise; 4 to 6 dB lost at half the clock; filters at a third to a half of it |
+| Holters, Parker, [DAFx-18](https://www.dafx.de/paper-archive/2018/papers/DAFx2018_paper_12.pdf) | The method our Analog delay uses |
+| ElectroSmash, [CE-2](https://www.electrosmash.com/boss-ce-2-analysis) | Third-order low-passes at 6.6 and 6.9 kHz; +15 dB pre-emphasis above 2.34 kHz, undone after the chip; triangle up to about 3.5 Hz |
+| [Gradient-based optimisation of modulation effects](https://arxiv.org/html/2601.04867) | BF-2, SV-1 and Small Stone learnt from recordings: error −16 dB without feedback, −6 dB with; BF-2 delay 1 to 13 ms, cycle 0.1 to 16 s |
+| [LFO extraction](https://arxiv.org/pdf/2305.13262) | Real LFOs of a Phase 45, a CE-3 and a Mistress clone: rounded triangles |
+| [Electric Mistress measurements](http://www.metzgerralf.de/elekt/stomp/mistress/measure.shtml), [DAFx-16, paper 59](http://dafx16.vutbr.cz/dafxpapers/14-DAFx-16_paper_59-PN.pdf), [DAFx23, paper 63](https://dafx.de/paper-archive/2023/DAFx23_paper_63.pdf) | Flangers; the first was not read this time (the host refuses us) |
+| Aion FX, [Deluxe Memory Man](https://aionfx.com/app/files/docs/amethyst_documentation.pdf) | Two MN3005, compander, a preamp that overdrives, 30 to 550 ms with chorus or vibrato |
+
+### Phaser, vibe, tremolo, rotary
+
+| Source | What it gives |
+| --- | --- |
+| Eichas et al., [DAFx-14](https://dafx14.fau.de/papers/dafx14_felix_eichas_physical_modeling_of_the_.pdf); Giampiccolo et al., [DAFx24](https://www.dafx.de/paper-archive/2024/papers/DAFx24_paper_13.pdf) ([code](https://github.com/polimi-ispl/mxrphase90)) | The Phase 90's circuit: FET distortion, a bent triangle that falls more slowly than it rises, feedback into the second stage and none on the 1974 one. 1.6 dB from SPICE at 0.5 % of a CPU |
+| [Differentiable phaser](https://arxiv.org/pdf/2306.01332), Kiiski et al., [DAFx-16](http://research.spa.aalto.fi/publications/papers/dafx16-phaser/) | A Small Stone from recordings: error 1.5 %, 10 % with feedback |
+| Darabundit et al., [DAFx-19](https://ccrma.stanford.edu/~champ/files/DAFx2019_paper_31.pdf) | The Uni-Vibe with 640 measured photocell curves: least and most 12.7k–2.79M, 6.86k–2.59M, 7.69k–3.32M, 6.22k–4.16M; each stage's follower saturates |
+| Smith et al., [DAFx-02](https://ccrma.stanford.edu/~jos/doppler/dafx02.pdf); Pekonen et al., [DAFx-11](https://research.spa.aalto.fi/publications/papers/dafx11-hammond/Pekonen2011DAFx.pdf) | Leslie: horn filters measured by angle, early reflections, two microphones; fourth-order split at 800 Hz |
+| Fractal, [Rotary block](https://wiki.fractalaudio.com/wiki/index.php?title=Rotary_block) | Horn 50 and 400 rpm, drum 40 and 340, drum ramp 5 to 8 s; drive, microphone distance and spread |
+| [Types of tremolo](https://cusackmusic.com/blog/types-of-tremolo/), [Valve Wizard](http://www.valvewizard.co.uk/trempcb.html) | Optical, bias and harmonic: three circuits, three shapes |
+
+### Tape
+
+- Chowdhury, [DAFx-19](https://ccrma.stanford.edu/~jatin/420/tape/TapeModel_DAFx.pdf): Jiles-Atherton hysteresis at 16x, losses by gap, spacing and
+  thickness, wow and flutter from a recorded pulse train (Sony TC-260). [Neural tape](https://arxiv.org/abs/2305.16862): the same from an Akai 4000D.
+- Downing, Terjesen, [RE-201](https://hajim.rochester.edu/ece/sites/zduan/teaching/ece472/projects/2016/Downing_Terjesen_paper.pdf): the motor's time constant is 1.89 s one way and 1.07 s the other (ours 0.6 s); tone split at 750 Hz.
+- Arnardottir, Abel, Smith, [Echoplex](https://aes.org/publications/elibrary/elibrary-page/?id=14800) (AES 2008): abstract only.
+
+### Reverb
+
+| Source | What it gives |
+| --- | --- |
+| Välimäki, Parker, Abel, JAES 2010 ([abstract](https://aes2.org/publications/elibrary-page/?id=15511)) | The spring model we use |
+| Parker, Bilbao, [physical perspective](https://www.pure.ed.ac.uk/ws/portalfiles/portal/12456049/Spring_Reverbation_A_Physical_Perspective.pdf); [real-time FDTD](https://www.acoustics.ed.ac.uk/wp-content/uploads/2025/06/Real-time-FDTD-Spring-Reverberation-Simulation-OF-2024.pdf); [DAFx24, paper 77](https://dafx.de/paper-archive/2024/papers/DAFx24_paper_77.pdf) | The spring as a physical system: about 1.4 % of a core for a 2.5 m one |
+| [Spring tanks compared](https://www.amplifiedparts.com/tech_corner/spring_reverb_tanks_explained_and_compared) | 33, 37 and 41 ms springs; two in a type 4, three in a type 9; a long decay lasts 2.75 to 4 s |
+| [EMT 140 thesis](https://vbn.aau.dk/ws/files/517547034/Master_Thesis_Russo.pdf), [SMC-17](http://smc2017.aalto.fi/media/materials/proceedings/SMC17_p314.pdf), [Valhalla](https://valhalladsp.com/2015/11/08/the-physics-and-psychophysics-of-plates/) | 2 × 1 m of 0.5 mm steel, over 20 000 resonances; highs arrive first, lows about 30 ms later |
+| [Colourless FDN](http://research.spa.aalto.fi/publications/papers/dafx23-colorless-fdn/), [list of methods](https://github.com/gdalsanto/delay-network-reverbs) | How to choose lines and matrices so that a small network does not ring |
+| Abel, Huang, [echo density](https://aes.org/publications/elibrary-page/?id=13819) | The measure of how fast a reverb becomes smooth |
+
+### Equalizers and pitch
+
+- Vicanek, [matched biquads](https://www.vicanek.de/articles/BiquadFits.pdf) and [shelves](https://www.vicanek.de/articles/2poleShelvingFits.pdf): bands that keep their analogue curve up to half the sample rate.
+- Holters, Zölzer, [wah](https://dafx.de/paper-archive/details/hR2kI9NQ8b1kjRgzxNk0pw) (DAFx-11): the Cry Baby's circuit, with its pot moving.
+- Eventide on [splicing](https://www.eventideaudio.com/?p=113346): the H949 method our Detune uses.
+
+### Recordings of real effects
+
+| Dataset | What is there | Licence |
+| --- | --- | --- |
+| [ToneTwist AFx](https://github.com/mcomunita/tonetwist-afx-dataset) ([paper](https://arxiv.org/abs/2502.14405)) | DI and output of tens of units: TS9, Big Muff, a RAT-like and a Klon-like drive, Dyna-style and optical compressors, tremolo, chorus. Dry signal: Zenodo 10901426 | CC BY-NC 4.0: for our measurements, never in the repository |
+| [EGFxSet](https://egfxset.github.io) ([Zenodo](https://zenodo.org/record/7044411)) | Single notes through a TS9, BD-2, RAT2, chorus, flanger, Phase 45, two tape echoes, spring, plate and hall, each at one setting | see the record |
+
+### Which pedals a rig is expected to have
+
+[JHS's 25](https://jhspedals.info/blogs/feedback/the-top-25-pedals-ever), [Guitar Player's 50](https://www.guitarplayer.com/gear/the-top-50-stompboxes-of-all-time50-years-of-foot-stompin-tone), and what competitors ship: Fractal's guide above,
+[Quad Cortex](https://neuraldsp.com/device-list), [Helix](https://line6.com/helix-models/).
+
 ## Speakers and rectifiers
 
 - Jensen C12N, official sheet (8 Ω): Re 6.05 Ω, fs 113 Hz, Qms 7.52. Qts 1.02 according to the databases.

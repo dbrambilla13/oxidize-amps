@@ -189,6 +189,27 @@ wrong by 3 dB moves a distortion vote by 2 points (median of 72 trials on 36 cap
 by 11 to 21 on some clean channels, which only start to distort there. Whether 50 is a difference one can hear is
 not known until the blind tests (DBR-211).
 
+#### The effects benchmark
+
+`benchmark-effects` gives each pedal and effect the same kind of votes on fewer measures, in less than a minute:
+
+```sh
+amp-cli benchmark-effects DI.wav captures.txt --save base.tsv
+amp-cli benchmark-effects DI.wav captures.txt --baseline base.tsv
+```
+
+- **Tone, dist, dyn**: the pedal against NAM captures, with the amps' formula and scale but only the test
+  signal, no DI. A line of `captures.txt` is `yellow drive=0.5 tone=0.5 : file.nam` (the types of `render --od-type`). A
+  capture that does not state its input level is taken at 12 dBu.
+- **Facts**: numbers published for the original against the same measure on ours (`amp-cli/src/effects.rs`). 50 is 3 dB
+  off, or 1.5 times longer or shorter. For Room, Plate and Hall, which copy no unit, it is how even the longest tail's
+  spectrum is: 5.57 dB when no single resonance can be heard, more when it rings.
+- **Alias, cpu**: as for the amps, at 48 kHz, on the limits of `tests/aliasing.rs`.
+
+A dash means that nothing measures it, not that it is right: Scream 808, Clean Lift, Mid Booster, Phaser, Detune,
+Tremolo, Vibe, Rotary, Analog and Digital have no vote against an original yet. The captures' list and the votes are in
+`benchmark/effetti/` of the project files.
+
 Last step, after every change: `amp-cli level DI.wav` (Daniele's DI, the whole one) checks
 that every amp with the knobs at 5 sounds at the same loudness, within 0.5 dB of −27 LUFS
 (see DESIGN.md, "Settings per style"). If it fails, it prints how many dB to add to each

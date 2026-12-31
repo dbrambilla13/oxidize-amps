@@ -58,6 +58,7 @@ Tools (run with `cargo run --release -p amp-cli --`; all need a DI wav, see `di/
   Compare with a saved baseline (`--save`, `--baseline`); a change that helps every amp counts most.
 - `benchmark <di> <manifests>`: a 0-100 vote per amp, in itself and against the captures, worst case
   first; `--save` / `--baseline` list the votes a change moved (`docs/CALIBRATION.md`).
+- `benchmark-effects <di> <captures.txt>`: the same, shorter, for each pedal and effect.
 - `score-cab <manifests>`: the same for the simulated cabinet against measured IRs.
 - `bench <di>`: worst-block CPU time against the buffer budget (`docs/DESIGN.md`, "Real time").
 - Plugin bundle: `cargo xtask bundle amp-plugin --release --features vst3`.

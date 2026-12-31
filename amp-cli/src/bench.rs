@@ -22,18 +22,21 @@ fn at_rate(di: &[f32], from: u32, rate: u32, seconds: f64) -> Vec<f32> {
     x
 }
 
-/// Per-block times in microseconds, sorted: each block's fastest of `passes` runs from reset,
+/// Per-block times in microseconds, sorted: each block's fastest of `passes` runs of a new unit,
 /// so the OS preempting the benchmark does not pass for the amp's own worst case.
-fn time_blocks(controls: Controls, x: &[f32], rate: u32, block: usize, passes: usize) -> Vec<f64> {
-    let mut amp = Amp::new(rate as f32);
-    amp.set_controls(controls);
+fn time_blocks<F: FnMut(&mut [f32])>(
+    new: impl Fn() -> F,
+    x: &[f32],
+    block: usize,
+    passes: usize,
+) -> Vec<f64> {
     let mut times = vec![f64::INFINITY; x.len().div_ceil(block)];
     for _ in 0..passes {
-        amp.reset();
+        let mut process = new();
         let mut buf = x.to_vec();
         for (t, b) in times.iter_mut().zip(buf.chunks_mut(block)) {
             let start = Instant::now();
-            amp.process(b);
+            process(b);
             *t = t.min(start.elapsed().as_secs_f64() * 1e6);
         }
         std::hint::black_box(&buf);
@@ -45,7 +48,6 @@ fn time_blocks(controls: Controls, x: &[f32], rate: u32, block: usize, passes: u
 /// The worst block's share of the budget, in percent, with Gain and Master at 10: 5 s of `di` at
 /// 48 kHz in blocks of 128, best of 3 passes.
 pub fn worst_percent(archetype: Archetype, channel: Channel, di: &[f32], from: u32) -> f64 {
-    let (rate, block) = (48_000, 128);
     let controls = Controls {
         archetype,
         channel,
@@ -53,7 +55,22 @@ pub fn worst_percent(archetype: Archetype, channel: Channel, di: &[f32], from: u
         master: 1.0,
         ..Controls::default()
     };
-    let times = time_blocks(controls, &at_rate(di, from, rate, 5.0), rate, block, 3);
+    worst_percent_of(|| amp(controls, WORST_RATE), di, from)
+}
+
+const WORST_RATE: u32 = 48_000;
+
+fn amp(controls: Controls, rate: u32) -> impl FnMut(&mut [f32]) {
+    let mut amp = Amp::new(rate as f32);
+    amp.set_controls(controls);
+    amp.reset();
+    move |block: &mut [f32]| amp.process(block)
+}
+
+/// The same for any unit made to run at 48 kHz.
+pub fn worst_percent_of<F: FnMut(&mut [f32])>(new: impl Fn() -> F, di: &[f32], from: u32) -> f64 {
+    let (rate, block) = (WORST_RATE, 128);
+    let times = time_blocks(new, &at_rate(di, from, rate, 5.0), block, 3);
     100.0 * times[times.len() - 1] / (block as f64 / rate as f64 * 1e6)
 }
 
@@ -89,7 +106,7 @@ pub fn run(
                 input_db,
                 ..Controls::default()
             };
-            let t = time_blocks(controls, &x, rate, block, passes);
+            let t = time_blocks(|| amp(controls, rate), &x, block, passes);
             let at = |q: f64| t[((t.len() - 1) as f64 * q) as usize];
             let mean = t.iter().sum::<f64>() / t.len() as f64;
             let max = t[t.len() - 1];

@@ -16,6 +16,7 @@ mod bench;
 mod benchmark;
 mod cab;
 mod cab_set;
+mod effects;
 mod fit;
 mod fit_set;
 mod probe;
@@ -129,6 +130,20 @@ enum Command {
         #[arg(required = true)]
         manifests: Vec<PathBuf>,
         /// Write the votes here (TSV: capture, channel or amp; vote; value).
+        #[arg(long)]
+        save: Option<PathBuf>,
+        /// A previous `--save`, to list the votes that moved.
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+    },
+    /// The same votes for the pedals and effects, shorter: against captures of the pedals and
+    /// against published measurements (docs/CALIBRATION.md, "The effects benchmark").
+    BenchmarkEffects {
+        /// The guitar DI for CPU.
+        di: PathBuf,
+        /// The pedals' captures: `type drive=0.5 tone=0.5 bass=0.5 level=0.5 : file.nam` per line.
+        captures: PathBuf,
+        /// Write the votes here (TSV: capture or effect; vote; value).
         #[arg(long)]
         save: Option<PathBuf>,
         /// A previous `--save`, to list the votes that moved.
@@ -692,6 +707,21 @@ fn main() -> Result<()> {
                 sets.push((stem(manifest), read_set(manifest)?));
             }
             benchmark::run(&sets, &x, rate, save.as_deref(), baseline.as_deref())
+        }
+        Command::BenchmarkEffects {
+            di,
+            captures,
+            save,
+            baseline,
+        } => {
+            let (x, rate) = read_mono(&di)?;
+            let text = std::fs::read_to_string(&captures)
+                .with_context(|| format!("reading {}", captures.display()))?;
+            let dir = captures.parent().unwrap_or(Path::new("."));
+            let captures = effects::parse(&text, dir, |name| {
+                OdType::from_str(name, true).ok().map(Into::into)
+            })?;
+            effects::run(&captures, &x, rate, save.as_deref(), baseline.as_deref())
         }
         Command::ScoreCab {
             manifests,

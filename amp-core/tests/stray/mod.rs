@@ -1,6 +1,10 @@
-//! The measurement of `aliasing.rs`, shared with `amp-cli benchmark`.
+//! The measurement of `aliasing.rs`, shared with `amp-cli benchmark` and `benchmark-effects`.
 
-use amp_core::{Amp, Archetype, Channel, Controls, Oversampling, Speaker};
+use amp_core::{
+    Amp, Archetype, Channel, Controls, Delay, DelayControls, DelayKind, Factor, Modulation,
+    ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Oversampling, Pedal,
+    Reverb, ReverbControls, ReverbKind, Speaker,
+};
 use std::f64::consts::TAU;
 
 /// The most each choice may leave on each of [`NOTES`], in dB, with Gain and Master at 5. Close to
@@ -11,6 +15,10 @@ pub const LIMITS: [(Oversampling, [f64; 3]); 4] = [
     (Oversampling::High, [-75.0, -50.0, -38.0]),
     (Oversampling::Hybrid, [-58.0, -43.0, -28.0]),
 ];
+
+/// The most an effect may leave far from the note at any host rate, in dB: they are not
+/// oversampled, and what they do on purpose stays close to it.
+pub const EFFECTS: f64 = -50.0;
 
 /// Low, middle and high on the neck, in Hz. Multiples of 10, so that they fit [`FRAME`].
 pub const NOTES: [f64; 3] = [220.0, 1320.0, 4190.0];
@@ -87,4 +95,60 @@ pub fn amp_stray_db(
     amp.set_quality(q);
     amp.reset();
     stray_db(rate, hz, STEADY, |block| amp.process(block))
+}
+
+pub fn pedal_stray_db(kind: OverdriveKind, drive: f32, rate: f32, q: Oversampling, hz: f64) -> f64 {
+    let mut pedal = Pedal::new(rate);
+    pedal.set_oversampling(Factor::for_quality(rate, q));
+    let controls = OverdriveControls {
+        on: true,
+        kind,
+        drive,
+        ..OverdriveControls::default()
+    };
+    pedal.set_controls(controls, 0.0);
+    pedal.reset();
+    stray_db(rate, hz, STEADY, |block| pedal.process(block))
+}
+
+pub type Effect = Box<dyn FnMut(&mut [f32])>;
+
+pub fn modulation(kind: ModulationKind, rate: f32) -> Effect {
+    let mut m = Modulation::new(rate);
+    m.set_controls(ModulationControls {
+        on: true,
+        kind,
+        rate_hz: 1.0,
+        ..ModulationControls::default()
+    });
+    m.reset();
+    Box::new(move |block| m.process(block))
+}
+
+pub fn delay(kind: DelayKind, rate: f32) -> Effect {
+    let mut d = Delay::new(rate);
+    d.set_controls(DelayControls {
+        on: true,
+        kind,
+        time_ms: 40.0,
+        ..DelayControls::default()
+    });
+    d.reset();
+    Box::new(move |block| d.process(block))
+}
+
+pub fn reverb(kind: ReverbKind, rate: f32) -> Effect {
+    let mut r = Reverb::new(rate);
+    r.set_controls(ReverbControls {
+        on: true,
+        kind,
+        ..ReverbControls::default()
+    });
+    r.reset();
+    Box::new(move |block| r.process(block))
+}
+
+/// Echoes and tails need longer to settle; sweeps move the note a little on purpose.
+pub fn effect_stray_db(effect: Effect, rate: f32, hz: f64) -> f64 {
+    stray_db(rate, hz, (1.5, 50.0 + 0.05 * hz), effect)
 }
