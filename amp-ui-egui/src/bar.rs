@@ -159,7 +159,7 @@ pub fn badge(ui: &Ui, button: &Response, ink: Color32) {
 
 /// A fader's track: shorter in a narrow window, so the bar's other controls keep their room.
 pub fn fader_width(ctx: &egui::Context) -> f32 {
-    (ctx.content_rect().width() - 926.0).clamp(72.0, 180.0)
+    (ctx.content_rect().width() - 962.0).clamp(72.0, 180.0)
 }
 
 /// What a [`fader`] did in this frame. A plugin turns it into the host's gestures; a change

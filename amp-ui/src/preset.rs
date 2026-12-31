@@ -616,7 +616,7 @@ impl Preset {
 
     /// From version 1, where Mix was the gain of the effect over a whole dry signal (squared on
     /// the reverb) and only the detune read a modulation's: the same sound with Mix as a share.
-    fn upgrade(&mut self) {
+    pub fn upgrade(&mut self) {
         if self.version >= 2 {
             return;
         }
@@ -819,6 +819,14 @@ pub struct Bank {
 }
 
 impl Bank {
+    /// The bank in `dir` as it is, `None` if there is no file.
+    pub fn read(dir: &Path, bank: usize) -> std::io::Result<Option<Self>> {
+        match std::fs::read_to_string(dir.join(bank_file(bank))) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            text => Ok(Some(serde_json::from_str(&text?)?)),
+        }
+    }
+
     /// The bank in `dir`, empty if there is none. A file that does not read (damaged, or from a
     /// newer version) is moved aside to `bank-x.json.bad` instead of being overwritten by the
     /// next save. Slots a newer version added are kept.
