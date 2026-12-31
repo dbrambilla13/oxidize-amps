@@ -2046,7 +2046,7 @@ Fixed names because the website always downloads from `releases/latest/download/
 Release with the **Pre-release** box. The workflow refuses a suffix without the box and the
 box without a suffix. GitHub marks it as a pre-release: `releases/latest`, and so the
 website and `install.sh --release`, stay on the latest stable version; the pre-release is
-downloaded from the Releases page. If GitHub's macOS runners do not start (the job stays
+downloaded from the site's releases page. If GitHub's macOS runners do not start (the job stays
 queued and gets cancelled), a pre-release can be published with the **Windows only** box: no
 Mac build, only the Windows zip and a line in the notes pointing to `install.sh` on main. A
 stable version always ships for both systems. For a build without a release, just run the
@@ -2079,7 +2079,10 @@ require touching it. The screenshot `site/rack.png` comes from the
 `WINIT_X11_SCALE_FACTOR=1.45` (under Xvfb `import -window root` is enough), cropped to the
 chain (the pointer away from it). `site/guide.html` is the guide for players (how the chain works, the levels, what each
 style emulates, in generic terms without brands): it is updated in the same PR as every
-change you can see or hear. The two pages share `style.css`.
+change you can see or hear. `site/releases.html` lists every
+release with its notes and direct downloads, pre-releases included and marked Beta, read from the same
+API when the page opens: nobody has to go to GitHub, and publishing needs no change here. The pages
+share `style.css`, and the home and the releases page share `releases.js`.
 For search engines: titles and texts target "free guitar amp sim" and its long-tail variants;
 `site/sitemap.xml` lists the indexable pages (add new ones); `site/og.png` is the link preview.
 `stats.html` stays out with its `noindex` tag, not in `robots.txt`, which would hide the tag.
