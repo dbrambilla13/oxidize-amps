@@ -965,7 +965,7 @@ fn version(ui: &mut Ui, updates: &mut Updates) {
             .button(RichText::new("Download").color(ACCENT))
             .on_hover_text("Opens the download page in your browser");
         if download.clicked() {
-            amp_ir::reveal(release.page());
+            amp_ir::reveal(amp_ir::update::DOWNLOADS);
         }
     });
     ui.add_space(4.0);

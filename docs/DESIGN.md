@@ -2120,7 +2120,8 @@ redirect changes (the answer needs `tag_name`, `prerelease`, `html_url` and `bod
 `curl` runs as a child process: a thread of ours could outlive the plugin's unloading and crash the
 host, and an HTTP crate would bring TLS into the build. The answer, the time and the two choices (check
 at all, include pre-releases; on and off by default) are in `Music/Oxidize Amps/updates.json`, shared
-by the plugin and the app. The dot on the gear is white; red and amber stay for the audio and win over it.
+by the plugin and the app. **Download** opens the site's releases page. The dot on
+the gear is white; red and amber stay for the audio and win over it.
 
 ## Plan
 
