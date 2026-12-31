@@ -32,7 +32,7 @@ use rotary::Rotary;
 pub const RATE_HZ: (f32, f32) = (0.1, 10.0);
 pub const DEFAULT_RATE_HZ: f32 = 0.8;
 /// The horn's two speeds, in Hz: 48 and 400 rpm.
-const ROTARY_HZ: (f32, f32) = (0.8, 6.7);
+const ROTARY_HZ: (f32, f32) = (0.8, 400.0 / 60.0);
 const SMOOTH_MS: f32 = 20.0;
 /// Fade when the type changes, in ms.
 const FADE_MS: f32 = 10.0;
@@ -90,6 +90,8 @@ pub struct ModulationControls {
     /// The original's switch: the flanger's Filter Matrix, the phaser's Script, the vibe's
     /// Vibrato, the rotary's Fast.
     pub switch: bool,
+    /// The flanger's sum: upside down, as the Mistress has it, or in phase.
+    pub invert: bool,
     /// The vibe's Volume.
     pub volume: f32,
 }
@@ -104,6 +106,7 @@ impl Default for ModulationControls {
             tone: 0.6,
             mix: 0.5,
             switch: false,
+            invert: false,
             volume: 1.0,
         }
     }
@@ -209,8 +212,10 @@ struct Resonance {
 }
 
 impl Resonance {
-    fn resize(&mut self, sample_rate: f32) {
-        self.high_pass.set(LOOP_HIGH_PASS_HZ, sample_rate);
+    fn new(sample_rate: f32) -> Self {
+        let mut r = Self::default();
+        r.high_pass.set(LOOP_HIGH_PASS_HZ, sample_rate);
+        r
     }
 
     fn clear(&mut self) {
@@ -219,15 +224,23 @@ impl Resonance {
     }
 
     /// Runs `effect` in the loop. Returns the wet signal and the level for the sum with the dry.
+    /// `sign` −1 turns the effect upside down, in the sum and in the loop: the resonances stay on
+    /// the peaks.
     #[inline]
-    fn process(&mut self, x: f32, amount: f32, effect: impl FnOnce(f32) -> f32) -> (f32, f32) {
+    fn process(
+        &mut self,
+        x: f32,
+        amount: f32,
+        sign: f32,
+        effect: impl FnOnce(f32) -> f32,
+    ) -> (f32, f32) {
         // Only what is fed back is soft-clipped: it bounds the loop and leaves the input clean.
-        let back = amount * self.fed_back;
+        let back = sign * amount * self.fed_back;
         let y = effect(x + back);
         self.fed_back = self.high_pass.high(y).tanh();
         // With `back` in the sum too the notches stay full at any amount: the dry side of the sum
         // is then the same signal that enters the effect.
-        (y + back, (1.0 - amount * amount).sqrt())
+        (sign * y + back, (1.0 - amount * amount).sqrt())
     }
 }
 
@@ -246,6 +259,8 @@ pub struct Modulation {
     mix: Smoothed,
     /// 1 with the flanger's sweep stopped, 0 sweeping.
     held: Smoothed,
+    /// The flanger's sign, 1 or −1.
+    sign: Smoothed,
     /// As a gain.
     volume: Smoothed,
     /// 1 on, 0 off.
@@ -258,6 +273,15 @@ pub struct Modulation {
     detune: Detune,
     vibe: Vibe,
     rotary: Rotary,
+    /// In a stereo block, which side this is.
+    side: Option<Place>,
+}
+
+/// A side of a stereo block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Left,
+    Right,
 }
 
 impl Modulation {
@@ -276,15 +300,17 @@ impl Modulation {
             color: s(c.tone),
             mix: s(c.mix),
             held: s(0.0),
+            sign: s(1.0),
             volume: s(c.volume),
             amount: s(0.0),
             phase: 0.0,
-            chorus: Chorus::default(),
-            flanger: Flanger::default(),
+            chorus: Chorus::new(sample_rate),
+            flanger: Flanger::new(sample_rate),
             phaser: Phaser::default(),
             detune: Detune::default(),
             vibe: Vibe::default(),
             rotary: Rotary::new(),
+            side: None,
         };
         m.set_sample_rate(sample_rate);
         m
@@ -297,8 +323,8 @@ impl Modulation {
             s.set_time(SMOOTH_MS, sample_rate);
         }
         self.fade.set_time(FADE_MS, sample_rate);
-        self.chorus.resize(sample_rate);
-        self.flanger.resize(sample_rate);
+        self.chorus = Chorus::new(sample_rate);
+        self.flanger = Flanger::new(sample_rate);
         self.phaser.resize(sample_rate);
         self.detune.resize(sample_rate);
         self.vibe.resize(sample_rate);
@@ -321,6 +347,7 @@ impl Modulation {
         self.color.set_target(c.tone);
         self.mix.set_target(c.mix);
         self.held.set_target(if c.switch { 1.0 } else { 0.0 });
+        self.sign.set_target(if c.invert { -1.0 } else { 1.0 });
         // Squared: an audio-taper pot, near enough.
         self.volume.set_target(c.volume * c.volume);
         self.amount.set_target(if c.on { 1.0 } else { 0.0 });
@@ -341,13 +368,14 @@ impl Modulation {
         self.clear();
     }
 
-    fn knobs(&mut self) -> [&mut Smoothed; 7] {
+    fn knobs(&mut self) -> [&mut Smoothed; 8] {
         [
             &mut self.rate,
             &mut self.depth,
             &mut self.color,
             &mut self.mix,
             &mut self.held,
+            &mut self.sign,
             &mut self.volume,
             &mut self.amount,
         ]
@@ -362,8 +390,39 @@ impl Modulation {
         self.rotary.clear();
     }
 
-    /// Process a block in place. Real-time safe.
+    /// Process a mono block in place. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
+        self.run(block, None);
+    }
+
+    /// Process a stereo block in place, a side with each of the two; both must have had the same
+    /// controls and resets. Real-time safe.
+    pub fn process_stereo([l, r]: &mut [Self; 2], left: &mut [f32], right: &mut [f32]) {
+        l.run(left, Some(Place::Left));
+        r.run(right, Some(Place::Right));
+    }
+
+    /// How far the right side's sweep runs ahead of the left's: opposite ways where that widens
+    /// most (a voice above the note against one below; one side loud while the other is quiet),
+    /// a quarter turn where the sweep moves notches.
+    #[inline]
+    fn ahead(&self) -> f32 {
+        match (self.side, self.active) {
+            (Some(Place::Right), ModulationKind::Chorus | ModulationKind::Tremolo) => 0.5,
+            (Some(Place::Right), _) => 0.25,
+            _ => 0.0,
+        }
+    }
+
+    fn run(&mut self, block: &mut [f32], side: Option<Place>) {
+        if self.side != side {
+            self.side = side;
+            self.rotary.set_side(match side {
+                None => 0.0,
+                Some(Place::Left) => -1.0,
+                Some(Place::Right) => 1.0,
+            });
+        }
         for sample in block.iter_mut() {
             // A new type starts once the old one has faded out, with an empty line.
             if self.active != self.controls.kind && self.fade.current() < 1e-4 {
@@ -378,6 +437,7 @@ impl Modulation {
             };
             let mix = self.mix.next_value();
             let held = self.held.next_value();
+            let sign = self.sign.next_value();
             let volume = self.volume.next_value();
             let amount = self.amount.next_value() * self.fade.next_value();
             if amount < 1e-4 && self.amount.target() == 0.0 {
@@ -390,12 +450,12 @@ impl Modulation {
             }
             self.idle = false;
             self.phase = (self.phase + k.rate / self.sample_rate).fract();
-            let (x, phase) = (*sample, self.phase);
+            let (x, phase) = (*sample, (self.phase + self.ahead()).fract());
             let (wet, level) = match self.active {
                 ModulationKind::Chorus => (self.chorus.process(x, phase, k), 1.0),
-                ModulationKind::Flanger => self.flanger.process(x, phase, held, k),
+                ModulationKind::Flanger => self.flanger.process(x, phase, held, sign, k),
                 ModulationKind::Phaser => self.phaser.process(x, phase, k),
-                ModulationKind::Detune => (self.detune.process(x, k), 1.0),
+                ModulationKind::Detune => (self.detune.process(x, side, k), 1.0),
                 ModulationKind::Tremolo => (tremolo(x, phase, k), 1.0),
                 ModulationKind::Vibe => (self.vibe.process(x, phase, k), 1.0),
                 ModulationKind::Rotary => (self.rotary.process(x, k), 1.0),
@@ -703,15 +763,15 @@ mod tests {
     #[test]
     fn controls_the_original_lacks_do_nothing() {
         use ModulationKind::*;
-        // Rate, depth, color, mix, switch, volume: which ones each type has.
+        // Rate, depth, color, mix, switch, volume, invert: which ones each type has.
         let has = |kind| match kind {
-            Chorus => [true, true, false, true, false, false],
-            Flanger => [true, true, true, true, true, false],
-            Phaser => [true, false, false, true, true, false],
-            Detune => [false, true, true, true, false, false],
-            Tremolo => [true, true, false, false, false, false],
-            Vibe => [true, true, false, false, true, true],
-            Rotary => [false, false, true, false, true, false],
+            Chorus => [true, true, false, true, false, false, false],
+            Flanger => [true, true, true, true, true, false, true],
+            Phaser => [true, false, false, true, true, false, false],
+            Detune => [false, true, true, true, false, false, false],
+            Tremolo => [true, true, false, false, false, false, false],
+            Vibe => [true, true, false, false, true, true, false],
+            Rotary => [false, false, true, false, true, false, false],
         };
         let x = tone(24_000);
         for kind in ModulationKind::ALL {
@@ -726,6 +786,7 @@ mod tests {
                 ModulationControls { mix: 0.9, ..c },
                 ModulationControls { switch: true, ..c },
                 ModulationControls { volume: 0.5, ..c },
+                ModulationControls { invert: true, ..c },
             ];
             let y = run(c, &x);
             for (i, (other, has)) in changed.into_iter().zip(has(kind)).enumerate() {
@@ -767,6 +828,35 @@ mod tests {
         m.process(&mut y);
         assert_eq!(m.active, ModulationKind::Flanger);
         assert!(y.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn stereo_sides_move_apart_and_survive_the_sum_to_mono() {
+        let x = sine(440.0, 96_000);
+        for kind in ModulationKind::ALL {
+            let c = ModulationControls {
+                on: true,
+                kind,
+                rate_hz: 3.0,
+                depth: 0.3,
+                ..Default::default()
+            };
+            let mut pair = [(); 2].map(|()| Modulation::new(SR));
+            for m in &mut pair {
+                m.set_controls(c);
+                m.reset();
+            }
+            let (mut l, mut r) = (x.clone(), x.clone());
+            Modulation::process_stereo(&mut pair, &mut l, &mut r);
+            let half = |sign: f32| -> Vec<f32> {
+                let sides = l.iter().zip(&r).skip(9_600);
+                sides.map(|(l, r)| 0.5 * (l + sign * r)).collect()
+            };
+            let (middle, side) = (rms(&half(1.0)), rms(&half(-1.0)));
+            assert!(side > 0.05 * middle, "{kind:?} is as narrow as mono");
+            let db = 20.0 * (middle / rms(&run(c, &x)[9_600..])).log10();
+            assert!(db.abs() < 4.0, "{kind:?}: {db} dB in mono");
+        }
     }
 
     #[test]

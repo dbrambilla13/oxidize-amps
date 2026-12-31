@@ -482,6 +482,8 @@ pub struct Delay {
     pub feedback: f32,
     pub tone: f32,
     pub mix: f32,
+    pub heads: [bool; 3],
+    pub ping_pong: bool,
 }
 
 /// The modulation block's kind, as saved.
@@ -537,6 +539,7 @@ pub struct ModSettings {
     pub tone: f32,
     pub mix: f32,
     pub switch: bool,
+    pub invert: bool,
     pub volume: f32,
 }
 
@@ -551,6 +554,7 @@ impl Default for ModSettings {
             tone: d.tone * 10.0,
             mix: d.mix * 10.0,
             switch: d.switch,
+            invert: d.invert,
             volume: d.volume * 10.0,
         }
     }
@@ -577,6 +581,8 @@ impl Default for Delay {
             feedback: d.feedback * 10.0,
             tone: d.tone * 10.0,
             mix: d.mix * 10.0,
+            heads: d.heads,
+            ping_pong: d.ping_pong,
         }
     }
 }
@@ -1209,6 +1215,8 @@ impl Amp {
                     feedback: d.feedback / 10.0,
                     tone: d.tone / 10.0,
                     mix: d.mix / 10.0,
+                    heads: d.heads,
+                    ping_pong: d.ping_pong,
                 }
             }),
             modulations: std::array::from_fn(|i| {
@@ -1221,6 +1229,7 @@ impl Amp {
                     tone: m.tone / 10.0,
                     mix: m.mix / 10.0,
                     switch: m.switch,
+                    invert: m.invert,
                     volume: m.volume / 10.0,
                 }
             }),

@@ -1,6 +1,7 @@
 //! Overdrive pedals in front of the amp: one circuit shape that covers four classic pedals
 //! (public schematics, typical values). The TS808 drawing below is the core; the others change
-//! its values and add what they have around it (see [`OverdriveKind`]).
+//! its values and add what they have around it (see [`OverdriveKind`]). The Gold Horse and
+//! the Mid Booster have circuits of their own ([`gold`], [`spectrum`]).
 //!
 //! ```text
 //!            ┌──── Rdrive (51k + 1M log) ∥ 51 pF ∥ 1N914 × 2 ──────┐
@@ -20,9 +21,14 @@
 //! corner the Tone knob moves, from dark to open, then a fixed top pole. The Level pot is close
 //! to linear. The op-amp swings at most ±4.5 V on its 9 V supply.
 
+mod gold;
+mod spectrum;
+
 use std::f64::consts::TAU;
 
 use crate::compressor::CompressorValues;
+use gold::Gold;
+use spectrum::Spectrum;
 
 /// Thermal voltage at room temperature.
 const VT: f64 = 0.02585;
@@ -44,16 +50,21 @@ pub enum ToneShape {
         pot: f64,
         r_b: f64,
     },
-    /// A single-band peak EQ (a peaking biquad) whose centre Tone sweeps from `low` to `high`,
-    /// as a linear pot in an RC filter does; Drive sets its height, 0 to `max_db`.
-    Peak {
-        low: f64,
-        high: f64,
-        q: f64,
-        max_db: f64,
-    },
+    /// The Super Drive's stage around the second op-amp (see [`ActiveTone`]).
+    Active,
     /// An active Baxandall stage with Bass and Treble, flat with both at noon (see [`Baxandall`]).
     Baxandall,
+}
+
+/// Whose circuit runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Circuit {
+    /// The drawing above, with the other values here.
+    Common,
+    /// The Gold Horse's own, with its own values ([`gold`]).
+    Gold,
+    /// The Mid Booster's own, with its own values ([`spectrum`]).
+    Spectrum,
 }
 
 /// Component values.
@@ -61,11 +72,9 @@ pub enum ToneShape {
 pub struct OverdriveValues {
     /// Gain of a clean stage before the op-amp (1 for none).
     pub pre_gain: f64,
-    /// Resistor and capacitor from the inverting input to the bias, and a pot in series that
-    /// the Drive knob turns down (0 for none).
+    /// Resistor and capacitor from the inverting input to the bias.
     pub r_ground: f64,
     pub c_ground: f64,
-    pub pot_ground: f64,
     /// Fixed resistor in series with the drive pot, the pot, and the capacitor across them.
     pub r_drive: f64,
     pub pot_drive: f64,
@@ -80,23 +89,16 @@ pub struct OverdriveValues {
     pub diodes_down: f64,
     /// Half the op-amp's swing.
     pub rail: f64,
-    /// Diodes to ground after the op-amp, through a series resistor: saturation current (0 for
-    /// none), emission coefficient and resistor.
-    pub shunt_is: f64,
-    pub shunt_n: f64,
-    pub shunt_r: f64,
-    /// Clean guitar summed after the clipping: its gain with Drive at 0 (falling to 0 at 10),
-    /// and a fixed amount of bass below `bass_hz`.
-    pub clean: f64,
-    pub bass_feed: f64,
-    pub bass_hz: f64,
     pub tone: ToneShape,
-    /// A fixed low-pass after the tone control.
+    /// Fixed low-passes after the tone control (the second infinite for none).
     pub top_hz: f64,
-    /// Coupling high-pass at the input.
+    pub top2_hz: f64,
+    /// Coupling high-passes at the input and after the tone control (0 for none).
     pub input_hp: f64,
+    pub output_hp: f64,
     /// Output level at full Level, as a gain.
     pub level_max: f64,
+    pub circuit: Circuit,
 }
 
 impl OverdriveValues {
@@ -107,7 +109,6 @@ impl OverdriveValues {
         pre_gain: 1.0,
         r_ground: 4.7e3,
         c_ground: 56e-9,
-        pot_ground: 0.0,
         r_drive: 51e3,
         pot_drive: 1e6,
         c_feedback: 51e-12,
@@ -117,89 +118,68 @@ impl OverdriveValues {
         diodes_up: 1.0,
         diodes_down: 1.0,
         rail: 4.5,
-        shunt_is: 0.0,
-        shunt_n: 1.0,
-        shunt_r: 1.0,
-        clean: 0.0,
-        bass_feed: 0.0,
-        bass_hz: 100.0,
         tone: ToneShape::LowPass {
             low: 850.0,
             high: 2_500.0,
             taper: 2.0,
         },
         top_hz: 18_500.0,
+        top2_hz: f64::INFINITY,
         input_hp: 20.0,
+        output_hp: 0.0,
         level_max: 1.15,
+        circuit: Circuit::Common,
     };
 
-    /// Reference: Boss SD-1. The TS808's clipping stage with a bigger drive pot (1M audio, 33k
-    /// fixed), 100 pF across it, 47 nF to ground (720 Hz) and three diodes, two one way and one
-    /// the other: the asymmetry adds even harmonics. Brighter tone range than the TS. Values
-    /// are typical; the level is set for the same loudness as the green pedal at noon.
+    /// Reference: Boss SD-1. The TS808's clipping stage with 33k fixed, 47 nF to ground (720 Hz)
+    /// and three diodes, two one way and one the other: the asymmetry adds even harmonics. Then
+    /// its own active tone stage. The rest is fitted to 21 NAM captures of one unit (Drive at
+    /// seven positions, Tone at three), from −60 to −3 dBFS. They show far less gain at full Drive
+    /// than the schematic's 1M pot gives (12 dB) and less deep bass. The level is set for the
+    /// same loudness as the green pedal at noon.
     pub const SD1: Self = Self {
         c_ground: 47e-9,
         r_drive: 33e3,
-        c_feedback: 100e-12,
+        pot_drive: 204e3,
+        c_feedback: 87e-12,
+        drive_audio: false,
+        diode_is: 8.7e-9,
+        diode_n: 1.725,
         diodes_up: 2.0,
-        diodes_down: 1.0,
-        tone: ToneShape::LowPass {
-            low: 1_000.0,
-            high: 3_500.0,
-            taper: 1.5,
-        },
-        input_hp: 7.0,
-        level_max: 0.82,
+        diodes_down: 0.78,
+        tone: ToneShape::Active,
+        top_hz: 20_000.0,
+        input_hp: 83.0,
+        output_hp: 51.0,
+        level_max: 1.197,
         ..Self::TS808
     };
 
-    /// Reference: Klon Centaur. A non-inverting gain stage of 1 + 422k / (17k + 100k pot):
-    /// 4.6 to 26 in the mids, with 82 nF to ground and 390 pF across the feedback (a hump near
-    /// 1 kHz), clipping on its ±4.5 V rails; then germanium diodes to ground through 1k. The
-    /// second gang of the gain pot sums clean guitar back in, less as the gain goes up, and a
-    /// fixed clean path keeps the bass below about 100 Hz. Treble is an active shelf from
-    /// 408 Hz, −8 to +18 dB (10k pot between 4.7k and 1.8k). The later stages run on 18 V, so
-    /// the clean sum does not clip. Values from public analyses; the summing gains are typical.
+    /// Reference: Klon Centaur, a circuit of its own in [`gold`].
     pub const KLON: Self = Self {
-        r_ground: 17e3,
-        c_ground: 82e-9,
-        pot_ground: 100e3,
-        r_drive: 422e3,
-        pot_drive: 0.0,
-        c_feedback: 390e-12,
-        drive_audio: false,
-        diode_is: 0.0,
-        shunt_is: 2e-7,
-        shunt_n: 1.3,
-        shunt_r: 1e3,
-        clean: 1.0,
-        bass_feed: 1.0,
-        bass_hz: 106.0,
-        tone: ToneShape::Shelf {
-            hz: 408.0,
-            r_a: 4.7e3,
-            pot: 10e3,
-            r_b: 1.8e3,
-        },
-        top_hz: 3_000.0,
-        input_hp: 1.5,
-        level_max: 1.19,
+        circuit: Circuit::Gold,
         ..Self::TS808
     };
 
     /// Reference: Xotic BB Preamp. A transistor stage (about ×3) before an op-amp clipping
-    /// stage like the TS808's, but with 100 nF to ground (fuller bass), 51 pF across the
-    /// feedback and two diodes in series each way (more headroom, symmetric), then an active
-    /// Bass and Treble of ±15 dB. Values are typical.
+    /// stage like the TS808's, but with 90 nF to ground (fuller bass) and symmetric, then an
+    /// active Bass and Treble of ±15 dB. Gain, diodes and the two low-passes are fitted to a NAM
+    /// capture with every knob at noon and to a second one of the same unit; they clip at one
+    /// diode each way. The range of Drive away from noon is ours.
     pub const BB: Self = Self {
-        pre_gain: 3.0,
-        c_ground: 100e-9,
+        pre_gain: 2.65,
+        c_ground: 89e-9,
         r_drive: 33e3,
-        diodes_up: 2.0,
-        diodes_down: 2.0,
+        pot_drive: 2.2e6,
+        c_feedback: 64e-12,
+        diode_is: 1.6e-9,
+        diode_n: 2.1,
         tone: ToneShape::Baxandall,
-        top_hz: 10_000.0,
-        level_max: 0.35,
+        top_hz: 4_800.0,
+        top2_hz: 3_200.0,
+        input_hp: 57.0,
+        output_hp: 8.0,
+        level_max: 0.528,
         ..Self::TS808
     };
 
@@ -250,25 +230,9 @@ impl OverdriveValues {
         ..Self::CLEAN
     };
 
-    /// Reference: Boss SP-1 Spectrum, a single-band mid boost, as a function: a unity stage and
-    /// a peaking EQ. Tone sweeps the centre with the original's 100k linear pot and 3.3 nF,
-    /// 440 Hz to 4.8 kHz and 800 Hz at noon; Drive raises it from 0 to +15 dB (Q 1.2, ours).
-    /// Level at noon is unity, so Drive 0 leaves the guitar as it was.
+    /// Reference: Boss SP-1 Spectrum, a circuit of its own in [`spectrum`].
     pub const MID: Self = Self {
-        r_ground: 1e3,
-        c_ground: 10e-6,
-        r_drive: 1.0,
-        pot_drive: 0.0,
-        diode_is: 0.0,
-        tone: ToneShape::Peak {
-            low: 440.0,
-            high: 4_800.0,
-            q: 1.2,
-            max_db: 15.0,
-        },
-        top_hz: 20_000.0,
-        input_hp: 5.0,
-        level_max: 2.0,
+        circuit: Circuit::Spectrum,
         ..Self::TS808
     };
 
@@ -460,39 +424,24 @@ fn diodes(v: f64, is: f64, nvt: f64, up: f64, down: f64) -> (f64, f64) {
     (is * (eu - ed), is * (eu / (up * nvt) + ed / (down * nvt)))
 }
 
-/// A peaking EQ, direct form I (RBJ cookbook); the identity at 0 dB.
-#[derive(Debug, Clone, Copy, Default)]
-struct Peaking {
-    b: [f64; 3],
-    a: [f64; 2],
-    x: [f64; 2],
-    y: [f64; 2],
+/// Voltage on a pair of diodes to ground, fed from `v` through `r`. `last` is the last sample's.
+#[inline]
+fn shunt(v: f64, r: f64, is: f64, nvt: f64, last: f64) -> f64 {
+    let mut vs = last;
+    for _ in 0..MAX_ITER {
+        let (id, did) = diodes(vs, is, nvt, 1.0, 1.0);
+        let step = (((vs - v) / r + id) / (1.0 / r + did)).clamp(-0.2, 0.2);
+        vs -= step;
+        if step.abs() < TOL {
+            break;
+        }
+    }
+    vs
 }
 
-impl Peaking {
-    fn set(&mut self, hz: f64, q: f64, db: f64, sample_rate: f64) {
-        let amp = 10f64.powf(db / 40.0);
-        let w = TAU * hz / sample_rate;
-        let alpha = w.sin() / (2.0 * q);
-        let cos = w.cos();
-        let a0 = 1.0 + alpha / amp;
-        self.b = [
-            (1.0 + alpha * amp) / a0,
-            -2.0 * cos / a0,
-            (1.0 - alpha * amp) / a0,
-        ];
-        self.a = [-2.0 * cos / a0, (1.0 - alpha / amp) / a0];
-    }
-
-    #[inline]
-    fn process(&mut self, x: f64) -> f64 {
-        let y = self.b[0] * x + self.b[1] * self.x[0] + self.b[2] * self.x[1]
-            - self.a[0] * self.y[0]
-            - self.a[1] * self.y[1];
-        self.x = [x, self.x[0]];
-        self.y = [y, self.y[0]];
-        y
-    }
+/// An audio pot's curve: about 10% at noon.
+fn audio_taper(knob: f64) -> f64 {
+    (100f64.powf(knob) - 1.0) / 99.0
 }
 
 /// A resistor and a capacitor in series, trapezoidal: `i = g (v − e)`.
@@ -534,6 +483,12 @@ impl ShuntedRc {
     #[inline]
     fn e(&self) -> f64 {
         self.r * self.h
+    }
+
+    /// Current with `v` across the whole branch.
+    #[inline]
+    fn current(&self, v: f64) -> f64 {
+        self.g * (v - self.e())
     }
 
     #[inline]
@@ -600,6 +555,70 @@ impl Baxandall {
     }
 }
 
+/// The Super Drive's tone stage: 10k into 18 nF at the op-amp's `+` input, 10k ∥ 10 nF from its
+/// output to `−`, and a 20k pot between the two inputs whose wiper goes to ground through 470 Ω
+/// and 27 nF. Towards `+` that takes highs from the input, towards `−` from the feedback: a cut
+/// or a boost. The parts are the schematic's; the S curve of the pot is fitted to captures of
+/// two pedals (Tone at three and at eight positions).
+#[derive(Debug, Clone, Copy, Default)]
+struct ActiveTone {
+    /// Conductances of the capacitors, and their history currents.
+    g_in: f64,
+    h_in: f64,
+    g_feedback: f64,
+    h_feedback: f64,
+    wiper: SeriesRc,
+    /// The pot's two sides, as conductances, and the voltage at the wiper per volt at the inputs.
+    to_plus: f64,
+    to_minus: f64,
+    share: f64,
+}
+
+impl ActiveTone {
+    const R_IN: f64 = 10e3;
+    const C_IN: f64 = 18e-9;
+    const POT: f64 = 20e3;
+    const CURVE: f64 = 3.2;
+    const R_WIPER: f64 = 470.0;
+    const C_WIPER: f64 = 27e-9;
+    const R_FEEDBACK: f64 = 10e3;
+    const C_FEEDBACK: f64 = 10e-9;
+
+    fn set(&mut self, tone: f64, t: f64) {
+        let (up, down) = (tone.powf(Self::CURVE), (1.0 - tone).powf(Self::CURVE));
+        let turn = up / (up + down);
+        self.g_in = 2.0 * Self::C_IN / t;
+        self.g_feedback = 2.0 * Self::C_FEEDBACK / t;
+        self.wiper.set(Self::R_WIPER, t / (2.0 * Self::C_WIPER));
+        // 1 Ω keeps the end stops finite.
+        self.to_plus = 1.0 / (1.0 + Self::POT * turn);
+        self.to_minus = 1.0 / (1.0 + Self::POT * (1.0 - turn));
+        let pot = self.to_plus + self.to_minus;
+        self.share = pot / (pot + self.wiper.g);
+    }
+
+    #[inline]
+    fn process(&mut self, x: f64) -> f64 {
+        // Both inputs sit at `v`; the wiper at `share · v + rest`.
+        let rest = (1.0 - self.share) * self.wiper.e;
+        let v = (x / Self::R_IN + self.h_in + self.to_plus * rest)
+            / (1.0 / Self::R_IN + self.g_in + self.to_plus * (1.0 - self.share));
+        let wiper = self.share * v + rest;
+        self.h_in = 2.0 * self.g_in * v - self.h_in;
+        self.wiper.step(wiper);
+        let across = (self.to_minus * (v - wiper) + self.h_feedback)
+            / (1.0 / Self::R_FEEDBACK + self.g_feedback);
+        self.h_feedback = 2.0 * self.g_feedback * across - self.h_feedback;
+        v + across
+    }
+
+    fn reset(&mut self) {
+        self.h_in = 0.0;
+        self.h_feedback = 0.0;
+        self.wiper.e = 0.0;
+    }
+}
+
 /// One-pole low-pass by the matched-pole method; cheap to retune.
 #[derive(Debug, Clone, Copy, Default)]
 struct OnePole {
@@ -628,18 +647,17 @@ pub struct Overdrive {
     // Feedback network: the voltage across it and the capacitor's history current.
     vf: f64,
     hf: f64,
-    // Voltage on the diodes to ground.
-    vs: f64,
     r_feedback: f64,
-    r_ground: f64,
-    clean: f64,
     shelf: f64,
-    peak: Peaking,
     baxandall: Baxandall,
+    active: ActiveTone,
     input_hp: OnePole,
     tone_lp: OnePole,
     top_lp: OnePole,
-    bass_lp: OnePole,
+    top2_lp: OnePole,
+    output_hp: OnePole,
+    gold: Gold,
+    spectrum: Spectrum,
     sample_rate: f64,
     level: f64,
 }
@@ -653,17 +671,17 @@ impl Overdrive {
             ig: 0.0,
             vf: 0.0,
             hf: 0.0,
-            vs: 0.0,
             r_feedback: values.r_drive,
-            r_ground: values.r_ground,
-            clean: 0.0,
             shelf: 0.0,
-            peak: Peaking::default(),
             baxandall: Baxandall::default(),
+            active: ActiveTone::default(),
             input_hp: OnePole::default(),
             tone_lp: OnePole::default(),
             top_lp: OnePole::default(),
-            bass_lp: OnePole::default(),
+            top2_lp: OnePole::default(),
+            output_hp: OnePole::default(),
+            gold: Gold::default(),
+            spectrum: Spectrum::default(),
             sample_rate,
             level: 1.0,
         };
@@ -682,7 +700,10 @@ impl Overdrive {
         self.sample_rate = sample_rate;
         self.input_hp.set(self.v.input_hp, sample_rate);
         self.top_lp.set(self.v.top_hz, sample_rate);
-        self.bass_lp.set(self.v.bass_hz, sample_rate);
+        self.top2_lp.set(self.v.top2_hz, sample_rate);
+        self.output_hp.set(self.v.output_hp, sample_rate);
+        self.gold.set_sample_rate(sample_rate);
+        self.spectrum.set_sample_rate(sample_rate);
         self.set_knobs(0.5, 0.5, 0.5, 1.0);
         self.reset();
     }
@@ -692,27 +713,31 @@ impl Overdrive {
         self.ig = 0.0;
         self.vf = 0.0;
         self.hf = 0.0;
-        self.vs = 0.0;
         self.input_hp.y = 0.0;
         self.tone_lp.y = 0.0;
-        self.peak.x = [0.0; 2];
-        self.peak.y = [0.0; 2];
         self.baxandall.reset();
+        self.active.reset();
         self.top_lp.y = 0.0;
-        self.bass_lp.y = 0.0;
+        self.top2_lp.y = 0.0;
+        self.output_hp.y = 0.0;
+        self.gold.reset();
+        self.spectrum.reset();
     }
 
     /// Set the knobs. Cheap: call it every few samples while they move.
     pub fn set_knobs(&mut self, drive: f64, tone: f64, bass: f64, level: f64) {
         let v = &self.v;
         let drive = drive.clamp(0.0, 1.0);
-        // Audio-taper pots: about 10% at noon.
-        let audio = |k: f64| (100f64.powf(k) - 1.0) / 99.0;
-        let turned = if v.drive_audio { audio(drive) } else { drive };
+        let turned = if v.drive_audio {
+            audio_taper(drive)
+        } else {
+            drive
+        };
         self.r_feedback = v.r_drive + v.pot_drive * turned;
-        self.r_ground = v.r_ground + v.pot_ground * (1.0 - turned);
-        self.clean = v.clean * (1.0 - drive);
         let tone = tone.clamp(0.0, 1.0);
+        let level = level.clamp(0.0, 1.0);
+        self.gold.set_knobs(drive, tone, level);
+        self.spectrum.set_knobs(drive, tone, level);
         match v.tone {
             ToneShape::LowPass { low, high, taper } => {
                 let corner = low * (high / low).powf(tone.powf(taper));
@@ -722,30 +747,27 @@ impl Overdrive {
                 self.tone_lp.set(hz, self.sample_rate);
                 self.shelf = (r_a + pot * tone) / (r_b + pot * (1.0 - tone));
             }
-            ToneShape::Peak {
-                low,
-                high,
-                q,
-                max_db,
-            } => {
-                let centre = 1.0 / ((1.0 - tone) / low + tone / high);
-                self.peak.set(centre, q, max_db * drive, self.sample_rate);
-            }
+            ToneShape::Active => self.active.set(tone, self.t),
             ToneShape::Baxandall => self.baxandall.set(bass.clamp(0.0, 1.0), tone, self.t),
         }
-        self.level = v.level_max * level.clamp(0.0, 1.0);
+        self.level = v.level_max * level;
     }
 
     /// Process one sample, in volts.
     #[inline]
     pub fn process(&mut self, vin: f64) -> f64 {
         let v = &self.v;
+        match v.circuit {
+            Circuit::Common => {}
+            Circuit::Gold => return self.gold.process(vin),
+            Circuit::Spectrum => return self.spectrum.process(vin),
+        }
         // The input's DC-blocking coupling.
         let x = (vin - self.input_hp.process(vin)) * v.pre_gain;
 
         // Ground leg, trapezoidal: i = (x − vc) / R, vc' = i / C.
         let k = self.t / (2.0 * v.c_ground);
-        let ig = (x - self.vc - k * self.ig) / (self.r_ground + k);
+        let ig = (x - self.vc - k * self.ig) / (v.r_ground + k);
         self.vc += k * (ig + self.ig);
         self.ig = ig;
 
@@ -773,38 +795,19 @@ impl Overdrive {
         self.hf = gc * vf + ic;
         self.vf = vf;
 
-        let mut clipped = (x + vf).clamp(-v.rail, v.rail);
-
-        // Diodes to ground through a resistor: (clipped − vs) / R = i_diodes(vs).
-        if v.shunt_is > 0.0 {
-            let nvt = v.shunt_n * VT;
-            let mut vs = self.vs;
-            for _ in 0..MAX_ITER {
-                let (id, did) = diodes(vs, v.shunt_is, nvt, 1.0, 1.0);
-                let f = (vs - clipped) / v.shunt_r + id;
-                let df = 1.0 / v.shunt_r + did;
-                let step = (f / df).clamp(-0.2, 0.2);
-                vs -= step;
-                if step.abs() < TOL {
-                    break;
-                }
-            }
-            self.vs = vs;
-            clipped = vs;
-        }
-
-        let summed = clipped + self.clean * x + v.bass_feed * self.bass_lp.process(x);
+        let clipped = (x + vf).clamp(-v.rail, v.rail);
 
         let toned = match v.tone {
-            ToneShape::LowPass { .. } => self.tone_lp.process(summed),
+            ToneShape::LowPass { .. } => self.tone_lp.process(clipped),
             ToneShape::Shelf { .. } => {
-                let lp = self.tone_lp.process(summed);
-                lp + self.shelf * (summed - lp)
+                let lp = self.tone_lp.process(clipped);
+                lp + self.shelf * (clipped - lp)
             }
-            ToneShape::Peak { .. } => self.peak.process(summed),
-            ToneShape::Baxandall => self.baxandall.process(summed),
+            ToneShape::Active => self.active.process(clipped),
+            ToneShape::Baxandall => self.baxandall.process(clipped),
         };
-        self.top_lp.process(toned) * self.level
+        let out = self.top2_lp.process(self.top_lp.process(toned));
+        (out - self.output_hp.process(out)) * self.level
     }
 }
 
@@ -909,6 +912,32 @@ mod tests {
         let out = run_kind(OverdriveKind::Yellow, 0.8, 1.0, 440.0, 0.3);
         let (h1, h2) = (harmonic(&out, 440.0, 1.0), harmonic(&out, 440.0, 2.0));
         assert!(h2 / h1 > 0.02, "second {:.4}", h2 / h1);
+    }
+
+    /// Its captures: Tone turns the balance of 3 kHz against 200 Hz by about 13 dB from 2 to 8.
+    #[test]
+    fn the_yellow_pedals_tone_goes_from_a_cut_to_a_boost() {
+        let tilt = |tone| {
+            let at = |hz| {
+                harmonic(
+                    &run_kind(OverdriveKind::Yellow, 0.0, tone, hz, 1e-3),
+                    hz,
+                    1.0,
+                )
+            };
+            20.0 * (at(3150.0) / at(200.0)).log10()
+        };
+        let range = tilt(0.8) - tilt(0.2);
+        assert!((8.0..16.0).contains(&range), "range {range:.1} dB");
+        assert!(tilt(0.0).is_finite() && tilt(1.0) > tilt(0.5));
+    }
+
+    /// The Gain pot shorts the drive's input at 0: a loud note stays clean.
+    #[test]
+    fn the_gold_pedal_is_clean_at_zero_gain() {
+        let out = run_kind(OverdriveKind::Gold, 0.0, 0.5, 440.0, 0.7);
+        let third = harmonic(&out, 440.0, 3.0) / harmonic(&out, 440.0, 1.0);
+        assert!(third < 1e-3, "third harmonic {third}");
     }
 
     #[test]
@@ -1035,19 +1064,37 @@ mod tests {
         );
     }
 
+    /// Balance, Spectrum and a note, then the dB of `spice/mid_booster.cir`.
     #[test]
-    fn the_mid_booster_peaks_where_tone_says_and_is_unity_at_zero() {
-        let at = |drive, tone, hz| gain(OverdriveKind::Mid, drive, tone, hz) / 2.0;
-        for hz in [100.0, 1_000.0, 5_000.0] {
-            let g = at(0.0, 0.5, hz);
-            assert!((0.9..1.1).contains(&g), "{hz} Hz at drive 0: {g:.2}");
+    fn the_mid_booster_matches_ngspice() {
+        for (balance, spectrum, db) in [
+            (0.0, 0.5, [-0.02, 0.33, 3.08, 3.60, 3.66, 2.46, 0.55]),
+            (0.5, 0.5, [0.19, 4.33, 15.16, 16.09, 16.11, 13.22, 4.03]),
+            (1.0, 0.0, [-7.37, 10.47, 7.49, 6.55, 5.77, 4.01, -1.39]),
+            (1.0, 0.5, [-7.65, 2.43, 17.34, 19.52, 20.07, 14.93, -0.64]),
+            (1.0, 1.0, [-7.39, -2.41, -1.27, -1.13, -0.99, -0.54, 21.63]),
+        ] {
+            let notes = [100.0, 440.0, 850.0, 900.0, 950.0, 1_100.0, 4_800.0];
+            for (hz, want) in notes.into_iter().zip(db) {
+                let g = gain(OverdriveKind::Mid, balance, spectrum, hz) / 2.0;
+                let off = 20.0 * g.log10() - want;
+                assert!(off.abs() < 0.3, "{balance} {spectrum} {hz} Hz: {off:.2} dB");
+            }
         }
-        // +15 dB is x5.6 at the centre: 440, 806 and 4800 Hz.
-        for (tone, hz) in [(0.0, 440.0), (0.5, 806.0), (1.0, 4_800.0)] {
-            let g = at(1.0, tone, hz);
-            assert!((5.0..6.0).contains(&g), "{hz} Hz: {g:.2}");
+        // Hard notes on the peak: the op-amp reaches its supply on one side first.
+        for (balance, volts, want) in [
+            (1.0, 0.5, [1.855, 0.333, 0.170]),
+            (0.5, 0.5, [2.153, 0.240, 0.110]),
+        ] {
+            let out = run_kind(OverdriveKind::Mid, balance, 0.5, 880.0, volts);
+            for (h, want) in [1.0, 2.0, 3.0].into_iter().zip(want) {
+                let v = harmonic(&out, 880.0, h) / 2.0;
+                assert!(
+                    (v - want).abs() < 0.02,
+                    "harmonic {h}: {v:.3} V, want {want}"
+                );
+            }
         }
-        assert!(at(1.0, 0.5, 80.0) < 1.5 && at(1.0, 0.5, 8_000.0) < 1.5);
     }
 
     /// Against captures of the EP Booster (its flat and "vintage" settings).

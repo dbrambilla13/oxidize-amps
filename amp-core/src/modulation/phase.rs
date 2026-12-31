@@ -61,7 +61,7 @@ pub(super) struct Phaser {
 impl Phaser {
     pub(super) fn resize(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
-        self.resonance.resize(sample_rate);
+        self.resonance = Resonance::new(sample_rate);
     }
 
     pub(super) fn clear(&mut self) {
@@ -75,9 +75,10 @@ impl Phaser {
         let hz = PHASER_HZ * (PHASER_OCTAVES * k.depth * triangle(phase)).exp2();
         let a = AllPass::coefficient(hz, self.sample_rate);
         let stages = &mut self.stages;
-        self.resonance.process(x, PHASER_FEEDBACK * k.color, |v| {
-            stages.iter_mut().fold(v, |y, s| s.process(y, a))
-        })
+        self.resonance
+            .process(x, PHASER_FEEDBACK * k.color, 1.0, |v| {
+                stages.iter_mut().fold(v, |y, s| s.process(y, a))
+            })
     }
 }
 

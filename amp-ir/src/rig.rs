@@ -663,10 +663,14 @@ impl Rig {
                         (l, Some(r)) => reverbs[copy].process_stereo(l, r),
                         (l, None) => reverbs[copy].process(l),
                     },
-                    BlockKind::Delay => run(&mut delays[copy], sides, Delay::process),
-                    BlockKind::Modulation => {
-                        run(&mut modulations[copy], sides, Modulation::process);
-                    }
+                    BlockKind::Delay => match sides {
+                        (l, Some(r)) => Delay::process_stereo(&mut delays[copy], l, r),
+                        (l, None) => delays[copy][0].process(l),
+                    },
+                    BlockKind::Modulation => match sides {
+                        (l, Some(r)) => Modulation::process_stereo(&mut modulations[copy], l, r),
+                        (l, None) => modulations[copy][0].process(l),
+                    },
                     BlockKind::Eq => run(&mut eqs[copy], sides, GraphicEq::process),
                     BlockKind::Tone => run(&mut tones[copy], sides, ToneEq::process),
                     BlockKind::FiveBand => run(&mut five_bands[copy], sides, GraphicEq::process),
@@ -1362,9 +1366,9 @@ mod tests {
     }
 
     /// Every block that can be stereo gives, on the same signal, what it gives in mono on each
-    /// side: nothing else is told apart yet. The reverb has two sides of its own.
+    /// side, except the modulation, which moves its sides apart. The reverb has two of its own.
     #[test]
-    fn a_stereo_block_treats_both_sides_alike() {
+    fn only_the_modulation_tells_the_sides_of_a_stereo_block_apart() {
         let on = RigControls {
             delays: [DelayControls {
                 on: true,
@@ -1402,7 +1406,8 @@ mod tests {
             assert!(g.place(id, 0, 0));
             let mono = stereo(&g, &on, &x);
             assert!(g.set_ports(id, Some(Default::default())));
-            assert_eq!(stereo(&g, &on, &x), mono, "{kind:?}");
+            let apart = kind == BlockKind::Modulation;
+            assert_eq!(stereo(&g, &on, &x) != mono, apart, "{kind:?}");
         }
     }
 

@@ -11,10 +11,12 @@
 //!   "Parametric spring reverberation effect", JAES 2010). The chain delays the low
 //!   frequencies more than the high ones, so every echo is a falling chirp: the "drip", and
 //!   the loop is low-passed under the transition frequency.
-//! - **Room**, **Plate**, **Hall**: an eight-line feedback delay network (Jot) with a
+//! - **Room**, **Plate**, **Hall**: a sixteen-line feedback delay network (Jot) with a
 //!   Householder matrix, behind four series allpass diffusers. They differ in line lengths,
 //!   diffusion, pre-delay, modulation and the decay range: a room is small and short, a plate
-//!   dense and bright with no pre-delay to speak of, a hall large, slow and modulated.
+//!   dense and bright with no pre-delay to speak of, a hall large, slow and modulated. Room and
+//!   hall start with the first echoes of their walls; the plate with its dispersion: in steel
+//!   the highs travel faster than the lows, so every note arrives as a falling chirp.
 //!
 //! Mono in. With two outputs the wet signal is stereo: each side reads the network (or a
 //! spring) through its own taps. **Mix** is the reverb's share of the sum, from dry to the reverb
@@ -82,8 +84,10 @@ impl ReverbKind {
                 diffuser_size: 0.6,
                 diffusion: 0.62,
                 predelay_ms: 4.0,
-                mod_ms: 0.08,
-                wet: 1.4,
+                mod_ms: 0.13,
+                early: Some(&EARLY_ROOM),
+                plate: false,
+                wet: 1.25,
             },
             ReverbKind::Plate => Shape {
                 size: 0.62,
@@ -91,6 +95,8 @@ impl ReverbKind {
                 diffusion: 0.75,
                 predelay_ms: 1.0,
                 mod_ms: 0.15,
+                early: None,
+                plate: true,
                 wet: 1.0,
             },
             ReverbKind::Hall => Shape {
@@ -99,7 +105,9 @@ impl ReverbKind {
                 diffusion: 0.7,
                 predelay_ms: 22.0,
                 mod_ms: 0.3,
-                wet: 1.35,
+                early: Some(&EARLY_HALL),
+                plate: false,
+                wet: 1.3,
             },
         }
     }
@@ -117,20 +125,88 @@ struct Shape {
     predelay_ms: f32,
     /// Depth of the line-length modulation, which keeps the tail from ringing.
     mod_ms: f32,
+    /// The walls' first echoes.
+    early: Option<&'static Early>,
+    /// The input crosses the steel of a plate.
+    plate: bool,
     /// Wet level, so every kind sounds about as loud at the same Mix.
     wet: f32,
 }
 
-/// Line lengths at size 1, in ms: no common factors, spread over less than an octave.
-const LINE_MS: [f32; LINES] = [43.7, 49.1, 55.3, 61.9, 67.1, 73.7, 81.3, 89.9];
+/// Echoes of the walls on the left and on the right: ms after the direct sound, and level against
+/// it. The strongest of two shoebox rooms by the image method, with the player and two microphones off
+/// their axes: 6.1 x 4.7 x 2.9 m with walls that return 0.8, and 27 x 17 x 11 m with 0.85 (without
+/// the floor's, too close to the direct sound).
+type Early = [[(f32, f32); EARLY]; 2];
+const EARLY: usize = 8;
+const EARLY_ROOM: Early = [
+    [
+        (2.88, 0.581),
+        (4.62, 0.499),
+        (6.06, 0.446),
+        (7.85, 0.316),
+        (9.08, 0.292),
+        (9.88, 0.349),
+        (10.12, 0.344),
+        (10.46, 0.338),
+    ],
+    [
+        (2.82, 0.589),
+        (4.53, 0.508),
+        (6.77, 0.430),
+        (8.32, 0.389),
+        (8.46, 0.309),
+        (9.42, 0.364),
+        (9.62, 0.288),
+        (11.13, 0.331),
+    ],
+];
+const EARLY_HALL: Early = [
+    [
+        (21.04, 0.516),
+        (22.15, 0.429),
+        (29.72, 0.444),
+        (32.73, 0.423),
+        (33.64, 0.355),
+        (34.94, 0.409),
+        (35.82, 0.343),
+        (37.85, 0.334),
+    ],
+    [
+        (24.17, 0.486),
+        (25.22, 0.405),
+        (28.60, 0.450),
+        (29.58, 0.377),
+        (29.83, 0.441),
+        (34.45, 0.411),
+        (35.34, 0.345),
+        (37.98, 0.332),
+    ],
+];
+/// The echoes' share of the wet signal.
+const EARLY_LEVEL: f32 = 0.5;
+/// The plate: a bending wave takes 7 ms over a metre of 0.5 mm steel at 1 kHz and 23 ms at 100 Hz,
+/// as its speed grows with the square root of the frequency. This many first-order allpasses
+/// between these frequencies add up to that delay, less a part equal for all ([`plate_stages`]).
+const PLATE_HZ: (f32, f32) = (80.0, 8_000.0);
+const PLATE_STAGES: usize = 52;
+
+/// Line lengths at size 1, in ms: no common factors, spread over about an octave.
+const LINE_MS: [f32; LINES] = [
+    43.7, 45.9, 49.1, 51.7, 55.3, 58.1, 61.9, 64.3, 67.1, 70.9, 73.7, 77.3, 81.3, 85.1, 89.9, 94.3,
+];
 /// Series allpass diffusers in front of the network, at size 1, in ms.
 const DIFFUSER_MS: [f32; DIFFUSERS] = [4.77, 3.59, 12.73, 9.31];
-const LINES: usize = 8;
+const LINES: usize = 16;
 const DIFFUSERS: usize = 4;
 /// Signs of the network's taps for the left and right outputs: orthogonal, so the two sides
 /// are decorrelated.
-const TAP_LEFT: [f32; LINES] = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
-const TAP_RIGHT: [f32; LINES] = [1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0];
+const TAP_LEFT: [f32; LINES] = [
+    1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0,
+];
+const TAP_RIGHT: [f32; LINES] = [
+    1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0,
+];
 /// Rates of the two modulation oscillators, in Hz.
 const MOD_HZ: (f32, f32) = (0.63, 0.91);
 
@@ -193,7 +269,7 @@ const NETWORK_HIGH_PASS_HZ: f32 = 90.0;
 const SPRING_WET: f32 = 1.45;
 
 /// Longest pre-delay and modulation, for sizing buffers.
-const MAX_PREDELAY_MS: f32 = 30.0;
+const MAX_PREDELAY_MS: f32 = 40.0;
 const MAX_MOD_MS: f32 = 0.5;
 /// Longest stretch of one spring allpass, in samples: enough up to 384 kHz.
 const MAX_STRETCH: usize = 48;
@@ -343,6 +419,36 @@ impl OnePole {
     }
 }
 
+/// First-order allpass: up to twice its corner's period of delay in the lows, none in the highs.
+#[derive(Debug, Clone, Copy, Default)]
+struct PlateStage {
+    a: f32,
+    z: f32,
+}
+
+impl PlateStage {
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.z - self.a * x;
+        self.z = x + self.a * y;
+        y
+    }
+}
+
+/// A stage at `w` delays by `2w / (w² + ω²)`: spread so that there are `n·√w` of them for each
+/// octave, they add up to a delay that falls with the square root of the frequency.
+fn plate_stages(sample_rate: f32) -> [PlateStage; PLATE_STAGES] {
+    let (lo, hi) = (PLATE_HZ.0.sqrt(), PLATE_HZ.1.sqrt());
+    std::array::from_fn(|i| {
+        let hz = (lo + (hi - lo) * (i as f32 + 0.5) / PLATE_STAGES as f32).powi(2);
+        let t = (std::f32::consts::PI * hz.min(0.45 * sample_rate) / sample_rate).tan();
+        PlateStage {
+            a: (1.0 - t) / (1.0 + t),
+            z: 0.0,
+        }
+    })
+}
+
 /// One spring: a loop through the dispersive chain, a delay and a damper.
 #[derive(Debug, Clone, Default)]
 struct Spring {
@@ -418,6 +524,9 @@ pub struct Reverb {
     line_gain: [f32; LINES],
     dampers: [OnePole; LINES],
     input_high_pass: [OnePole; 2],
+    /// The walls' echoes as (samples, gain).
+    early: [[(usize, f32); EARLY]; 2],
+    plate: [PlateStage; PLATE_STAGES],
     springs: [Spring; 2],
     driver: TriodeStage,
     /// One recovery per spring: the stereo output reads each spring on its own.
@@ -462,6 +571,8 @@ impl Reverb {
             line_gain: [0.0; LINES],
             dampers: [OnePole::default(); LINES],
             input_high_pass: [OnePole::default(); 2],
+            early: Default::default(),
+            plate: [PlateStage::default(); PLATE_STAGES],
             springs: Default::default(),
             driver: TriodeStage::new(DRIVER, sample_rate as f64),
             recovery: [
@@ -589,6 +700,11 @@ impl Reverb {
             *len = samples(ms * sh.diffuser_size) as usize;
         }
         self.mod_depth = sh.mod_ms * 1e-3 * sr;
+        if let Some(early) = sh.early {
+            self.early =
+                early.map(|side| side.map(|(ms, g)| (samples(ms) as usize, EARLY_LEVEL * g)));
+        }
+        self.plate = plate_stages(sr);
         for (len, ms) in self.line_len.iter_mut().zip(LINE_MS) {
             *len = samples(ms * sh.size) + self.mod_depth + 1.0;
         }
@@ -633,6 +749,9 @@ impl Reverb {
         self.predelay.clear();
         for l in &mut self.diffusers {
             l.clear();
+        }
+        for p in &mut self.plate {
+            p.z = 0.0;
         }
         for l in &mut self.lines {
             l.clear();
@@ -698,7 +817,23 @@ impl Reverb {
         let x = self.input_high_pass[0].high(x);
         let x = self.input_high_pass[1].high(x);
 
+        let mut x = x;
+        if self.shape.plate {
+            x += self.bias;
+            for stage in &mut self.plate {
+                x = stage.process(x);
+            }
+        }
+        // `read(d)` after the write: the last sample is one back.
         self.predelay.write(x);
+        let mut early = [0.0f32; 2];
+        if self.shape.early.is_some() {
+            for (sum, side) in early.iter_mut().zip(&self.early) {
+                for &(d, g) in side {
+                    *sum += g * self.predelay.read(d + 1);
+                }
+            }
+        }
         let mut v = self.predelay.read(self.predelay_len);
         for (line, &len) in self.diffusers.iter_mut().zip(&self.diffuser_len) {
             v = line.allpass(v, len, self.shape.diffusion);
@@ -713,7 +848,7 @@ impl Reverb {
         let mut outs = [0.0f32; LINES];
         let mut sum = 0.0;
         for i in 0..LINES {
-            let modulation = self.mod_depth * m[i % 4] * if i < 4 { 1.0 } else { -1.0 };
+            let modulation = self.mod_depth * m[i % 4] * if i % 8 < 4 { 1.0 } else { -1.0 };
             outs[i] = self.lines[i].read_frac(self.line_len[i] + modulation);
             let damped = self.dampers[i].low(outs[i]) * self.line_gain[i];
             outs[i] = damped;
@@ -730,7 +865,8 @@ impl Reverb {
             right += outs[i] * TAP_RIGHT[i];
         }
         let scale = self.shape.wet / (LINES as f32).sqrt();
-        (left * scale, right * scale)
+        let [l, r] = early.map(|e| e * self.shape.wet);
+        (left * scale + l, right * scale + r)
     }
 
     fn tick(&mut self) {
@@ -940,6 +1076,51 @@ mod tests {
             }
             let corr = lr / (ll * rr).sqrt();
             assert!(corr.abs() < 0.6, "{kind:?}: {corr:.2}");
+        }
+    }
+
+    /// In steel a wave at 1 kHz crosses a metre in 7 ms, at 200 Hz in 16.
+    #[test]
+    fn plate_delays_the_lows() {
+        let delay_ms = |hz: f32| {
+            // A tone burst through the steel alone; its centre of energy.
+            let mut stages = plate_stages(SR);
+            let (mut at, mut all) = (0.0, 0.0);
+            for i in 0..9_600 {
+                let t = i as f32 / SR;
+                let hann = if t < 0.04 {
+                    0.5 - 0.5 * (TAU * t / 0.04).cos()
+                } else {
+                    0.0
+                };
+                let mut v = hann * (TAU * hz * t).sin();
+                for s in &mut stages {
+                    v = s.process(v);
+                }
+                at += t * v * v;
+                all += v * v;
+            }
+            1e3 * at / all - 20.0
+        };
+        // The stages above 8 kHz that are missing would only delay everything alike.
+        let highs = delay_ms(4_000.0);
+        for (hz, later) in [(200.0, 12.5), (1_000.0, 3.6)] {
+            let ours = delay_ms(hz) - highs;
+            assert!((ours / later - 1.0).abs() < 0.25, "{hz} Hz: {ours} ms");
+        }
+    }
+
+    /// The first thing out of a room is its nearest wall, then the others, before the tail.
+    #[test]
+    fn walls_answer_first() {
+        for (kind, early) in [
+            (ReverbKind::Room, EARLY_ROOM),
+            (ReverbKind::Hall, EARLY_HALL),
+        ] {
+            let h = impulse_response(&mut reverb(on(kind)), 0.1);
+            let first = early[0][0].0.min(early[1][0].0);
+            let heard = h.iter().position(|v| v.abs() > 0.05).unwrap() as f32 / SR * 1e3;
+            assert!((heard - first).abs() < 0.1, "{kind:?}: {heard} ms");
         }
     }
 

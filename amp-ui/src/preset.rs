@@ -136,6 +136,10 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("feedback", Binding::DelayFeedback),
             ("tone", Binding::DelayTone),
             ("mix", Binding::DelayMix),
+            ("head_1", Binding::DelayHead(0)),
+            ("head_2", Binding::DelayHead(1)),
+            ("head_3", Binding::DelayHead(2)),
+            ("ping_pong", Binding::DelayPingPong),
         ],
         BlockKind::Reverb => &[
             ("on", Binding::ReverbOn),
@@ -187,6 +191,7 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("tone", Binding::ModTone),
             ("mix", Binding::ModMix),
             ("switch", Binding::ModSwitch),
+            ("invert", Binding::ModInvert),
             ("volume", Binding::ModVolume),
         ],
     }

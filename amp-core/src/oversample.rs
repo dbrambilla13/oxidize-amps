@@ -100,6 +100,7 @@ impl Oversampling {
 
 /// Runs part of an already oversampled chain twice as fast, one sample at a time: two calls of
 /// `fast` for each of [`Doubler::process`]'s.
+#[derive(Debug, Clone)]
 pub(crate) struct Doubler {
     up: HalfBand,
     down: HalfBand,
@@ -224,7 +225,7 @@ impl Oversampler {
 }
 
 /// One 2× polyphase half-band filter: two chains of first-order all-pass sections.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct HalfBand {
     n: usize,
     coefs: [f32; MAX_COEFS],

@@ -3,7 +3,7 @@
 //! has only the controls its original has: the others stay in the model, held at noon
 //! ([`amp_core::Controls::without_absent_knobs`]).
 
-use amp_core::{Archetype, Channel, ModulationKind, OverdriveKind, SimControl};
+use amp_core::{Archetype, Channel, DelayKind, ModulationKind, OverdriveKind, SimControl};
 
 use crate::face::{
     AmpControl::*, Binding, Control, ControlKind, Face, Ink, PEDAL_KINDS, Rect, Shape, TextSize, pt,
@@ -848,25 +848,46 @@ static DELAY_DRAWING: [Shape; 2] = [
     },
 ];
 
-static DELAY: [Control; 7] = [
+const DELAY_LED: Control =
     Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
-        .bound(Binding::DelayOn),
-    Control::widget(
-        ControlKind::Choice,
-        "Type",
-        Rect::new(14.0, 38.0, PEDAL_W - 14.0, 58.0),
-    )
-    .bound(Binding::DelayKind),
+        .bound(Binding::DelayOn);
+const DELAY_TYPE: Control = Control::widget(
+    ControlKind::Choice,
+    "Type",
+    Rect::new(14.0, 38.0, PEDAL_W - 14.0, 58.0),
+)
+.bound(Binding::DelayKind);
+const DELAY_FOOTSWITCH: Control = Control::widget(
+    ControlKind::Footswitch,
+    "On",
+    Rect::new(66.0, 278.0, 110.0, 322.0),
+)
+.bound(Binding::DelayOn);
+
+static DELAY: [Control; 8] = [
+    DELAY_LED,
+    DELAY_TYPE,
     Control::knob("Time", 54.0, 108.0, 20.0, Binding::DelayTime),
     Control::knob("Feedback", 122.0, 108.0, 20.0, Binding::DelayFeedback),
     Control::knob("Tone", 54.0, 180.0, 15.0, Binding::DelayTone),
     Control::knob("Mix", 122.0, 180.0, 15.0, Binding::DelayMix),
-    Control::widget(
-        ControlKind::Footswitch,
-        "On",
-        Rect::new(66.0, 278.0, 110.0, 322.0),
-    )
-    .bound(Binding::DelayOn),
+    mod_toggle("Ping-pong", 39.0, 296.0, Binding::DelayPingPong),
+    DELAY_FOOTSWITCH,
+];
+
+/// The Tape also has the Space Echo's playback heads.
+static TAPE_DELAY: [Control; 11] = [
+    DELAY_LED,
+    DELAY_TYPE,
+    Control::knob("Time", 54.0, 86.0, 15.0, Binding::DelayTime),
+    Control::knob("Feedback", 122.0, 86.0, 15.0, Binding::DelayFeedback),
+    Control::knob("Tone", 54.0, 136.0, 13.0, Binding::DelayTone),
+    Control::knob("Mix", 122.0, 136.0, 13.0, Binding::DelayMix),
+    mod_toggle("Head 1", 36.0, 188.0, Binding::DelayHead(0)),
+    mod_toggle("Head 2", 88.0, 188.0, Binding::DelayHead(1)),
+    mod_toggle("Head 3", 140.0, 188.0, Binding::DelayHead(2)),
+    mod_toggle("Ping-pong", 39.0, 296.0, Binding::DelayPingPong),
+    DELAY_FOOTSWITCH,
 ];
 
 /// The modulation pedals: one per type, each with its original's controls, so none has a type menu.
@@ -897,12 +918,16 @@ const MOD_FOOTSWITCH: Control = Control::widget(
 
 /// The original's switch, centred at `x`, `y`; `label` is what it does when up.
 const fn mod_switch(label: &'static str, x: f32, y: f32) -> Control {
+    mod_toggle(label, x, y, Binding::ModSwitch)
+}
+
+const fn mod_toggle(label: &'static str, x: f32, y: f32, binding: Binding) -> Control {
     Control::widget(
         ControlKind::Toggle,
         label,
         Rect::new(x - 14.0, y - 18.0, x + 14.0, y + 18.0),
     )
-    .bound(Binding::ModSwitch)
+    .bound(binding)
 }
 
 /// The effect's share, on the types that add to the signal: their originals fix it at half.
@@ -924,13 +949,14 @@ static TREMOLO: [Control; 4] = [
     MOD_FOOTSWITCH,
 ];
 /// Reference: Electro-Harmonix Electric Mistress.
-static FLANGER: [Control; 7] = [
+static FLANGER: [Control; 8] = [
     MOD_LED,
     Control::knob("Rate", 54.0, 64.0, 16.0, Binding::ModRate),
     Control::knob("Range", 122.0, 64.0, 16.0, Binding::ModDepth),
     Control::knob("Color", 54.0, 124.0, 16.0, Binding::ModTone),
     mod_switch("Filter Matrix", 122.0, 124.0),
-    Control::knob("Mix", 88.0, 184.0, 14.0, Binding::ModMix),
+    mod_toggle("Inverted", 54.0, 184.0, Binding::ModInvert),
+    Control::knob("Mix", 122.0, 184.0, 14.0, Binding::ModMix),
     MOD_FOOTSWITCH,
 ];
 /// Reference: MXR Phase 90, with the Phase 95's Script switch.
@@ -1718,7 +1744,10 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             width: PEDAL_W,
             height: PEDAL_H,
             drawing: &DELAY_DRAWING,
-            controls: &DELAY,
+            controls: match crate::face::delay_kind_at(model as f32) {
+                DelayKind::Tape => &TAPE_DELAY,
+                DelayKind::Analog | DelayKind::Digital => &DELAY,
+            },
             power: Some(Binding::DelayOn),
         },
         BlockKind::Reverb => Face {
@@ -2018,7 +2047,7 @@ mod tests {
             .into_iter()
             .zip([
                 &["Rate", "Depth", "Mix"][..],
-                &["Rate", "Range", "Color", "Filter Matrix", "Mix"],
+                &["Rate", "Range", "Color", "Filter Matrix", "Inverted", "Mix"],
                 &["Speed", "Script", "Mix"],
                 &["Pitch", "Delay", "Mix"],
                 &["Speed", "Intensity"],

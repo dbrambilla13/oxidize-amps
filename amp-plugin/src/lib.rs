@@ -822,6 +822,15 @@ struct DelayParams {
     tone: FloatParam,
     #[id = "dly_mix"]
     mix: FloatParam,
+    /// The Tape's playback heads.
+    #[id = "dly_head1"]
+    head_1: BoolParam,
+    #[id = "dly_head2"]
+    head_2: BoolParam,
+    #[id = "dly_head3"]
+    head_3: BoolParam,
+    #[id = "dly_ping"]
+    ping_pong: BoolParam,
 }
 
 impl DelayParams {
@@ -846,6 +855,10 @@ impl DelayParams {
             feedback: knob_at(&format!("{name} feedback"), d.feedback),
             tone: knob_at(&format!("{name} tone"), d.tone),
             mix: mix_at(&format!("{name} mix"), d.mix),
+            head_1: BoolParam::new(format!("{name} head 1"), d.heads[0]),
+            head_2: BoolParam::new(format!("{name} head 2"), d.heads[1]),
+            head_3: BoolParam::new(format!("{name} head 3"), d.heads[2]),
+            ping_pong: BoolParam::new(format!("{name} ping-pong"), d.ping_pong),
         }
     }
 }
@@ -1273,6 +1286,9 @@ struct ModParams {
     /// Filter Matrix, Script, Vibrato or Fast, by type.
     #[id = "mod_switch"]
     switch: BoolParam,
+    /// The flanger's.
+    #[id = "mod_invert"]
+    invert: BoolParam,
     #[id = "mod_volume"]
     volume: FloatParam,
 }
@@ -1299,6 +1315,7 @@ impl ModParams {
             tone: knob_at(&format!("{name} color"), d.tone),
             mix: mix_at(&format!("{name} mix"), d.mix),
             switch: BoolParam::new(format!("{name} switch"), d.switch),
+            invert: BoolParam::new(format!("{name} inverted"), d.invert),
             volume: knob_at(&format!("{name} volume"), d.volume),
         }
     }
@@ -2036,6 +2053,7 @@ impl AmpParams {
             tone: m.tone.value() / 10.0,
             mix: m.mix.value() / 10.0,
             switch: m.switch.value(),
+            invert: m.invert.value(),
             volume: m.volume.value() / 10.0,
         }
     }
@@ -2070,6 +2088,8 @@ impl AmpParams {
             feedback: d.feedback.value() / 10.0,
             tone: d.tone.value() / 10.0,
             mix: d.mix.value() / 10.0,
+            heads: [d.head_1.value(), d.head_2.value(), d.head_3.value()],
+            ping_pong: d.ping_pong.value(),
         }
     }
 
@@ -2767,6 +2787,9 @@ mod tests {
             "dly_fb",
             "dly_tone",
             "dly_mix",
+            "dly_head1",
+            "dly_head3",
+            "dly_ping",
             "rev_on",
             "rev_type",
             "rev_decay",
@@ -2783,6 +2806,7 @@ mod tests {
             "mod_tone",
             "mod_mix",
             "mod_switch",
+            "mod_invert",
             "mod_volume",
             "mod2_mod_on",
             "eq_on",

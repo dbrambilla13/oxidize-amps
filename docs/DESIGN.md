@@ -1020,10 +1020,9 @@ outside the repo), with a test signal at several levels and frequencies. The mea
 ### Other types
 
 The other types use the same circuit (`OverdriveValues` in `amp-core/src/overdrive.rs`)
-with other values and the parts around them: a clean stage before the op-amp, a pot in the
-ground leg, a different number of feedback diodes in each direction, diodes to ground after
-the op-amp, the clean signal summed after clipping, and a tone stage that can be a moving
-low-pass, an active treble shelf, a peak EQ or an active Bass and Treble. Behind the originals'
+with other values and the parts around them: a clean stage before the op-amp, a different
+number of feedback diodes in each direction, and a tone stage that can be a moving low-pass, an active treble shelf, the
+Super Drive's own or an active Bass and Treble. Gold Horse and Mid Booster have circuits of their own. Behind the originals'
 names the knobs are the same four: Drive, Tone (the Treble, where there is one), Bass, Level.
 
 | Pedal | Controls on the face | Fixed |
@@ -1040,12 +1039,12 @@ names the knobs are the same four: Drive, Tone (the Treble, where there is one),
 
 | Type | Reference | What changes from the Scream 808 |
 | --- | --- | --- |
-| Super Drive | Boss SD-1 | 1M Drive with a fixed 33k, 100 pF in parallel, 47 nF to ground (720 Hz); three diodes, two one way and one the other: asymmetric clipping, with even harmonics. A more open Tone (1–3.5 kHz) |
-| Gold Horse | Klon Centaur | Gain 1 + 422k / (17k + 100k pot), from 4.6 to 26 in the mids, with 82 nF to ground and 390 pF in the feedback (a hump towards 1 kHz); no feedback diodes: it saturates on the ±4.5 V rails, then germanium diodes to ground through 1k. The clean signal is added after, less and less as Gain rises (second pot gang), plus a fixed path that keeps the bass below 106 Hz. Treble: active shelf from 408 Hz, −8 to +18 dB. Drive here is linear |
-| Red Pre | Xotic BB Preamp | A transistor stage (about ×3) before the op-amp, 100 nF to ground (fuller bass), two diodes in series each way (more headroom, symmetric), then the active Bass and Treble below |
+| Super Drive | Boss SD-1 | 33k fixed in the drive leg, 47 nF to ground (720 Hz); three diodes, two one way and one the other: asymmetric clipping, with even harmonics. Its own active tone stage (`ActiveTone`: 10k and 18 nF, 10k and 10 nF in the feedback, a 20k pot with 470 Ω and 27 nF at the wiper). Fitted to 21 captures (below) |
+| Gold Horse | Klon Centaur | A circuit of its own (`overdrive/gold.rs`): lows, clean guitar and drive meet as currents in a summing amplifier. The Gain pot shorts the drive's input at 0, where only clean guitar is left, and takes the other two away as it rises. The op-amp has 82 nF to ground and 422k with 390 pF in the feedback (a hump towards 1 kHz) and swings ±4.5 V, then germanium diodes to ground through 1k. Treble: active shelf from 408 Hz, −8 to +18 dB. Fitted to 14 captures (below) |
+| Red Pre | Xotic BB Preamp | A transistor stage (×2.7) before the op-amp, 90 nF to ground (fuller bass), one diode each way (symmetric), the active Bass and Treble below, then low-passes at 4.8 and 3.2 kHz. Gain at noon, diodes and low-passes are fitted to a capture with every knob at noon |
 | Clean Lift | Xotic RC Booster | Gain 1 + Rf / 22k with a 250k Drive pot: unity to ×12 (+22 dB), 1 µF to ground so it is flat to the deep bass. Three silicon diodes in series each way in the feedback: clean on normal playing, then a soft knee instead of the rails. Then the active Bass and Treble below. Level at noon is unity. Values from builders' traces; pot taper is ours |
 | Range Booster | germanium treble booster (Rangemaster) | 2.6 kHz high-pass (5 nF into the transistor's 12k), then up to ×70. The feedback diodes stand in for the transistor's 2 V of room one way and 6 V the other: early, asymmetric, even harmonics. Fitted to a SPICE run (`spice/treble_booster.cir`), which agrees within about 1 dB with an independent calibrated NAM capture. The original always runs at full gain; its one knob is the volume. A fixed low-pass near 4 kHz stands for what the pickup loses into the pedal's low input |
-| Mid Booster | Boss SP-1 Spectrum | The function, not the circuit: a unity stage and a peaking EQ. Spectrum sweeps the centre as the original's 100k linear pot and 3.3 nF do, 440 Hz to 4.8 kHz and 800 Hz at noon; Balance, a blend with the dry signal there, sets the height here, 0 to +15 dB (Q 1.2; height and Q are ours). Unity at Balance 0 |
+| Mid Booster | Boss SP-1 Spectrum | A circuit of its own (`overdrive/spectrum.rs`), part by part from a drawing: a Wien bridge just short of oscillating makes a narrow peak, 550 Hz to 5 kHz and 940 Hz at noon, and Balance fades from the dry guitar to it. As in the original, noon is already +16 dB at the peak, 10 is the peak alone (up to +22 dB) with the lows gone, and 0 leaves 3 to 4 dB of it. The peak clips on hard notes, on one side first. Within 0.3 dB of ngspice (`spice/mid_booster.cir`), harmonics included; the trimmer is where the service manual sets it, pot curves and the op-amp's swing are typical |
 | Tape Pre | Xotic EP Booster | One FET stage, +3 dB (Drive 0) to +20 dB, fitted to NAM captures of three units: roll-off from 5.2 kHz; with Bright off, a −8 dB shelf from 2 kHz; with +3 dB off, 3 dB less at the output (3.3 to 4.3 dB in one pair of captures); a limiting diode one way and a 3.2 V rail give even harmonics first, then odd. The captures don't state their level, so the 3 V clipping point is an estimate. Level at noon is unity |
 
 The Bass and Treble of Red Pre and Clean Lift are one active Baxandall stage (`Baxandall` in
@@ -1055,11 +1054,19 @@ with 33 nF to each side and 33k from the wiper for the bass; 4.7k and 4.7 nF at 
 wiring is the standard one, which with those values gives the ±15 dB of the manuals. Flat at
 noon.
 
-The values come from public schematics and analyses and are typical, not measured: only the
-Scream 808 and Tape Pre are fitted to NAM captures. Each overdrive type's Level is set so that with
+**The fits.** The schematic gives each structure and, where it is legible, the parts. What is left is
+fitted to NAM captures with tones from −60 to −3 dBFS, at 110, 440 and 1500 Hz up to the 5th harmonic,
+plus the quiet response from 50 Hz to 8 kHz. Super Drive (21 captures of one unit): within 2 dB
+of the response at every Drive and Tone. Its captures get 10 dB quieter from Tone 3 to 7, on two authors'
+units; the circuit gives no reason for it, so ours does not. Gold Horse (14 of a clone): 1 to 3 dB. Red Pre
+(two of one unit, one position known): 1.5 dB at noon; how far Drive reaches from there is ours. Benchmark
+votes, worst case: 35 → 68, 15 → 51 and 27 → 57.
+
+The other values come from public schematics and analyses and are typical, not measured, except for
+the Scream 808 and Tape Pre, fitted to NAM captures too. Each overdrive type's Level is set so that with
 every knob at noon the pedal alone has the same RMS loudness as the Scream 808 on the test DI
 (within 0.1 dB). The boosters are the exception: Clean Lift and Mid Booster are unity with
-Gain or Balance at 0 and add level from there.
+Gain or Balance at 0 (away from the Mid Booster's peak) and add level from there.
 Changing type with the pedal on fades it out (about 140 ms), swaps the circuit and fades it
 back in.
 
@@ -1110,27 +1117,34 @@ with a studio delay or one in the effects loop. Signal order in the plugin and t
 then the blocks in row order (by default pedal, amp, cabinet, delay), then the Out filters.
 Off by default; in the grid it is a pedal 1 wide, up to 4 copies, anywhere.
 
-Three types, with the same controls (Time, Feedback, Tone, Mix) and the same feedback loop:
+Three types, with the same controls (Time, Feedback, Tone, Mix; the Tape adds its heads) and the same feedback loop:
 
 | Type | Reference | Model | Time |
 | --- | --- | --- | --- |
 | Analog | BBD pedals (DM-2, Memory Man) | anti-aliasing filter, bucket brigade chip at its clock (two of 4096 stages), reconstruction filter | 20–600 ms |
-| Tape | tape echo (Space Echo, Echoplex) | saturating record head, tape with wow and flutter, playback head band, motor with inertia | 50–1000 ms |
+| Tape | tape echo (Space Echo, Echoplex) | record head with hysteresis, tape with wow and flutter, three playback heads, motor with inertia | 50–1000 ms |
 | Digital | | clean line read between samples | 20–2000 ms |
 
 - **Analog**: Time sets the clock like the pedal's pot (`clock = stages / (2 · time)`): at
   600 ms the chip runs at 6.8 kHz and the repeats darken and alias; turning Time makes the
-  pitch slide. The two filters are fourth-order Butterworths at 3.4 kHz (typical values for
+  pitch slide. The chip and its filters are `bbd.rs`, shared with the chorus and the flanger. Here the two filters are fourth-order Butterworths at 3.4 kHz (typical values for
   these pedals, not copied from a schematic), written as a sum of first-order complex
   sections: with the input held constant within the sample they have an exact solution at
   any instant, so they are evaluated right at the clock edges, which fall between audio
   samples. It is Holters and Parker's method (DAFx 2018): no resampling or interpolation.
   The buckets saturate gently towards +1.6 dBFS.
-- **Tape**: soft saturation on record; playback with a 70 Hz high-pass and a fourth-order
-  5 kHz low-pass with a small peak; the speed wobbles with a slow random wow (noise filtered
-  at 1 Hz, ±0.25%) and a 6.5 Hz flutter (±0.06%). A Time change arrives in about 0.6 s, like
-  a motor speeding up. The values are typical, not measured. First idea for a more faithful
-  version: tape hysteresis (Jiles-Atherton, like ChowTape).
+- **Tape**: the record head magnetises the tape with hysteresis (Jiles and Atherton's model, without
+  the coupling between domains, which is 2% of the field on tape). Between two samples the field
+  moves in a straight line, so the domains have an exact solution: no Runge-Kutta, and no instability.
+  It runs at four times the rate. The loop is narrower than the published one, which is of a tape
+  without bias: that value is ours. Playback has a 70 Hz high-pass and a fourth-order 5 kHz low-pass with a small
+  peak (typical values).
+  **Heads**: three, at 0.36, 0.69 and 1 times Time, a Space Echo's proportions (177, 337 and 489 ms); any
+  can be on, their mean feeds back. By default only the last, so saved sounds keep their Time.
+  **Motor**: a longer Time arrives with a time constant of 1.89 s, a shorter one of 1.07 s, measured on a
+  Space Echo (Downing and Terjesen).
+  **Wander**: a random drift below 1 Hz, as on the same unit, plus the pinch roller (2.5 Hz) and the capstan (26 Hz), each turn a
+  little different and as fast as the tape. Depths are typical, not measured. No splice, hiss or record emphasis.
 - **Common**: Feedback sends the repeat back to the input through Tone (a low-pass from 1.2
   to 16 kHz; the analog originals have none, at 10 only their circuit remains) and a 90 Hz
   high-pass, so the repeats darken and thin out; the type's saturation keeps them bounded
@@ -1140,7 +1154,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
   sample for sample. Changing type while it plays fades the block in 10 ms and restarts with
   empty lines.
 - **Host parameters**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
-  `dly_fb`, `dly_tone`, `dly_mix`.
+  `dly_fb`, `dly_tone`, `dly_mix`, `dly_head1` to `dly_head3` (Tape only).
 - **Mix** (delay and reverb, `mix::effect_gains`; decided by Daniele on 29/12/2026) is the effect's share of the
   sum, in percent: at 0 the signal is dry, at 50 both are at unity (the first repeat is as loud as the note), at 100
   only the effect passes, for a branch of effect alone (wet/dry/wet). The larger of the two stays at
@@ -1151,7 +1165,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
   host's automation of Mix cannot be converted. The parameters keep their ids and 0–10 range and read in %.
   Switching the block off brings the dry signal back whole. There is one Time for the three types: each limits it to
   its range.
-- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`.
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`; `--delay-heads 1,3` for the Tape, `--stereo --delay-ping-pong` for a stereo block.
 
 ## Modulation
 
@@ -1164,24 +1178,24 @@ fixed, read by each type its own way. Off by default.
 | Pedal | Controls (host parameter) | Held |
 | --- | --- | --- |
 | Chorus | Rate, Depth, Mix | |
-| Flanger | Rate, Range (depth), Color, Filter Matrix (switch: the sweep stops, Range places the comb), Mix | |
+| Flanger | Rate, Range (depth), Color, Filter Matrix (switch: the sweep stops, Range places the comb), Inverted (switch, `mod_invert`), Mix | |
 | Phaser | Speed (rate), Script (switch: no regeneration, from the Phase 95), Mix | full depth |
 | Detune | Pitch (depth: one knob for both voices, where the original has two), Delay (color), Mix | |
 | Tremolo | Speed (rate), Intensity (depth) | Mix 100% |
 | Vibe | Speed (rate), Intensity (depth), Volume, Vibrato (switch: down is Chorus) | Mix 50%, or 100% on Vibrato |
 | Rotary | Fast (switch: 0.8 or 6.7 Hz), Balance (color: horn against drum, the mics' job) | full depth, Mix 100% |
 
-`ModulationControls::as_built` holds what a pedal lacks: Color at its default, the rest as above.
+`ModulationControls::as_built` holds what a pedal lacks: Color at its default, Inverted off, the rest as above.
 
 | Type | Reference | Model | Color |
 | --- | --- | --- | --- |
-| Chorus | BBD pedals (CE-2) | one delay line around 7 ms, up to ±3.5 ms, swept by a triangle like the pedal's; 9 kHz pre-filter. Above 2 Hz the sweep shrinks so the pitch never bends more than about 50 cents | post-filter, 2.5–12 kHz |
-| Flanger | BBD flangers (Electric Mistress) | 0.8 to 6 ms, the range measured on the pedal; the triangle sweeps the chip's clock, so the delay is its inverse; Range lowers the bottom of the sweep. Summed in phase (the pedal inverts), which keeps the lows | regeneration, 0–85% |
+| Chorus | BBD pedals (CE-2, CE-3) | the bucket brigade chip (512 samples) between the CE-2's third-order filters, 6.6 and 6.9 kHz. The delay is measured on a CE-3 with Depth full (EGFxSet): a triangle of ±1.15 ms around 5.4, ours at Depth 5; 10 is twice that. The sweep shrinks where the pitch would bend more than about 50 cents | |
+| Flanger | BBD flangers (Electric Mistress) | 0.8 to 6 ms, the range measured on the pedal; the triangle sweeps the clock of a bucket brigade chip (512 samples, 12 kHz filters, a guess), so the delay is its inverse; Range lowers the bottom of the sweep. Summed in phase, which keeps the lows, as a recording of a clone does; Inverted subtracts, as measured on the original: 100 Hz sits 12 dB under the peaks | regeneration, 0–85% |
 | Phaser | Phase 90 | four equal all-pass stages, 141 Hz (47 nF and 24k, the FET closed) to 2 kHz, swept in octaves by a triangle | regeneration, 0–75% |
 | Detune | Eventide micro-pitch patches | main voice plus one up and one down by Depth (0–50 cents), each reading a delay line that drifts between 2 and 28 ms; at the ends it jumps by the length that best matches the wave (autocorrelation, 6–24 ms) with an 8 ms crossfade | delay of the two voices, 0–30 ms |
 | Tremolo | 1960s American amps | gain from 1 down to 1 − Depth | wave, sine to chop (`tanh` of the sine) |
 | Vibe | Uni-Vibe | four all-pass stages with the pedal's capacitors (15 nF, 220 nF, 470 pF, 4.7 nF) on photocells from 250k to 10k, each stage with the gains measured on a unit (DAFx 2019, paper 31) | how long the lamp lingers dark before it flashes |
-| Rotary | Leslie 122/147 | split at 800 Hz (6 dB per octave) into horn and drum; path, level and the horn's brightness peak together as the rotor faces the mic. The drum runs at 85% of the horn; they settle in about 1.2 s and 5.5 s. Mono, no cabinet reflections | horn against drum |
+| Rotary | Leslie 122/147 | an amplifier with a soft clip (a few percent on the peaks), then a split at 800 Hz (Linkwitz-Riley, 24 dB per octave). The horn is geometry: its mouth goes round a 17 cm circle in a 74 by 52 cm cabinet and a microphone 60 cm from the axis hears it straight and off three walls, each path with its own length, level and side of the mouth (6 dB down and dark from 2 kHz from behind). What the walls send back is by ear. The drum moves path and level only and runs at 85% of the horn; they settle in about 1.2 s and 7 s (measured: 5 to 8) | horn against drum |
 
 - **Mix** is on the pedals that add to the signal, whose originals fix it at half (the detune apart): asked by Daniele on
   29/12/2026 for branches of effect alone. It goes from the dry signal to the effect alone; at 50% they are equal, as in the pedals. For
@@ -1199,9 +1213,9 @@ fixed, read by each type its own way. Off by default.
 - **Off**: the effect fades out in 20 ms; with the block never turned on the output equals the
   input, sample for sample.
 - **Host parameters**: `mod_on`, `mod_type`, `mod_rate` (Hz), `mod_depth`, `mod_tone`,
-  `mod_mix`, `mod_switch`, `mod_volume` (Vibe only); copies 2 to 4 are `mod2_mod_on` and so on. Grid code `m`.
+  `mod_mix`, `mod_switch`, `mod_volume` (Vibe only), `mod_invert` (Flanger only); copies 2 to 4 are `mod2_mod_on` and so on. Grid code `m`.
 - **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --modulation chorus --mod-rate 1.2`;
-  `--mod-switch` turns on the pedal's switch.
+  `--mod-switch` turns on the pedal's switch, `--mod-invert` the flanger's Inverted.
 
 ## Reverb
 
@@ -1220,9 +1234,9 @@ problem as the cabinet.
 | Type | Model | Decay (RT60, from 0 to 10) |
 | --- | --- | --- |
 | Spring | the Fender AB763 / 6G15 tank circuit around two dispersive springs | 0.8–5 s |
-| Room | 8-line FDN, small, little modulation, 4 ms pre-delay | 0.3–2.5 s |
-| Plate | denser and brighter FDN, 1 ms pre-delay | 0.7–6 s |
-| Hall | large, modulated FDN, 22 ms pre-delay | 1.2–10 s |
+| Room | first echoes of a 6 m room, then a 16-line FDN, small, little modulation, 4 ms pre-delay | 0.3–2.5 s |
+| Plate | dispersion of a steel plate, then a denser and brighter FDN, 1 ms pre-delay | 0.7–6 s |
+| Hall | first echoes of a 27 m hall, then a large, modulated FDN, 22 ms pre-delay | 1.2–10 s |
 
 - **Spring**: the driver is a 12AT7 with both halves in parallel on the tank's transformer,
   and before it the 500 pF capacitor into 1M, so only mids and treble reach the tank. On
@@ -1233,9 +1247,15 @@ problem as the cabinet.
   JAES 2010) that delay the bass more than the treble: every echo is a falling chirp, the
   "drip". The loop is filtered below 4.3 kHz. The two stages' small-signal gains are divided
   out, so the circuit adds colour and saturation but does not change the level.
-- **Room, Plate, Hall**: four allpasses in series to diffuse, then an 8-line network with a
+- **Room, Plate, Hall**: four allpasses in series to diffuse, then a 16-line network with a
   Householder matrix, gains computed for the RT60 and a low-pass in each line (Tone). The
-  line lengths are modulated slightly, so the tail does not sound metallic.
+  line lengths are modulated slightly, so the tail does not sound metallic: at Decay 10 its spectrum
+  varies by 6.1, 6.1 and 5.7 dB, against the 5.57 of a tail with no audible resonance (with eight lines: 9.3, 7.9 and
+  6.2).
+  Room and Hall start with eight **echoes of the walls** per side, by the image method in a shoebox
+  (sizes ours). The Plate's input crosses its **steel**: bending waves run faster the higher they are, so
+  1 kHz arrives 9 ms before 200 Hz, as over a metre of an EMT 140's 0.5 mm. 52 first-order allpasses
+  make it, once and before the network; in a plate every reflection disperses again.
 - **Common**: Tone goes from dark to bright (treble damping in the tail); the types are set
   to sound equally loud at the same Mix (within 6 dB, test `kinds_sound_about_as_loud`).
   Changing type fades the reverb in 10 ms and restarts empty. Off, the tail fades in 10 ms
@@ -1601,9 +1621,19 @@ stereo path balances its two sides. On a mono output the two sides are averaged.
 **Mono and stereo** (DBR-287; decisions by Daniele, 24/12/2026). Pedals and amps are mono. Delay,
 modulation, reverb, the EQs, Cab and IR are mono or stereo, chosen above the block's panel; a
 new one starts mono, even after a stereo one. A stereo block runs the same processing on each
-side with the same settings (only the reverb has two sides of its own, and the Cab pans its
-microphones): what each effect should
-do in stereo is still open (DBR-292). An IR file with two channels is still averaged.
+side with the same settings; the EQs stop there, the reverb has two sides of its own, the Cab pans
+its microphones, and an effect moves its two sides apart (DBR-292):
+
+| Effect | Right side against the left |
+| --- | --- |
+| Chorus, tremolo | the sweep runs opposite: one voice above the note and one below; one side loud while the other is quiet. A tremolo summed to mono pulses less |
+| Flanger, phaser, vibe | the sweep runs a quarter turn ahead |
+| Detune | the voice above on the left, the one below on the right |
+| Rotary | each side has a microphone on the horn, 45 degrees left and right of the front; the drum's is in the middle |
+| Delay | the same; with **Ping-pong** (`dly_ping`, shown only in stereo) both sides go into the left line and each line feeds the other, 3 dB louder because a repeat is on one side only |
+
+A stereo effect summed to mono stays within 4 dB of the mono one (a test).
+
 
 - **Wires**: a stereo one is drawn double, in amber. Stereo into a mono block is averaged
   (`(L + R) / 2`, so the same signal on both sides keeps its level), marked Σ.
