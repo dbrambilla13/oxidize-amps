@@ -297,7 +297,7 @@ At ±80 V the top rises by 61 V and the bottom falls by 79 V.
 
 | | American Clean | British Crunch | British Chime | British Lead | Boutique Crunch | Modern High Gain | American Lead | Boutique Lead |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 220k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 220k, 1.82k ∥ 1 µF, B+ 311 V | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
+| First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 220k, 1.82k ∥ 1 µF, B+ 311 V | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
 | Then | tone stack, Gain | Gain | Gain | Gain (mixer before the pot) | tone stack (from the plate), Gain | Gain (470k ∥ 2.2 nF mixer before the pot) | Gain (470k ∥ 2 nF mixer before the 500k pot) | Gain (mixer before the pot) |
 | Second triode | 100k, 1.5k ∥ 25 µF | 100k, 820 Ω ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 10k unbypassed (cold clipper) | 100k, 1.5k ∥ 0.68 µF | 100k, 1.82k ∥ 1 µF, 470k grid | 100k, 1.8k ∥ 1 µF, 470k grid | 100k, 10k ∥ 0.68 µF (cold but bypassed) |
 | Third triode | — | — | — | 100k, 820 Ω unbypassed, 470k leak | 100k, 820 Ω unbypassed, 470k leak | 22 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 20 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 4.7 nF input, 820 Ω unbypassed, 470k leak |
@@ -374,7 +374,8 @@ The first stage takes the guitar without a coupling capacitor.
   2.2 nF (Fractal Audio's note on the real amp). Drive −4 dB like the Lead: at −1 the power
   amp already saturated at Master 5 and Treble lost effect. Typical values, to be checked on
   the captures.
-- **Lead**: the 2203 schematic. The Gain has the 470k ∥ 470 pF mixer **before** the 1M pot
+- **Lead**: the 2203 schematic. The first plate is 100k, as on Marshall's 1988 drawing (220k until then: too
+  dark and too saturated at every Gain of the captures). The Gain has the 470k ∥ 470 pF mixer **before** the 1M pot
   (470 pF bright): at maximum the bass passes about 3.5 dB below the treble, and the pot
   drives the second stage's grid directly. The second stage, with an unbypassed 10k
   cathode, sits near cutoff at rest (plate at 91% of B+) and cleanly cuts the bottom of the
@@ -461,7 +462,8 @@ The first stage takes the guitar without a coupling capacitor.
   second grid with 499k to ground, then 2.2 nF, 499k into 499k and the last triode (1k). *Red* puts a cold stage
   (10k) before the last one, behind 499k and 499k ∥ 470 pF into 499k: that divider is the
   `Chain::lead_drive` network without a pot. *Clean*: a 220 pF Fender stack on the first plate, a
-  1M Gain, 3.3M ∥ 12 pF into 220k, a third triode and the 50k volume.
+  1M Gain, 3.3M ∥ 12 pF into 220k, a third triode and, through 10 nF, the 50k volume: with the plate
+  that small capacitor cuts the lows below 187 Hz (`Chain::volume_coupling`).
   The switches (`Chain::for_controls`): **Pre EQ** 470 pF or 4.7 nF round the top of Gain (100 or 220 pF on
   clean); **Structure** High halves the second cathode's 4.75k and bypasses it with 2.2 µF; the **Boost** takes away the
   100k ∥ 1 nF that loads the second grid (11 dB in the lows, 10 in the highs), on clean it puts 1M across the 3.3M.
@@ -771,7 +773,10 @@ Against the captures (`score`, 102 captures in 36 sets, no knob or circuit value
   the curve fitted to its Volume (18% at noon, not an ideal 10%) and `drive_db` came down 3 dB, what the pots pass more.
   All five captures are nearer than before the change, by 3 to 17%. The other Fender-style stacks keep 10%: with 18%
   the Bavarian Lead's clean was 34% further.
-- **Bavarian Lead's blue and clean** are 7 to 8% further on the captures whose Presence or switches nobody published.
+- **Bavarian Lead's blue and clean** were 7 to 8% further on the captures whose Presence or switches nobody published.
+- **What the old filter hid.** Two of the losses were errors of the preamp, found on the drawings: the British Lead's first
+  plate (100k, not 220k) and the capacitor into the Bavarian Lead's clean volume (10 nF, missing). With both the
+  two channels are nearer than before this change (benchmark, worst capture: tone 49 → 51 and 19 → 31).
 
 ## Power supply and speaker
 

@@ -51,6 +51,9 @@ pub struct Chain {
     pub feedback: Option<f64>,
     /// A resistor round the top of the Master pot, from the stack to the wiper, in ohms.
     pub master_bypass: Option<f64>,
+    /// Corner, in Hz, of the capacitor between the last stage and the volume pot after it, where it
+    /// is small enough to cut the guitar's lows.
+    pub volume_coupling: Option<f64>,
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
     /// The amp's own five-band equalizer ([`crate::FiveBand`]), after the Master.
@@ -183,6 +186,7 @@ impl Chain {
         low_input: true,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: true,
         eq: false,
         fast: [POWER, POWER],
@@ -240,6 +244,7 @@ impl Chain {
         low_input: true,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [POWER, POWER],
@@ -297,6 +302,7 @@ impl Chain {
         low_input: true,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [2, POWER],
@@ -308,14 +314,13 @@ impl Chain {
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
-    /// stage has a 220k plate, the Gain pot sits behind a 470k ∥ 470 pF, the next stage has an
-    /// unbypassed 10k cathode, so it idles near cutoff and clips the bottom of the wave hard,
+    /// stage has a 100k plate (1988 drawing), the Gain pot sits behind a 470k ∥ 470 pF, the next
+    /// stage has an unbypassed 10k cathode, so it idles near cutoff and clips the bottom of the wave hard,
     /// then a third stage (820 Ω, unbypassed) and the cathode follower into the Marshall stack.
     /// The master volume is the Master knob; the power amp is the Crunch's. Typical values where
     /// schematics differ.
     pub const BRITISH_LEAD: Self = Self {
         v1: StageValues {
-            ra: 220e3,
             rk: 2.7e3,
             ck: 0.68e-6,
             cin: INPUT_CIN,
@@ -346,12 +351,16 @@ impl Chain {
         v6: None,
         recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
-        volume: Some(VolumeValues::LEAD),
+        volume: Some(VolumeValues {
+            source: 38e3,
+            ..VolumeValues::LEAD
+        }),
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, POWER],
@@ -363,7 +372,7 @@ impl Chain {
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
         drive_db: -2.5,
-        level_db: -9.23,
+        level_db: -8.77,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -404,6 +413,7 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: true,
         eq: false,
         fast: [3, POWER],
@@ -513,6 +523,7 @@ impl Chain {
         low_input: true,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [4, 5],
@@ -581,6 +592,7 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, TONE],
@@ -630,6 +642,7 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, TONE],
@@ -733,6 +746,7 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: true,
         eq: true,
         fast: [3, TONE],
@@ -799,6 +813,7 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, TONE],
@@ -848,6 +863,7 @@ impl Chain {
         },
         feedback: Some(2.0),
         master_bypass: Some(82e3),
+        volume_coupling: None,
         level_db: -10.42,
         ..Self::RECTIFIED_ORANGE
     };
@@ -1103,6 +1119,7 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, TONE],
@@ -1174,7 +1191,9 @@ impl Chain {
         fast: [POWER, POWER],
         // The Lead's pot is 10 dB lower at noon than the original's; 220k into 390k after it.
         drive_db: 7.5,
-        level_db: 8.84,
+        level_db: 9.79,
+        // 10 nF from the plate (38k) into the 50k pot and its 220k mixer (about 47k).
+        volume_coupling: Some(187.0),
         ..Self::BAVARIAN_BLUE
     };
 
@@ -1305,6 +1324,7 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         // Resonance at the setting that fits the recordings (unknown on the panel).
         eq: false,
