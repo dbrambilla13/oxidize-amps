@@ -18,7 +18,7 @@ use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
 
 use crate::cab::{Cabinet, pair_to_unity, to_unity};
-use crate::cone::Cone;
+use crate::cone::{Cone, Driver};
 use crate::mix::pan_gains;
 use crate::power;
 
@@ -172,6 +172,9 @@ const BACKS: [(f64, f64); 3] = [(1.0, 0.0), (0.35, 0.5), (0.0, 1.0)];
 /// and the Q of what is lost to leaks and wood. Closed: a measured 4x12's Q of 2. Open: a measured
 /// speaker with and without its open box. The one between is an estimate.
 const BACK_LOADS: [(f64, f64); 3] = [(1.0, 2.5), (1.2, 5.0), (1.35, 15.0)];
+
+/// What a 12-inch cone moves, square metres.
+const CONE_AREA: f64 = 0.053;
 
 /// How much stiffer the box's air makes the suspension of its `count` speakers, `small` times
 /// smaller than 12 inches.
@@ -1038,13 +1041,9 @@ impl SimCab {
     /// impulse response.
     pub fn cabinet(&self, sample_rate: u32) -> Cabinet {
         let cone = (self.choice(SimControl::DriveOn) == 1).then(|| {
-            let (resonance, _) = self.resonance();
-            let (count, ..) = BOXES[self.choice(SimControl::Box)];
-            let watts = count as f64 * SPEAKERS[self.choice(SimControl::Speaker)].watts;
             Cone::new(
                 self.get(SimControl::Drive),
-                watts as f32,
-                resonance as f32,
+                &self.driver(),
                 sample_rate.max(8000) as f32,
             )
         });
@@ -1233,6 +1232,29 @@ impl SimCab {
             1.0 / (1.0 / qms + 1.0 / box_q),
             motor.cm * small.sqrt() * mass,
         )
+    }
+
+    /// One of its speakers, for [`Cone`] to push.
+    fn driver(&self) -> Driver {
+        let (count, inches, litres, _) = BOXES[self.choice(SimControl::Box)];
+        let speaker = &SPEAKERS[self.choice(SimControl::Speaker)];
+        let motor = &speaker.motor;
+        let spring = BACKS[self.choice(SimControl::Back)].0;
+        let small = 12.0 / inches;
+        let air = air_spring(spring * motor.vas, count, small, self.litres(litres));
+        // The mass from the resonance and the suspension, newtons per metre: rho c squared times the
+        // cone's area squared over `vas`. The force factor from the mass; a smaller cone is lighter
+        // with its area.
+        let stiffness = 1.42e5 * CONE_AREA.powi(2) / (motor.vas * 1e-3);
+        let mass = stiffness / (2.0 * PI * motor.fs).powi(2);
+        let force = (mass * small.powi(-2) / (motor.cm * small.sqrt())).sqrt();
+        Driver {
+            load: self.load(),
+            suspension: 1.0 / (1.0 + air),
+            force,
+            watts: speaker.watts,
+            count,
+        }
     }
 
     /// The speaker's resonance in its box, Hz, and its Q.

@@ -1819,13 +1819,35 @@ were fitted to and are compared with.
   In phase as they are, they fold back to mono without a comb. A mono block ignores the pans and its
   panel hides them.
 - **Speaker drive** (`amp_core::cone`, on by default): the speaker being pushed, in front of the linear
-  part. The excursion (a low-pass at the resonance) weakens the force on the coil, so the lows flatten
-  and squeeze what plays on top; the band in breakup (1 to 5 kHz) is rounded; the coil heats up (0.7 s,
-  at most 3.5 dB). Harmonics are strong at the resonance and fall fast above, as measured on a
-  Vintage 30 (Yeh, Bank and Karjalainen, DAFx-08); the amounts are estimates. The automatic
-  levels hide how loud an amp really is, so **Drive** says it (24 dB from 0 to 10); fewer speakers, or
-  of less rated power, give in sooner. Level is matched at the playing level: at 5 the loudness moves by
-  under 1 dB, and at 9 the crest of three amps on a DI falls by up to 2 dB.
+  part. It is the circuit of `SimCab::load` (coil, cone, box) run on the amp's real volts, with the force on
+  the coil, the suspension and the inductance changing as the cone moves, a coil that heats up (2.5 s, 180 K
+  at rated power) and paper that bends between 0.7 and 5 kHz. It gives the voltage that would move an ideal
+  speaker the same way (Klippel's equivalent input distortion), so at low level it changes nothing, and the
+  impulse response after it stays the measured one.
+  - **Real volts**: `level_db` and Output hide how loud an amp is, so `Rig` tells each Cab the volts of the amp
+    before it (`Amp::speaker_volts`), and at **Drive** 5 the cone takes exactly those, shared among the
+    box's speakers. Drive adds or takes up to 12 dB. Two amps into one Cab: the first's volts. No amp, or a NAM
+    capture: 15 W at the playing level. At Master 5 a DI gives, in V²/8 Ω, 0.1 to 5 W on most high-gain
+    channels, 7 on the Twin, 26 on the Top Boost, 186 on the Plexi: the first hardly push it.
+  - **Loudness**: matched at the playing level from a table worked out when it is built, so an amp keeps its
+    volume at noon within about 1 dB; from there Master compresses as the speaker does.
+  - **Against the measurement** (Klippel, "Physical and Perceptual Evaluation of Electric Guitar Loudspeakers",
+    one 12-inch speaker; its own curves and constants, 25 V RMS):
+
+    | | Measured | Model |
+    | --- | --- | --- |
+    | Second and third harmonic at the resonance | −17, −14 dB | −14, −12 dB |
+    | Harmonics at 100 Hz | −26 dB | −23 dB |
+    | at 200 Hz | −35 dB | −39 dB |
+    | at 1 and 2 kHz (between the cone's own peaks) | −32, −26 dB | −32, −30 dB |
+    | Multi-tone, products under the tones, 50 to 300 Hz | 10 to 18 dB | 14 to 16 dB |
+    | the same, above 300 Hz | 25 to 30 dB | 31 to 39 dB |
+    | Guitar at 60 V peak: what is not linear | about −20 dB | −24 to −28 dB |
+
+    The first three rows come out of the measured curves with nothing fitted; the paper is fitted on the
+    fourth. The highs stay cleaner than measured: the peaks of single cone modes (up to −5 dB at 690 Hz) and
+    the inductance's change with current are not in it. The other speakers take the same curves over
+    millimetres, with their own mass, suspension, force and rated power: nobody publishes theirs.
 - **Wood and floor** (`SimCab::add_body`, off by default): four panel notes of the box ring along (130 to
   385 Hz in a 4x12, higher in a smaller box, 60 dB down in 70 ms, half as loud with an open back), and the
   sound comes back once from the floor, dull, later and quieter the higher the speaker and the closer
@@ -1857,7 +1879,7 @@ were fitted to and are compared with.
 | Neo 100 (Jensen Tornado Special Edition) | fitted on a closed 1x12, one microphone, checked on two others; resonance, `vas` and power from the datasheet |
 | Ripple of the speakers with known microphone places | fitted on one cone each, and how it changes with the place on all of them (`docs/CALIBRATION.md`) |
 | Ripple of the Alnico 15 | estimate: as deep as the measured ones, at made-up notes |
-| Speaker drive | estimates, except the shape over frequency and the rated powers |
+| Speaker drive | one measured guitar speaker's curves (Klippel); motors as in "Power supply and speaker", rated powers from the makers; the heating is an estimate |
 | Wood and floor | estimates, except the floor's delay and level (geometry) |
 | Box volumes, smaller boxes, semi-open back | estimates |
 

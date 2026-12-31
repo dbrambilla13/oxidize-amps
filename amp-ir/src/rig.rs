@@ -122,6 +122,7 @@ pub struct Rig {
     splitters: [Splitter; SPLITS],
     cabs_on: [bool; CAB_STAGES],
     cab_loads: [Speaker; SIM_CABS],
+    pushed_by: [Option<usize>; SIM_CABS],
     sample_rate: f32,
     oversampling: Oversampling,
     nam_controls: [NamControls; NAMS],
@@ -175,6 +176,7 @@ impl Rig {
             splitters: std::array::from_fn(|_| Splitter::new(sample_rate)),
             cabs_on: [true; CAB_STAGES],
             cab_loads: [SimCab::default().load(); SIM_CABS],
+            pushed_by: [None; SIM_CABS],
             sample_rate,
             oversampling: Oversampling::default(),
             nam_controls: [NamControls::default(); NAMS],
@@ -413,7 +415,8 @@ impl Rig {
         let Some(grid) = &self.active else {
             return;
         };
-        let loads = self.loads(grid);
+        let (loads, pushed_by) = self.loads(grid);
+        self.pushed_by = pushed_by;
         for (amp, load) in self.amps.iter_mut().zip(loads) {
             amp.set_speaker(load);
         }
@@ -421,9 +424,11 @@ impl Rig {
 
     /// The simulated cabinet after each amp, whatever effects are between them: the first, if the
     /// amp goes to several. `None`, for the amp's own, with an IR block (whose cabinet is not known)
-    /// or nothing after it.
-    fn loads(&self, grid: &Grid) -> [Option<Speaker>; AMPS] {
+    /// or nothing after it. Then the amp whose volts push each simulated cabinet: the first, of two
+    /// into one.
+    fn loads(&self, grid: &Grid) -> ([Option<Speaker>; AMPS], [Option<usize>; SIM_CABS]) {
         let mut loads = [None; AMPS];
+        let mut pushed_by = [None; SIM_CABS];
         // The amps each row carries that no cabinet has taken yet, one bit each.
         let mut waiting = [0u8; MAX_ROWS];
         grid.for_each_step(|step| match step {
@@ -438,6 +443,7 @@ impl Rig {
                         for (amp, load) in loads.iter_mut().enumerate() {
                             if waiting[row] & (1 << amp) != 0 {
                                 load.get_or_insert(self.cab_loads[copy]);
+                                pushed_by[copy].get_or_insert(amp);
                             }
                         }
                         waiting[row] = 0;
@@ -446,7 +452,7 @@ impl Rig {
                 }
             }
         });
-        loads
+        (loads, pushed_by)
     }
 
     /// Clear all state. Real-time safe. The right side of a block that runs mono is left as it is:
@@ -555,6 +561,12 @@ impl Rig {
         let n = main.len();
         self.gate.process(main);
         self.trim.set_target(self.trim_gain());
+        for (cab, amp) in self.cabs[CABS..].iter_mut().zip(self.pushed_by) {
+            let amp = amp.map(|i| (self.amps[i].speaker_volts(), self.amps[i].output_gain()));
+            for unit in cab.file.units() {
+                unit.set_amp(amp);
+            }
+        }
         let Self {
             pedals,
             amps,
@@ -870,7 +882,7 @@ mod tests {
         let loads = |c: &RigControls, grid: &str| {
             let mut rig = Rig::new(48_000.0);
             rig.set_controls(c);
-            rig.loads(&Grid::decode(grid).unwrap())
+            rig.loads(&Grid::decode(grid).unwrap()).0
         };
         // Effects between them do not count, nor a cabinet before the amp.
         assert_eq!(loads(&c, "g1;3;io;a0,r0,s0"), [Some(open), None]);
@@ -890,6 +902,41 @@ mod tests {
         assert_eq!(loads(&c, "g1;3;io;a0,s0,s1"), [Some(closed), None]);
         c.amps[1].amp_on = false;
         assert_eq!(loads(&c, "g1;3;io;a0,a1,s1"), [Some(closed), None]);
+    }
+
+    #[test]
+    fn the_amp_before_a_simulated_cabinet_pushes_its_speaker() {
+        let pushed = |grid: &str| {
+            let mut rig = Rig::new(48_000.0);
+            rig.set_controls(&RigControls::default());
+            rig.loads(&Grid::decode(grid).unwrap()).1
+        };
+        assert_eq!(pushed("g1;3;io;a1,r0,s0"), [Some(1), None]);
+        assert_eq!(pushed("g1;3;io;s0,a0,s1"), [None, Some(0)]);
+        assert_eq!(pushed("g1;3;io;a0,-,s1;0-1:a1,-"), [None, Some(0)]);
+
+        // Output is a volume: the speaker is pushed as hard.
+        let play = |output_db: f32| {
+            let mut rig = Rig::new(48_000.0);
+            let mut c = controls();
+            c.amps[0].amp_on = true;
+            c.amps[0].archetype = Archetype::BritishCrunch;
+            c.amps[0].output_db = output_db;
+            let sim = SimCab::default();
+            rig.cabs[CABS].file.set(Some(Box::new(sim.cabinet(48_000))));
+            rig.set_controls(&c);
+            rig.reset();
+            let mut x: Vec<f32> = (0..24_000)
+                .map(|i| 0.5 * (i as f32 * 0.0144).sin())
+                .collect();
+            rig.process(&Grid::decode("g1;2;io;a0,s0").unwrap(), &mut x, None);
+            x
+        };
+        let (loud, soft) = (play(0.0), play(-12.0));
+        let gain = 10f32.powf(-12.0 / 20.0);
+        for (a, b) in loud.iter().zip(&soft).skip(4_800) {
+            assert!((a * gain - b).abs() < 1e-3, "{a} {b}");
+        }
     }
 
     /// Moving a block while playing must not click: no sample step beyond what the steady
