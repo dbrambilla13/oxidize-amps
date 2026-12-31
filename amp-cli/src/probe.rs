@@ -48,6 +48,11 @@ pub const STEP_FREQS: [f64; 4] = [82.4, 220.0, 880.0, 2_640.0];
 pub const STEP_LEVELS: usize = 25;
 const STEP_LO_DB: f64 = -72.0;
 const STEP_DB: f64 = 3.0;
+/// Harmonics compared, from the 2nd up, and the frequency above which they no longer count.
+const HARMONICS: usize = 6;
+const HARMONIC_TOP_HZ: f64 = 16_000.0;
+/// Distortion this far below the loudest output, 1% of it, counts as none.
+const DISTORTION_FLOOR_DB: f64 = -40.0;
 const TONE_SECS: f64 = 0.25;
 const TONE_GAP_SECS: f64 = 0.1;
 
@@ -379,9 +384,8 @@ pub struct Profile {
     pub response: Option<Vec<f64>>,
     /// Output of the fundamental per pitch and step (absolute, so it carries the gain).
     pub fundamental: Vec<[f64; STEP_LEVELS]>,
-    /// Second and third harmonics per pitch and step, relative to the fundamental.
-    pub h2: Vec<[f64; STEP_LEVELS]>,
-    pub h3: Vec<[f64; STEP_LEVELS]>,
+    /// The 2nd to the 7th harmonic per pitch and step, relative to the fundamental.
+    pub harmonics: Vec<[[f64; HARMONICS]; STEP_LEVELS]>,
     /// The pilot's level at [`RECOVERY_AT`] after the burst, relative to before it.
     pub recovery: Vec<f64>,
     /// Response per band at −24 dBFS, fundamental relative to 1 kHz.
@@ -451,20 +455,19 @@ impl Profile {
         // 2. Steps: the last 150 ms of each tone, once it has settled.
         let (skip, keep) = (n(TONE_SECS - 0.16), n(0.15));
         let mut fundamental = Vec::new();
-        let (mut h2, mut h3) = (Vec::new(), Vec::new());
+        let mut harmonics = Vec::new();
         for (fi, &f) in STEP_FREQS.iter().enumerate() {
-            let (mut a1, mut a2, mut a3) =
-                ([0.0; STEP_LEVELS], [0.0; STEP_LEVELS], [0.0; STEP_LEVELS]);
+            let mut a1 = [0.0; STEP_LEVELS];
+            let mut above = [[0.0; HARMONICS]; STEP_LEVELS];
             for level in 0..STEP_LEVELS {
                 let seg = at(tone_start(fi, level) + skip, keep);
-                let fund = amplitude(seg, f);
-                a1[level] = db(fund);
-                a2[level] = (db(amplitude(seg, 2.0 * f)) - a1[level]).max(-80.0);
-                a3[level] = (db(amplitude(seg, 3.0 * f)) - a1[level]).max(-80.0);
+                a1[level] = db(amplitude(seg, f));
+                above[level] = std::array::from_fn(|h| {
+                    (db(amplitude(seg, (h + 2) as f64 * f)) - a1[level]).max(-80.0)
+                });
             }
             fundamental.push(a1);
-            h2.push(a2);
-            h3.push(a3);
+            harmonics.push(above);
         }
 
         // 3. Pilot: 20 ms windows, against its level just before the burst.
@@ -538,8 +541,7 @@ impl Profile {
             quiet_response,
             response,
             fundamental,
-            h2,
-            h3,
+            harmonics,
             recovery,
             loud_response,
             imd,
@@ -588,26 +590,44 @@ impl Profile {
                 .filter(|p| p.1 > floor)
                 .map(|p| p.0 - offset - p.1),
         );
-        // Harmonics count only where the reference's harmonic itself is above the same floor:
-        // more than 60 dB below the loudest output it is inaudible, and a NAM capture there
-        // holds its own noise (a second harmonic louder than its fundamental at -72 dBFS).
-        let harmonics = mean_abs(
-            &mut [(&self.h2, &reference.h2), (&self.h3, &reference.h3)]
-                .into_iter()
-                .flat_map(|(a, b)| {
-                    a.iter()
-                        .zip(b.iter())
-                        .zip(&reference.fundamental)
-                        .flat_map(|((x, y), f)| {
-                            x.iter()
-                                .zip(y.iter())
-                                .zip(f.iter())
-                                .filter(|((_, q), level)| *level + *q > floor)
-                                .map(|((p, q), _)| p - q)
-                                .collect::<Vec<_>>()
-                        })
-                }),
+        // Distortion below the floor in both does not count, and below it in one it counts as at the
+        // floor: down there it is inaudible, and a NAM capture holds its own noise. The floor is each
+        // side's own, relative to the tone the products belong to.
+        let loudest = |p: &Self| {
+            p.fundamental
+                .iter()
+                .flatten()
+                .copied()
+                .fold(f64::MIN, f64::max)
+        };
+        let (our_floor, their_floor) = (
+            loudest(self) + DISTORTION_FLOOR_DB,
+            loudest(reference) + DISTORTION_FLOOR_DB,
         );
+        let audible = |ours: f64, theirs: f64, our_tone: f64, their_tone: f64| {
+            let floor = (our_floor - our_tone).max(their_floor - their_tone);
+            (floor < 0.0 && ours.max(theirs) > floor).then(|| ours.max(floor) - theirs.max(floor))
+        };
+        // Harmonic n weighs 1/n: the high ones tell the amps apart less.
+        let (mut sum, mut weights) = (0.0, 0.0);
+        for (fi, f) in STEP_FREQS.iter().enumerate() {
+            for level in 0..STEP_LEVELS {
+                for h in 0..HARMONICS {
+                    let n = (h + 2) as f64;
+                    let d = audible(
+                        self.harmonics[fi][level][h],
+                        reference.harmonics[fi][level][h],
+                        self.fundamental[fi][level],
+                        reference.fundamental[fi][level],
+                    );
+                    if let Some(d) = d.filter(|_| n * f < HARMONIC_TOP_HZ) {
+                        sum += d.abs() / n;
+                        weights += 1.0 / n;
+                    }
+                }
+            }
+        }
+        let harmonics = if weights > 0.0 { sum / weights } else { 0.0 };
         let recovery = mean_abs(
             &mut self
                 .recovery
@@ -623,21 +643,13 @@ impl Profile {
             sum / count.max(1) as f64
         };
         let loud_response = pairwise(&self.loud_response, &reference.loud_response);
-        // As the harmonics: products below the floor in the reference do not count.
-        let imd = mean_abs(
-            &mut self
-                .imd
+        let imd = mean_abs(&mut (0..TWO_TONE_DB.len()).flat_map(|l| {
+            let (a, b) = (self.imd_level[l], reference.imd_level[l]);
+            self.imd[l]
                 .iter()
-                .zip(&reference.imd)
-                .zip(&reference.imd_level)
-                .flat_map(|((a, b), level)| {
-                    a.iter()
-                        .zip(b)
-                        .filter(|(_, y)| level + *y > floor)
-                        .map(|(x, y)| x - y)
-                        .collect::<Vec<_>>()
-                }),
-        );
+                .zip(&reference.imd[l])
+                .filter_map(move |(x, y)| audible(*x, *y, a, b))
+        }));
         // Frames where the reference has faded below −40 dB do not count.
         let (mut sum, mut count) = (0.0, 0);
         for (a, b) in self.pluck.iter().zip(&reference.pluck) {
@@ -856,10 +868,10 @@ pub fn report(reference: &Profile, ours: &Profile) -> String {
                 step_db(level),
                 reference.fundamental[fi][level],
                 ours.fundamental[fi][level] - d.offset,
-                reference.h2[fi][level],
-                ours.h2[fi][level],
-                reference.h3[fi][level],
-                ours.h3[fi][level]
+                reference.harmonics[fi][level][0],
+                ours.harmonics[fi][level][0],
+                reference.harmonics[fi][level][1],
+                ours.harmonics[fi][level][1]
             );
         }
     }
@@ -942,11 +954,12 @@ mod tests {
                 );
             }
         }
-        let worst =
-            p.h2.iter()
-                .chain(&p.h3)
-                .flatten()
-                .fold(f64::MIN, |a, b| a.max(*b));
+        let worst = p
+            .harmonics
+            .iter()
+            .flatten()
+            .flatten()
+            .fold(f64::MIN, |a, b| a.max(*b));
         assert!(worst < -60.0, "harmonic floor {worst:.1} dB");
         assert!(p.recovery.iter().all(|r| r.abs() < 0.5), "{:?}", p.recovery);
         for (c, r) in RESPONSE_BANDS.iter().zip(&p.loud_response) {
@@ -967,15 +980,30 @@ mod tests {
         // A capture whose second harmonic at the quietest step is as loud as the tone: noise
         // 72 dB below full scale, not distortion.
         let mut noisy = Profile::analyse(&signal()).unwrap();
-        for h in &mut noisy.h2 {
-            h[0] = 0.0;
+        for h in &mut noisy.harmonics {
+            h[0][0] = 0.0;
         }
         assert!(wire.distance(&noisy).harmonics < 0.1);
         // The same at full level is real distortion and counts.
-        for h in &mut noisy.h2 {
-            h[STEP_LEVELS - 1] = 0.0;
+        for h in &mut noisy.harmonics {
+            h[STEP_LEVELS - 1][0] = 0.0;
         }
         assert!(wire.distance(&noisy).harmonics > 1.0);
+        // So does distortion of ours that the capture does not have.
+        assert!(noisy.distance(&wire).harmonics > 1.0);
+        // Two clean amps agree however far below the floor each is.
+        let mut cleaner = wire.clone();
+        cleaner
+            .harmonics
+            .iter_mut()
+            .flatten()
+            .flatten()
+            .for_each(|h| *h = -45.0);
+        assert_eq!(wire.distance(&cleaner).harmonics, 0.0);
+        // The 7th harmonic counts where it is under 16 kHz.
+        let mut fizzy = wire.clone();
+        fizzy.harmonics[2][STEP_LEVELS - 1][5] = -10.0;
+        assert!(wire.distance(&fizzy).harmonics > 1.0);
     }
 
     #[test]
@@ -1001,17 +1029,21 @@ mod tests {
         let loud = STEP_LEVELS - 1;
         // A symmetric clipper: strong third, no second.
         assert!(
-            symmetric.h3[1][loud] > -20.0,
+            symmetric.harmonics[1][loud][1] > -20.0,
             "{:.1}",
-            symmetric.h3[1][loud]
+            symmetric.harmonics[1][loud][1]
         );
         assert!(
-            symmetric.h2[1][loud] < -60.0,
+            symmetric.harmonics[1][loud][0] < -60.0,
             "{:.1}",
-            symmetric.h2[1][loud]
+            symmetric.harmonics[1][loud][0]
         );
         // A biased one adds the second.
-        assert!(biased.h2[1][loud] > -30.0, "{:.1}", biased.h2[1][loud]);
+        assert!(
+            biased.harmonics[1][loud][0] > -30.0,
+            "{:.1}",
+            biased.harmonics[1][loud][0]
+        );
         // And both compress: the loudest step is well under a straight line, the plucks
         // flatten and the two tones intermodulate.
         let wire = Profile::analyse(&signal()).unwrap();

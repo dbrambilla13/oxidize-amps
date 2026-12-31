@@ -17,8 +17,8 @@ mod scale {
     pub const RESPONSE: f64 = 3.01;
     pub const LOUD_RESPONSE: f64 = 2.46;
     pub const DI_TIMBRE: f64 = 1.83;
-    pub const HARMONICS: f64 = 7.18;
-    pub const IMD: f64 = 4.52;
+    pub const HARMONICS: f64 = 5.57;
+    pub const IMD: f64 = 4.20;
     pub const COMPRESSION: f64 = 4.54;
     pub const PLUCK: f64 = 0.84;
     pub const MUTE: f64 = 2.38;

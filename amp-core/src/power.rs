@@ -1043,6 +1043,17 @@ impl PowerAmp {
         self.v.raa / 4.0 / SPEAKER_NOMINAL
     }
 
+    /// The amp's output for each volt of [`PowerAmp::process`]: the plates swing up to about the
+    /// supply either way, and that maps to -6 dBFS.
+    pub fn output_scale(&self) -> f64 {
+        0.5 / self.v.b_plus
+    }
+
+    /// Volts on the loudspeaker for each one of [`PowerAmp::process`].
+    pub fn speaker_ratio(&self) -> f64 {
+        self.reflected().sqrt().recip()
+    }
+
     /// Plug in another cabinet, or with `None` the amp's own. Real-time safe, and without a click.
     pub fn set_speaker(&mut self, speaker: Option<Speaker>) {
         let speaker = speaker.unwrap_or(self.v.speaker);

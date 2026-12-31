@@ -15,7 +15,7 @@ amp-cli probe probe.wav
 | Part | What it measures |
 | --- | --- |
 | Sweeps at −80 and −60 dBFS, 30 Hz–16 kHz | small-signal frequency response; −60 counts, −80 stands in for it in older renders |
-| Tones at 82, 220, 880, 2640 Hz, from −72 to 0 dBFS in 3 dB steps | compression, 2nd and 3rd harmonic at every level |
+| Tones at 82, 220, 880, 2640 Hz, from −72 to 0 dBFS in 3 dB steps | compression, 2nd to 7th harmonic (under 16 kHz) at every level |
 | 1 kHz pilot with a loud hit at 110 Hz | how much and for how long the pilot drops after a loud note (blocking, bias shift) |
 | Short tones on each band at −24 dBFS | frequency response while the amp distorts |
 | Two tones, 196 + 247 Hz, at three levels | intermodulation: difference and sum tones (muddy or clear chords) |
@@ -162,21 +162,32 @@ votes of a channel, of an amp's channels. A channel with no capture has no vote 
   under it; level loses a point for every 0.01 dB off the loudness rule; CPU is what the worst block
   leaves free at 48 kHz / 128 samples with Gain and Master at 10.
 
-The scale is frozen: with other values the votes would not compare with the old ones. It moved once, on 28 December
-2026: the quiet response is read at −60 dBFS and no longer at −80, so votes saved before that do not compare. Many of
-the 102 captures have the same gain at both levels, so the amp is still linear there, yet lose highs at −80 (5 to 22 dB
-at 8 kHz on the 6505's clean, up to 18 on the 1971 Twin's): the capture fails, not the amp. At −60 two captures of one
-channel are told from two amps 80 % of the time, against 76; on the first 48, mostly pairs by one author, it is 80
-against 86. Older `.probe.wav` files must be rendered again; `score` still reads them. Every vote but
-CPU repeats exactly; CPU moves by about 2 points from run to run and depends on the machine, so take both
-runs on the same one. Use the manifests in `nam/sets-2026-12-28-v2/` of the project files:
+The scale is frozen: with other values the votes would not compare with the old ones. It moved twice, and votes
+saved before each move do not compare with those after it:
+
+- 28 December 2026, tone: the quiet response is read at −60 dBFS and no longer at −80. Many of the 102 captures have the
+  same gain at both levels, so the amp is still linear there, yet lose highs at −80 (5 to 22 dB at 8 kHz on the 6505's
+  clean, up to 18 on the 1971 Twin's): the capture fails, not the amp. At −60 two captures of one channel are told from
+  two amps 80 % of the time, against 76; on the first 48, mostly pairs by one author, it is 80 against 86. Older
+  `.probe.wav` files must be rendered again; `score` still reads them.
+- 31 December 2026, distortion: harmonics up to the 7th and no longer the 3rd, the nth weighing 1/n. What is more than
+  40 dB under an amp's loudest output (1 %) counts as none, on both sides: it was 60 dB, the reference's only, so a
+  harmonic nobody hears weighed as much as a loud one, and distortion of ours that the capture lacks was not seen.
+  Same channel against another amp: 82 % of the time against 79 on the 102 captures, 78 against 71 when the two
+  captures of the channel have different authors, 77 against 73 on the first 48. `score`'s distance uses the same
+  measure: baselines saved before do not compare either.
+
+Every vote but CPU repeats exactly; CPU moves by about 2 points from run to run and depends on the machine, so take
+both runs on the same one, with the same DI: level votes depend on it, and the saved ones use
+`nam/di/DI-30s-48k.wav` of the project files. Use the manifests in `nam/sets-2026-12-28-v2/` there:
 102 captures, every channel but the British Crunch's normal one; `modern.set`, a 5150 II and so not the circuit of
 the Lead 6160, is already left out. A full run takes about 13 minutes on 4 cores.
 
 How far to trust it: given two captures of one amp and two of different amps, tone votes the first
-pair higher 83 % of the time, distortion 73 %, dynamics 67 % (chance is 50 %). Distortion is the least
-certain on clean channels, whose harmonics are close to the noise. Whether 50 is a difference one can
-hear is not known until the blind tests (DBR-211).
+pair higher 83 % of the time, distortion 77 %, dynamics 67 % (chance is 50 %), on the first 48 captures. An Input
+wrong by 3 dB moves a distortion vote by 2 points (median of 72 trials on 36 captures; 9 in 10 stay under 7), but
+by 11 to 21 on some clean channels, which only start to distort there. Whether 50 is a difference one can hear is
+not known until the blind tests (DBR-211).
 
 Last step, after every change: `amp-cli level DI.wav` (Daniele's DI, the whole one) checks
 that every amp with the knobs at 5 sounds at the same loudness, within 0.5 dB of −27 LUFS

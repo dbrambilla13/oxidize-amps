@@ -434,6 +434,18 @@ impl Amp {
         self.controls
     }
 
+    /// The volts across an 8 Ω speaker that an output of 1 stands for, before Output: the level the
+    /// amp is brought to hides how loud it really is. Real-time safe.
+    pub fn speaker_volts(&self) -> f32 {
+        let scale = self.power.output_scale() * self.level_trim;
+        (self.power.speaker_ratio() / scale) as f32
+    }
+
+    /// Output, as a gain.
+    pub fn output_gain(&self) -> f32 {
+        self.output_gain.target()
+    }
+
     /// Takes effect smoothly over the next few milliseconds. Real-time safe. Another channel of
     /// the same amp waits for the output to fade down: what follows the amp rings on.
     pub fn set_controls(&mut self, controls: Controls) {
@@ -630,8 +642,7 @@ impl Amp {
             amp_mix,
             ..
         } = self;
-        // The plates swing up to about the supply either way: that maps to -6 dBFS.
-        let output_scale = 0.5 / power.values().b_plus * *level_trim;
+        let output_scale = power.output_scale() * *level_trim;
         let direct = *direct;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         let (has_v3, has_v4, has_normal) = (*has_v3, *has_v4, *has_normal);
