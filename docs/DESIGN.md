@@ -2079,7 +2079,8 @@ require touching it. The screenshot `site/rack.png` comes from the
 `WINIT_X11_SCALE_FACTOR=1.45` (under Xvfb `import -window root` is enough), cropped to the
 chain (the pointer away from it). `site/guide.html` is the guide for players (how the chain works, the levels, what each
 style emulates, in generic terms without brands): it is updated in the same PR as every
-change you can see or hear. The two pages share `style.css`.
+change you can see or hear. `site/media.html` lists published videos and demos, newest first, as
+links: an embedded player would set cookies before consent. The pages share `style.css`.
 For search engines: titles and texts target "free guitar amp sim" and its long-tail variants;
 `site/sitemap.xml` lists the indexable pages (add new ones); `site/og.png` is the link preview.
 `stats.html` stays out with its `noindex` tag, not in `robots.txt`, which would hide the tag.
