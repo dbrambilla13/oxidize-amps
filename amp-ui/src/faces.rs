@@ -166,7 +166,7 @@ static CHIME_NORMAL: [Control; 6] = [
 ];
 
 /// Reference: Twin Reverb, Vibrato channel (Bright, Volume, Treble, Middle, Bass). The
-/// original has neither Presence nor a master: the model holds both at noon. Reverb and vibrato
+/// original has no Presence, nor a master (the model holds it at noon). Reverb and vibrato
 /// are not modelled.
 static CLEAN: [Control; 8] = [
     MODEL,
@@ -2093,7 +2093,7 @@ mod tests {
             assert_eq!(drawn(Binding::Channel), archetype.channels().len() > 1);
             assert_eq!(
                 drawn(Binding::Amp(Resonance)),
-                chain.power.depth.is_some(),
+                chain.power.feedback.has_resonance(),
                 "{archetype:?}"
             );
             assert_eq!(

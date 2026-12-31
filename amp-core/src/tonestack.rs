@@ -113,11 +113,12 @@ impl ToneStackValues {
         c_treble: 250e-12,
         c_bass: 100e-9,
         c_mid: 47e-9,
-        treble: (250e3, Taper::Log),
-        bass: (250e3, Taper::Log),
-        mid: (10e3, Taper::Log),
+        // Audio pots as they are made. The curve is fitted to the level of NAM captures of a reissue at
+        // Volume 4, 6, 8 and 10.
+        treble: (250e3, Taper::Curve(20.0)),
+        bass: (250e3, Taper::Curve(20.0)),
+        mid: (10e3, Taper::Curve(20.0)),
         load: 1e6,
-        // The curve is fitted to the level of NAM captures of a reissue at Volume 4, 6, 8 and 10.
         gain_pot: Some((1e6, Taper::Curve(20.0))),
         presence: None,
         mid_top: None,
@@ -212,6 +213,9 @@ impl ToneStackValues {
     /// driven by the first triode's 150k plate, into the 1M Volume 1.
     pub const CALIFORNIA_LEAD: Self = Self {
         source: 36.5e3,
+        treble: (250e3, Taper::Log),
+        bass: (250e3, Taper::Log),
+        mid: (10e3, Taper::Log),
         gain_pot: Some((1e6, Taper::Log)),
         ..Self::AMERICAN_CLEAN
     };
@@ -253,6 +257,8 @@ impl ToneStackValues {
     /// Reference: the same amp's clean channel: a Fender's, on the first triode's plate.
     pub const BAVARIAN_CLEAN: Self = Self {
         c_treble: 220e-12,
+        treble: (250e3, Taper::Log),
+        bass: (250e3, Taper::Log),
         mid: (25e3, Taper::Log),
         gain_pot: Some((1e6, Taper::Log)),
         ..Self::AMERICAN_CLEAN
@@ -660,12 +666,12 @@ mod tests {
             (
                 ToneStackValues::AMERICAN_CLEAN,
                 noon,
-                [-19.7381, -23.9346, -31.8032, -25.2470, -23.2412],
+                [-16.6877, -23.5863, -27.6917, -20.0942, -18.1912],
             ),
             (
                 ToneStackValues::AMERICAN_CLEAN,
                 set2,
-                [-14.1457, -22.2896, -33.9516, -35.2218, -32.9434],
+                [-13.8474, -22.6729, -35.2317, -28.2240, -25.9720],
             ),
             (
                 ToneStackValues::BRITISH_CRUNCH,

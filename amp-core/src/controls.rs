@@ -69,7 +69,7 @@ pub struct Controls {
     /// with a second channel ([`crate::Chain::jumped`]) hear it.
     pub jumped: bool,
     /// Low end of the power amp's feedback: Resonance, Depth or Thump. Only archetypes with the
-    /// control ([`crate::PowerValues::depth`]) hear it; 0 takes nothing away from the feedback.
+    /// control ([`crate::Lows::knob`]) hear it; 0 takes nothing away from the feedback.
     pub resonance: f32,
     /// The second gain pot, on archetypes with one ([`crate::Chain::lead_drive`]).
     pub lead_drive: f32,

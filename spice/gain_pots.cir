@@ -45,8 +45,8 @@ cpk p k 0.46p
 
 vin in 0 ac 1
 bhit hit 0 v = 0.5*sin(6283.185*time) + (time>0.05 ? 80*exp(-(time-0.05)/0.04)*sin(691.15*(time-0.05)) : 0)
-xltw in ltw stack rs=38k rsl=100k ct=250p cb=100n cm=47n tt=209479.34 tb=40520.657 bas=64606.319 mid=342.1491 gt=817256 gb=182744 cbr=120p
-xstw hit gtw stack rs=38k rsl=100k ct=250p cb=100n cm=47n tt=209479.34 tb=40520.657 bas=64606.319 mid=342.1491 gt=474441.82 gb=525558.18 cbr=120p
+xltw in ltw stack rs=38k rsl=100k ct=250p cb=100n cm=47n tt=183760.84 tb=66239.162 bas=93971.193 mid=766.55582 gt=817256 gb=182744 cbr=120p
+xstw hit gtw stack rs=38k rsl=100k ct=250p cb=100n cm=47n tt=183760.84 tb=66239.162 bas=93971.193 mid=766.55582 gt=474441.82 gb=525558.18 cbr=120p
 xttw gtw ptw tube b=250 ra=100k rk=1.5k ck=25u
 xlex in lex stack rs=38k rsl=33k ct=470p cb=22n cm=22n tt=100000 tb=150000 bas=64606.319 mid=1710.7455 gt=900000 gb=100000 cbr=500p
 xsex hit gex stack rs=38k rsl=33k ct=470p cb=22n cm=22n tt=100000 tb=150000 bas=64606.319 mid=1710.7455 gt=592065.81 gb=407934.19 cbr=500p

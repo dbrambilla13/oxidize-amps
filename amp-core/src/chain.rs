@@ -1,8 +1,8 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
 use crate::{
-    Archetype, Channel, Controls, FollowerValues, InverterValues, NormalChannel, PowerValues,
-    StageValues, Taper, ToneStackValues, Tube, VolumeValues,
+    Archetype, Channel, Controls, FeedbackValues, FollowerValues, InverterValues, NormalChannel,
+    PowerValues, StageValues, Taper, ToneStackValues, Tube, VolumeValues,
 };
 
 /// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
@@ -51,6 +51,9 @@ pub struct Chain {
     pub feedback: Option<f64>,
     /// A resistor round the top of the Master pot, from the stack to the wiper, in ohms.
     pub master_bypass: Option<f64>,
+    /// Corner, in Hz, of the capacitor between the last stage and the volume pot after it, where it
+    /// is small enough to cut the guitar's lows.
+    pub volume_coupling: Option<f64>,
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
     /// The amp's own five-band equalizer ([`crate::FiveBand`]), after the Master.
@@ -183,14 +186,15 @@ impl Chain {
         low_input: true,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: true,
         eq: false,
         fast: [POWER, POWER],
         power: PowerValues::AMERICAN_CLEAN,
         // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10, whose power amp is driven
         // hard into its clipping.
-        drive_db: 34.0,
-        level_db: -1.50,
+        drive_db: 31.0,
+        level_db: -0.50,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -240,6 +244,7 @@ impl Chain {
         low_input: true,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [POWER, POWER],
@@ -297,6 +302,7 @@ impl Chain {
         low_input: true,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [2, POWER],
@@ -308,14 +314,13 @@ impl Chain {
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
-    /// stage has a 220k plate, the Gain pot sits behind a 470k ∥ 470 pF, the next stage has an
-    /// unbypassed 10k cathode, so it idles near cutoff and clips the bottom of the wave hard,
+    /// stage has a 100k plate (1988 drawing), the Gain pot sits behind a 470k ∥ 470 pF, the next
+    /// stage has an unbypassed 10k cathode, so it idles near cutoff and clips the bottom of the wave hard,
     /// then a third stage (820 Ω, unbypassed) and the cathode follower into the Marshall stack.
     /// The master volume is the Master knob; the power amp is the Crunch's. Typical values where
     /// schematics differ.
     pub const BRITISH_LEAD: Self = Self {
         v1: StageValues {
-            ra: 220e3,
             rk: 2.7e3,
             ck: 0.68e-6,
             cin: INPUT_CIN,
@@ -346,12 +351,16 @@ impl Chain {
         v6: None,
         recovery: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
-        volume: Some(VolumeValues::LEAD),
+        volume: Some(VolumeValues {
+            source: 38e3,
+            ..VolumeValues::LEAD
+        }),
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, POWER],
@@ -363,7 +372,7 @@ impl Chain {
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
         drive_db: -2.5,
-        level_db: -8.14,
+        level_db: -8.77,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -404,12 +413,13 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: true,
         eq: false,
         fast: [3, POWER],
         power: PowerValues::BOUTIQUE_CRUNCH,
         drive_db: 0.0,
-        level_db: -13.70,
+        level_db: -14.27,
     };
 
     /// Reference: Peavey 5150 (1992), lead channel, from the factory drawing 81501510
@@ -513,6 +523,7 @@ impl Chain {
         low_input: true,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [4, 5],
@@ -581,12 +592,13 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, TONE],
         power: PowerValues::AMERICAN_LEAD,
         drive_db: 0.5,
-        level_db: 1.58,
+        level_db: 1.37,
     };
 
     /// Reference: Friedman Small Box, channel 2. No published schematic: the topology is the
@@ -630,12 +642,13 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, TONE],
         power: PowerValues::BOUTIQUE_LEAD,
         drive_db: -2.5,
-        level_db: 3.44,
+        level_db: 3.17,
     };
 
     /// Reference: Mesa/Boogie Mark IIC+, lead channel, from a published SPICE netlist that other
@@ -733,12 +746,13 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: true,
         eq: true,
         fast: [3, TONE],
         power: PowerValues::CALIFORNIA_LEAD,
         drive_db: -4.0,
-        level_db: 1.19,
+        level_db: -2.42,
     };
 
     /// Reference: Mesa/Boogie Dual Rectifier Rev F, red channel, from the factory drawing RF-1F
@@ -799,6 +813,7 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, TONE],
@@ -806,7 +821,7 @@ impl Chain {
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -18.5,
-        level_db: -8.03,
+        level_db: -8.42,
     };
 
     /// The same amp's orange channel in its vintage mode, from the same drawing: the red channel's
@@ -815,7 +830,7 @@ impl Chain {
     pub const RECTIFIED_ORANGE: Self = Self {
         stack: ToneStackValues::RECTIFIED_ORANGE,
         feedback: Some(1.0),
-        level_db: 2.26,
+        level_db: 0.93,
         ..Self::RECTIFIED_LEAD
     };
 
@@ -848,7 +863,8 @@ impl Chain {
         },
         feedback: Some(2.0),
         master_bypass: Some(82e3),
-        level_db: -8.36,
+        volume_coupling: None,
+        level_db: -10.42,
         ..Self::RECTIFIED_ORANGE
     };
 
@@ -930,7 +946,7 @@ impl Chain {
             ..VolumeValues::LEAD
         }),
         bright: Some([100.0, 500.0]),
-        level_db: 12.21,
+        level_db: 11.78,
         ..Self::BOUTIQUE_LEAD
     };
 
@@ -955,7 +971,7 @@ impl Chain {
         v4: None,
         v5: None,
         lead_drive: None,
-        level_db: 15.89,
+        level_db: 12.27,
         ..Self::CALIFORNIA_LEAD
     };
 
@@ -1013,7 +1029,7 @@ impl Chain {
             c_mix: 0.0,
             ..VolumeValues::SUPER_LEAD
         }),
-        level_db: -12.47,
+        level_db: -12.95,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -1103,13 +1119,14 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         eq: false,
         fast: [3, TONE],
         power: PowerValues::BAVARIAN_LEAD,
         // The Brit 800's: the same stack, volume pot and phase inverter follow each other.
         drive_db: -2.5,
-        level_db: 5.89,
+        level_db: 4.80,
     };
 
     /// The same amp's red channel: one more stage before the last, biased cold (10k), behind 499k
@@ -1138,7 +1155,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         v4: Some(BAVARIAN_LAST),
-        level_db: -0.25,
+        level_db: -1.39,
         ..Self::BAVARIAN_BLUE
     };
 
@@ -1174,7 +1191,9 @@ impl Chain {
         fast: [POWER, POWER],
         // The Lead's pot is 10 dB lower at noon than the original's; 220k into 390k after it.
         drive_db: 7.5,
-        level_db: 9.98,
+        level_db: 9.79,
+        // 10 nF from the plate (38k) into the 50k pot and its 220k mixer (about 47k).
+        volume_coupling: Some(187.0),
         ..Self::BAVARIAN_BLUE
     };
 
@@ -1305,13 +1324,14 @@ impl Chain {
         low_input: false,
         feedback: None,
         master_bypass: None,
+        volume_coupling: None,
         stack_first: false,
         // Resonance at the setting that fits the recordings (unknown on the panel).
         eq: false,
         fast: [3, TONE],
         power: PowerValues {
             inverter: InverterValues::LEAD,
-            resonance: (0.5, 150.0),
+            feedback: FeedbackValues::JVM,
             ..PowerValues::BRITISH_CRUNCH
         },
         drive_db: -4.0,
@@ -1440,8 +1460,8 @@ mod tests {
         let cases: [(Chain, [f64; 3], [f64; 3]); 5] = [
             (
                 Chain::AMERICAN_CLEAN,
-                [-30.414, -44.759, -26.697],
-                [86.86, 250.00, 165.27],
+                [-29.699, -39.461, -22.677],
+                [86.06, 250.00, 166.07],
             ),
             (
                 Chain::BOUTIQUE_CRUNCH,

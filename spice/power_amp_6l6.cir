@@ -1,5 +1,5 @@
 * The whole power amp of PowerValues::AMERICAN_CLEAN in one circuit: phase inverter with its capacitors and
-* its feedback, coupling, power tubes, transformer, supply and loudspeaker, Presence at noon. The numbers
+* its feedback network, coupling, power tubes, transformer, supply and loudspeaker. The numbers
 * with many digits (bias, feedback factor, idle currents) are the engine's own. The input is two
 * palm-muted low E's, made up, loud enough to clip: the same as in the test.
 * Run: ngspice -b spice/power_amp_6l6.cir
@@ -19,11 +19,9 @@
 .func hit(t) {t > 0 ? 12*(1-exp(-t/0.5m))*exp(-t/30m)*(sin(w*t)+sin(2*w*t)/2+sin(3*w*t)/3+sin(4*w*t)/4+sin(5*w*t)/5+sin(6*w*t)/6) : 0}
 .param w=517.8
 bin in 0 v = hit(time-5m)+hit(time-55m)
-bfb fb 0 v = 0.05248781917258459*(v(fl)+0.55*(v(h)-v(fl)))
-rfl h2 fl 1k
-cfl fl 0 7.957747154594767e-08
-eh2 h2 0 h 0 1
-rret f fb 90.0
+ebk n0 0 h 0 0.48288793638777827
+rser n0 f 820.0
+rret f 0 100.0
 cff f 0 100p
 cpi in uu 1e-09
 rlk uu tt 1000000.0
@@ -71,10 +69,10 @@ bssb sb 0 v = v(scx)-v(kk)
 cs7 h 0 20p
 gh 0 h ipa ipb 0.02
 rre h n1 378.125
-lle n1 nx 0.036000000000000004
-rr1 n1 nx 2025.0
-lls nx n2 0.06581250000000001
-rr2 nx n2 264.375
+lle n1 nx1 0.036000000000000004
+rr1 n1 nx1 2025.0
+lls nx1 n2 0.06581250000000001
+rr2 nx1 n2 264.375
 rrm n2 0 1528.4975187282155
 llm n2 0 0.455984883991176
 ccm n2 0 5.9040000000000006e-06

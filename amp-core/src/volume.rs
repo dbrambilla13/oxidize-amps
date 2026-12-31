@@ -115,7 +115,8 @@ impl VolumeValues {
 
     /// JCM800 2203: the 470k ∥ 470 pF in series with the top of the 1M pot, 470 pF bright
     /// capacitor; the wiper drives the cold-clipper's grid, whose 1M leak and stray
-    /// capacitance load it. Driven by the 220k plate of the input stage.
+    /// capacitance load it. Driven by a 220k plate, as on the
+    /// Boutique Lead; the 2203's own is 100k ([`crate::Chain::BRITISH_LEAD`]).
     pub const LEAD: Self = Self {
         source: 55e3,
         c_couple: 22e-9,

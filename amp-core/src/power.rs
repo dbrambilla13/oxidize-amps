@@ -6,7 +6,7 @@
 //!          ▲       │        Rbias                     ├─ output transformer ─ load
 //!          │       └─ −a ─C─┬─ grid B ─ pentodes B ─┘
 //!          │                Rbias
-//!          └──── β · presence filter ◄─────────────── output
+//!          └──── β · feedback network ◄────────────── output
 //! ```
 //!
 //! - The phase inverter is a 12AX7 long-tailed pair, solved beforehand into a table. Its plates have
@@ -20,8 +20,9 @@
 //! - Fixed bias holds a set idle current; cathode bias lets the shared cathode voltage rise with
 //!   the average current, so the stage compresses on long loud notes.
 //! - Feedback takes the output back to the phase inverter in the same sample, solved with the
-//!   secant method. Presence lowers the feedback above about 2 kHz. Without feedback (British
-//!   Chime), presence opens the Cut filter on the phase inverter's output instead.
+//!   secant method, through each amp's own network: Presence and Resonance are its pots
+//!   (`feedback.rs`). Without feedback (British Chime), presence opens the Cut filter on the
+//!   phase inverter's output instead.
 //! - The supply sags: the rectifier charges the reservoir capacitor through its source
 //!   resistance while the power tubes draw from it, so B+ and the screens fall on loud chords.
 //! - The output transformer's primary inductance sits across the load. It rolls off the lowest
@@ -32,6 +33,7 @@
 
 use std::f64::consts::TAU;
 
+use crate::feedback::{FeedbackNetwork, FeedbackValues};
 use crate::inverter::Swing;
 use crate::pentode::softplus_sigmoid;
 use crate::{InverterValues, Pentode, PhaseInverter, Taper};
@@ -51,8 +53,6 @@ const LOOP_ITER: usize = 60;
 const MAX_STEP: f64 = 100.0;
 /// The screens have settled when a step moves them less than this, in volts.
 const SCREEN_TOL: f64 = 1e-2;
-/// Split between low and high band for presence.
-const PRESENCE_HZ: f64 = 2_000.0;
 /// Grid–cathode conductance of a power tube once its grid passes the cathode.
 const GRID_SIEMENS: f64 = 1.0 / 1_500.0;
 const GRID_SOFTNESS: f64 = 10.0;
@@ -341,24 +341,6 @@ pub enum Bias {
     Cathode { rk: f64, ck: f64 },
 }
 
-/// What the Presence knob does.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Presence {
-    /// Lowers the feedback above `PRESENCE_HZ`: more treble out.
-    Feedback,
-    /// Opens the Cut: a capacitor and a pot (as a rheostat, full at 10) in series between the two
-    /// power grids, where they short what the two sides do apart.
-    Cut { c: f64, pot: (f64, Taper) },
-    /// The network itself: `c` and the pot (as a rheostat, full at 0) in series from the
-    /// feedback's return point to ground. `source` is what the point sees: the feedback resistor
-    /// against the one to ground.
-    Shunt {
-        c: f64,
-        pot: (f64, Taper),
-        source: f64,
-    },
-}
-
 /// Component values of a power amp, in volts, ohms, farads and amperes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PowerValues {
@@ -388,13 +370,11 @@ pub struct PowerValues {
     pub bridge_c: f64,
     /// Global negative feedback at idle, in dB of gain reduction.
     pub feedback_db: f64,
-    pub presence: Presence,
-    /// A Resonance control at a fixed setting (JVM, DSL): the fraction of the feedback taken
-    /// away below the frequency, in Hz, so the low end comes up by as much. (0, _) for none.
-    pub resonance: (f64, f64),
-    /// The low-end control in the feedback path (Resonance, Depth, Thump), on amps with one.
-    /// Replaces `resonance`.
-    pub depth: Option<Depth>,
+    /// The way back: what the two knobs in the feedback do.
+    pub feedback: FeedbackValues,
+    /// The Cut: a capacitor and a pot (as a rheostat, full with Presence at 10) in series between
+    /// the two power grids, where they short what the two sides do apart. Presence is this knob in reverse.
+    pub cut: Option<(f64, (f64, Taper))>,
     pub supply: Supply,
     /// The amp can switch its feedback out ([`PowerAmp::set_feedback`]).
     pub feedback_switch: bool,
@@ -406,55 +386,6 @@ pub struct PowerValues {
     /// cabinet is plugged in ([`PowerAmp::set_speaker`]): the original's, or a generic one where
     /// captures are nearer with it.
     pub speaker: Speaker,
-}
-
-/// A pot (as a rheostat) with a capacitor across it, in series with the feedback resistor. The
-/// capacitor keeps the highs' feedback; below its corner the pot takes the lows' away.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Depth {
-    /// The feedback resistor, in ohms.
-    pub r_fb: f64,
-    pub pot: (f64, Taper),
-    pub c: f64,
-    /// The original's own feedback, in dB: the most the lows can come up. Not
-    /// [`PowerValues::feedback_db`], which is fitted by ear and captures and can be much higher.
-    pub feedback_db: f64,
-}
-
-impl Depth {
-    /// Reference: the SLO-100's Depth: 39k from the output transformer, 4.7 nF across a 1M audio
-    /// pot, the loop closed 7 dB below the open one (ampbooks.com, "SLO feedback").
-    pub const SOLDANO: Self = Self {
-        r_fb: 39e3,
-        pot: (1e6, Taper::Log),
-        c: 4.7e-9,
-        feedback_db: 7.0,
-    };
-
-    /// Reference: the Ecstasy's Excursion switch: 470 pF with nothing across it but a short (Tight),
-    /// 220k and 1M (Medium) or the 1M alone (Loose). The curve puts 180k in the middle.
-    pub const EXCURSION: Self = Self {
-        r_fb: 100e3,
-        pot: (1e6, Taper::Curve(20.7)),
-        c: 470e-12,
-        feedback_db: 10.0,
-    };
-
-    /// [`PowerValues::resonance`] with the knob at `knob`, in an amp with `feedback_db`. The
-    /// network takes `R / (R + Rfb)` of the feedback away below `1 / (2π C (R ∥ Rfb))`. In the
-    /// original's loop that lifts the lows by `(1 + T) / (1 + T Rfb / (R + Rfb))`; the depth
-    /// returned lifts ours by as much, whatever its own loop gain.
-    fn at(self, knob: f64, feedback_db: f64) -> (f64, f64) {
-        let gain = |db: f64| 10f64.powf(db / 20.0);
-        let r = self.pot.0 * self.pot.1.fraction(knob);
-        let kept = self.r_fb / (r + self.r_fb);
-        let theirs = gain(self.feedback_db);
-        let lift = theirs / (1.0 + (theirs - 1.0) * kept);
-        let ours = gain(feedback_db);
-        let depth = (ours - ours / lift) / (ours - 1.0);
-        let hz = 1.0 / (TAU * self.c * self.r_fb * (1.0 - kept).max(1e-3));
-        (depth, hz)
-    }
 }
 
 impl PowerValues {
@@ -478,9 +409,8 @@ impl PowerValues {
         plate_c: 0.0,
         bridge_c: 47e-12,
         feedback_db: 8.0,
-        presence: Presence::Feedback,
-        resonance: (0.0, 100.0),
-        depth: None,
+        feedback: FeedbackValues::MARSHALL,
+        cut: None,
         // Solid-state rectifier, then a choke into the screens' 50 µF, then 10k-ish dropping
         // resistors and 32–50 µF caps down to the phase inverter and the preamp.
         supply: Supply {
@@ -526,9 +456,8 @@ impl PowerValues {
         plate_c: 0.0,
         bridge_c: 0.0,
         feedback_db: 12.0,
-        presence: Presence::Feedback,
-        resonance: (0.0, 100.0),
-        depth: None,
+        feedback: FeedbackValues::AB763,
+        cut: None,
         // Solid-state rectifier and a big reservoir: the stiffest supply.
         supply: Supply {
             source_r: 40.0,
@@ -563,17 +492,7 @@ impl PowerValues {
         plate_c: 100e-12,
         bridge_c: 0.0,
         feedback_db: 8.6,
-        presence: Presence::Shunt {
-            c: 133e-9,
-            pot: (10e3, Taper::Log),
-            source: 4.2e3,
-        },
-        depth: Some(Depth {
-            r_fb: 43.7e3,
-            pot: (1e6, Taper::Log),
-            c: 6.8e-9,
-            feedback_db: 8.6,
-        }),
+        feedback: FeedbackValues::PEAVEY,
         supply: Supply {
             source_r: 45.0,
             // Two 330 uF in series.
@@ -600,6 +519,7 @@ impl PowerValues {
         mismatch: 0.0,
         raa: 3_400.0,
         feedback_db: 4.0,
+        feedback: FeedbackValues::EXPRESS,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -616,7 +536,7 @@ impl PowerValues {
         coupling_c: 47e-9,
         source_r: 2.2e3,
         feedback_db: 22.0,
-        depth: Some(Depth::SOLDANO),
+        feedback: FeedbackValues::SOLDANO,
         speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
@@ -627,7 +547,7 @@ impl PowerValues {
     pub const BOUTIQUE_LEAD: Self = Self {
         tubes_per_side: 1.0,
         feedback_db: 22.0,
-        depth: Some(Depth::SOLDANO),
+        feedback: FeedbackValues::SMALL_BOX,
         mismatch: 0.0,
         raa: 3_400.0,
         inverter: InverterValues::LEAD,
@@ -647,7 +567,10 @@ impl PowerValues {
         coupling_c: 100e-9,
         source_r: 2.2e3,
         bridge_c: 0.0,
-        feedback_db: 10.0,
+        // From the resistors, off the 8 ohm tap, and our open-loop gain. The network leaves 7 dB of
+        // it in the lows.
+        feedback_db: 20.5,
+        feedback: FeedbackValues::MARK_II,
         // A 1x12 combo.
         speaker: Speaker::OPEN_BACK,
         ..Self::BRITISH_CRUNCH
@@ -668,6 +591,7 @@ impl PowerValues {
         plate_c: 120e-12,
         bridge_c: 75e-12,
         feedback_db: 8.0,
+        feedback: FeedbackValues::RECTIFIER,
         supply: Supply {
             source_r: 45.0,
             // Two 220 µF in series.
@@ -704,7 +628,7 @@ impl PowerValues {
         coupling_c: 100e-9,
         source_r: 4.7e3,
         feedback_db: 10.0,
-        depth: Some(Depth::EXCURSION),
+        feedback: FeedbackValues::ECSTASY,
         supply: Supply {
             source_r: 45.0,
             // Two 270 uF in series, before the choke and after it.
@@ -743,12 +667,8 @@ impl PowerValues {
         plate_c: 0.0,
         bridge_c: 0.0,
         feedback_db: 0.0,
-        presence: Presence::Cut {
-            c: 4.7e-9,
-            pot: (250e3, Taper::Log),
-        },
-        resonance: (0.0, 100.0),
-        depth: None,
+        feedback: FeedbackValues::AB763,
+        cut: Some((4.7e-9, (250e3, Taper::Log))),
         // GZ34 valve rectifier: the most sag.
         supply: Supply {
             source_r: 250.0,
@@ -949,15 +869,10 @@ pub struct PowerAmp {
     cathode_idle: f64,
     /// Feedback factor from the output to the phase inverter's input.
     beta: f64,
-    /// `beta` with the feedback in.
-    beta_on: f64,
     /// The supply's source resistance, with the rectifier in use.
     supply_r: f64,
-    band_coeff: f64,
-    /// The Presence knob, what it keeps of the highs' feedback and the band split's coefficient.
+    /// The Presence knob the Cut is set for.
     presence: f64,
-    keep: f64,
-    presence_coeff: f64,
     /// Resistance and capacitance between the power grids.
     bridge: (f64, f64),
     /// How far the first grid of the phase inverter gets towards its input within a sample.
@@ -988,12 +903,7 @@ pub struct PowerAmp {
     /// Flux in half the output transformer's primary, in volt-seconds.
     flux: f64,
     cathode: f64,
-    fb_low: f64,
-    /// The output low-passed at the Resonance frequency.
-    fb_bass: f64,
-    bass_coeff: f64,
-    /// The fraction of the feedback taken away below it.
-    depth: f64,
+    network: FeedbackNetwork,
     /// Each side's screen–cathode voltage, from the last sample: where the screen solve starts.
     screen_v: [f64; 2],
     /// Plate and screen supplies, after the sag.
@@ -1027,12 +937,8 @@ impl PowerAmp {
             grid_supply,
             cathode_idle,
             beta: 0.0,
-            beta_on: 0.0,
             supply_r: values.supply.source_r,
-            band_coeff: 0.0,
             presence: f64::NAN,
-            keep: 1.0,
-            presence_coeff: 0.0,
             bridge: (0.0, values.bridge_c),
             miller: 1.0,
             supply_open: values.b_plus,
@@ -1052,10 +958,7 @@ impl PowerAmp {
             half_prev2: 0.0,
             flux: 0.0,
             cathode: 0.0,
-            fb_low: 0.0,
-            fb_bass: 0.0,
-            bass_coeff: 0.0,
-            depth: 0.0,
+            network: FeedbackNetwork::new(values.feedback, 0.0, 0.0, 0.0, sample_rate),
             b_plus: values.b_plus,
             screen: values.screen,
             screen_v: [values.screen; 2],
@@ -1070,10 +973,8 @@ impl PowerAmp {
 
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.dt = 1.0 / sample_rate;
-        self.band_coeff = 1.0 - (-TAU * PRESENCE_HZ / sample_rate).exp();
         self.presence = f64::NAN;
         self.miller = 1.0 - (-self.dt / self.pi.miller()).exp();
-        self.set_resonance(0.0);
         self.speaker = SpeakerLoad::new(self.plugged, self.reflected(), self.dt);
         self.reset();
         let (plates, screens) = self.current([self.grid_supply; 2], self.cathode_idle, 0.0);
@@ -1084,12 +985,18 @@ impl PowerAmp {
         self.flux = self.flux_idle;
         // β from the open-loop small-signal gain at idle (coupling capacitors as shorts).
         let g0 = (self.static_output(1e-3) - self.static_output(-1e-3)) / 2e-3;
-        self.beta_on = if g0 > 0.0 {
+        self.beta = if g0 > 0.0 {
             (10f64.powf(self.v.feedback_db / 20.0) - 1.0) / g0
         } else {
             0.0
         };
-        self.beta = self.beta_on;
+        self.network = FeedbackNetwork::new(
+            self.v.feedback,
+            self.v.feedback_db,
+            self.beta,
+            self.v.inverter.r_return,
+            sample_rate,
+        );
     }
 
     /// How much of the feedback is in: 0 opens the loop, 1 is all of it, more where a channel
@@ -1097,7 +1004,7 @@ impl PowerAmp {
     /// always 1.
     pub fn set_feedback(&mut self, amount: f64) {
         if self.v.feedback_switch {
-            self.beta = self.beta_on * amount;
+            self.network.set_amount(amount);
         }
     }
 
@@ -1113,36 +1020,22 @@ impl PowerAmp {
         self.v
     }
 
-    /// The low-end control's knob, in `0..=1` ([`PowerValues::depth`]; nothing without one).
+    /// The low-end control's knob, in `0..=1` (nothing without one).
     pub fn set_resonance(&mut self, knob: f64) {
-        let (depth, hz) = self
-            .v
-            .depth
-            .map_or(self.v.resonance, |d| d.at(knob, self.v.feedback_db));
-        self.depth = depth;
-        self.bass_coeff = 1.0 - (-TAU * hz * self.dt).exp();
+        self.network.set_resonance(knob);
     }
 
-    /// The feedback's band split for the Presence knob, worked out when it moves.
+    /// The Presence knob, on the feedback or on the Cut. Worked out when it moves.
     #[inline]
     fn set_presence(&mut self, knob: f64) {
-        if knob == self.presence {
-            return;
+        self.network.set_presence(knob);
+        if let Some((c, pot)) = self.v.cut
+            && knob != self.presence
+        {
+            self.presence = knob;
+            // The Cut's own knob runs the other way.
+            self.bridge = (pot.0 * (1.0 - pot.1.fraction(1.0 - knob)), c);
         }
-        self.presence = knob;
-        (self.keep, self.presence_coeff) = match self.v.presence {
-            Presence::Feedback => (1.0 - 0.9 * knob, self.band_coeff),
-            Presence::Cut { c, pot } => {
-                // The Cut's own knob runs the other way.
-                self.bridge = (pot.0 * (1.0 - pot.1.fraction(1.0 - knob)), c);
-                (1.0, self.band_coeff)
-            }
-            Presence::Shunt { c, pot, source } => {
-                let r = pot.0 * (1.0 - pot.1.fraction(knob));
-                let hz = 1.0 / (TAU * c * (r + source));
-                (r / (r + source), 1.0 - (-TAU * hz * self.dt).exp())
-            }
-        };
     }
 
     /// Half the primary's ohms for each ohm of the loudspeaker.
@@ -1231,8 +1124,7 @@ impl PowerAmp {
         self.half_prev2 = 0.0;
         self.flux = self.flux_idle;
         self.cathode = self.cathode_idle;
-        self.fb_low = 0.0;
-        self.fb_bass = 0.0;
+        self.network.reset();
         self.pi_input = 0.0;
         self.bridge_v = 0.0;
         self.b_plus = self.v.b_plus;
@@ -1545,18 +1437,17 @@ impl PowerAmp {
         let (i_m, di_m) = self.v.transformer.magnetising(self.flux);
         let g_m = di_m * 0.5 * self.dt;
         (self.load_g, self.load_j) = (g + g_m, j - i_m - g_m * self.half);
-        // The feedback signal is linear in this sample's output h: fb = alpha·h + gamma (the
-        // presence band split is a one-pole filter).
+        // The feedback signal is linear in this sample's output h: fb = alpha·h + gamma.
         self.set_presence(presence);
-        let (c, w) = (self.presence_coeff, self.keep);
-        // Resonance: the low band (one pole at its frequency) leaves the feedback by `depth`.
-        let (depth, cb) = (self.depth, self.bass_coeff);
-        let alpha = c + w * (1.0 - c) - depth * cb;
-        let gamma = self.fb_low * (1.0 - c) * (1.0 - w) - depth * (1.0 - cb) * self.fb_bass;
+        let (alpha, gamma) = if self.beta > 0.0 {
+            self.network.linear()
+        } else {
+            (0.0, 0.0)
+        };
         // The highs the inverter's first grid loses, feedback included.
         let m = self.miller;
-        let open = m * (drive - self.beta * gamma) + (1.0 - m) * self.pi_input;
-        let loop_gain = m * self.beta * alpha;
+        let open = m * (drive - gamma) + (1.0 - m) * self.pi_input;
+        let loop_gain = m * alpha;
         // Start from the output extrapolated (quadratically) from the last three samples.
         let guess = 3.0 * (self.half - self.half_prev) + self.half_prev2;
         let Solved {
@@ -1570,6 +1461,7 @@ impl PowerAmp {
         // The phase inverter's coupling capacitor passes the grid leak's current and the grid
         // current (forward Euler: its time constants are milliseconds).
         let pi = self.v.inverter;
+        let mut tail_i = 0.0;
         if pi.c_in > 0.0 {
             let u = self.pi_input - self.pi_cap;
             let scale = 1.0 + self.droop / pi.b_plus;
@@ -1579,6 +1471,8 @@ impl PowerAmp {
             let [first, second, tail, grid] = self.pi.charge(u / scale, second_v, &swing, load);
             let (tail, grid) = (tail * scale, grid * scale);
             self.pi_cap += self.dt * ((u - tail) / pi.r_leak + first) / pi.c_in;
+            // The tail's current, less what the second grid's capacitor takes at its bottom.
+            tail_i = (tail - pi.r_tail * second) / (pi.r_tail + pi.r_return);
             let leak = (tail - grid) / pi.r_second;
             self.pi_second += self.dt * (leak - second) / pi.c_second;
         }
@@ -1626,8 +1520,9 @@ impl PowerAmp {
         if self.speaker_on {
             self.speaker.update(half);
         }
-        self.fb_low += c * (half - self.fb_low);
-        self.fb_bass += self.bass_coeff * (half - self.fb_bass);
+        if self.beta > 0.0 {
+            self.network.update(half, tail_i);
+        }
         if !(half.is_finite()
             && self.b_plus.is_finite()
             && self.cathode.is_finite()
@@ -1771,6 +1666,14 @@ mod tests {
     #[test]
     fn feedback_lowers_the_gain_by_its_design_value() {
         for values in [PowerValues::BRITISH_CRUNCH, PowerValues::AMERICAN_CLEAN] {
+            // The Presence's branch takes some even at 0: without it.
+            let values = PowerValues {
+                feedback: FeedbackValues {
+                    presence: crate::Presence::None,
+                    ..values.feedback
+                },
+                ..values
+            };
             let mut with = PowerAmp::new(values, SR);
             let open = PowerValues {
                 feedback_db: 0.0,
@@ -1853,7 +1756,11 @@ mod tests {
     fn presence_brings_out_the_treble() {
         for values in [
             PowerValues::BRITISH_CRUNCH,
-            PowerValues::AMERICAN_CLEAN,
+            PowerValues::BOUTIQUE_CRUNCH,
+            PowerValues::AMERICAN_LEAD,
+            PowerValues::CALIFORNIA_LEAD,
+            PowerValues::RECTIFIED_LEAD,
+            PowerValues::BAVARIAN_LEAD,
             PowerValues::BRITISH_CHIME,
         ] {
             let level = |presence: f64| {
@@ -1877,52 +1784,27 @@ mod tests {
         assert!(low < 1.0 && (3.0..12.0).contains(&high), "{low} {high} dB");
     }
 
-    #[test]
-    fn resonance_lifts_the_lows_only() {
-        let level = |depth: f64, hz: f64| {
-            let values = PowerValues {
-                resonance: (depth, 150.0),
-                ..PowerValues::BRITISH_CRUNCH
-            };
-            let mut amp = PowerAmp::new(values, SR);
-            peak(&sine(&mut amp, 0.01, hz, 0.2, 0.5)[9_600..])
-        };
-        let gain = |hz: f64| 20.0 * (level(0.5, hz) / level(0.0, hz)).log10();
-        let (low, high) = (gain(60.0), gain(3_000.0));
-        assert!(
-            low > 2.0 && high.abs() < 0.5,
-            "{low} dB at 60 Hz, {high} dB at 3 kHz"
-        );
-    }
-
-    /// The low-end control lifts the lows as the original's loop does (feedback 7 dB down, the
-    /// network of [`Depth::SOLDANO`]), though ours has far more feedback; at 0 it is not there.
+    /// The low-end control lifts the lows as the original's loop does (feedback 7 dB down),
+    /// though ours has far more feedback.
     #[test]
     fn depth_lifts_the_lows_as_the_originals_loop_does() {
-        let run = |depth: Option<Depth>, knob: f64, hz: f64| {
-            let mut amp = PowerAmp::new(
-                PowerValues {
-                    depth,
-                    ..PowerValues::AMERICAN_LEAD
-                },
-                SR,
-            );
+        let level = |knob: f64, hz: f64| {
+            let mut amp = PowerAmp::new(PowerValues::AMERICAN_LEAD, SR);
             amp.set_resonance(knob);
             // Presence at 0: it takes feedback away too.
-            sine(&mut amp, 0.01, hz, 0.2, 0.0)
+            peak(&sine(&mut amp, 0.01, hz, 0.2, 0.0)[9_600..])
         };
-        let level = |knob, hz| peak(&run(Some(Depth::SOLDANO), knob, hz)[9_600..]);
         for knob in [0.5, 1.0] {
             for hz in [100.0, 600.0, 3_000.0] {
                 let got = 20.0 * (level(knob, hz) / level(0.0, hz)).log10();
-                // |1 + T| / |1 + T Rfb / (Rfb + R ∥ C)|, T = 7 dB - 1.
-                let d = Depth::SOLDANO;
+                // |1 + T| / |1 + T R / (R + Rp ∥ C)|, T = 7 dB - 1, R = 39k + 4.7k. The 25k and 0.1 µF of
+                // the Presence at 0 are left out: they take a fraction of a dB.
                 let t = 10f64.powf(7.0 / 20.0) - 1.0;
-                let r = d.pot.0 * d.pot.1.fraction(knob);
-                let x = TAU * hz * r * d.c;
-                let (re, im) = (r / (1.0 + x * x), -r * x / (1.0 + x * x));
-                let norm = (d.r_fb + re).powi(2) + im * im;
-                let (kr, ki) = (d.r_fb * (d.r_fb + re) / norm, -d.r_fb * im / norm);
+                let (own, rp) = (43.7e3, 1e6 * Taper::Log.fraction(knob));
+                let x = TAU * hz * rp * 4.7e-9;
+                let (re, im) = (rp / (1.0 + x * x), -rp * x / (1.0 + x * x));
+                let norm = (own + re).powi(2) + im * im;
+                let (kr, ki) = (own * (own + re) / norm, -own * im / norm);
                 let want = 20.0 * ((1.0 + t) / (1.0 + t * kr).hypot(t * ki)).log10();
                 assert!(
                     (got - want).abs() < 0.6,
@@ -1930,7 +1812,6 @@ mod tests {
                 );
             }
         }
-        assert_eq!(run(Some(Depth::SOLDANO), 0.0, 100.0), run(None, 0.0, 100.0));
     }
 
     #[test]
@@ -2238,20 +2119,29 @@ mod tests {
         assert!(sag(true) > 2.0 * sag(false), "{} {}", sag(true), sag(false));
     }
 
-    /// The whole power amp on hard hits, 6L6 with feedback and EL84 without, against the same circuit
+    /// The whole power amp on hard hits, 6L6 with feedback, EL84 without and
+    /// EL34 with its Presence at 8, against the same circuit
     /// in ngspice (`spice/power_amp_*.cir`). The EL34s are in `matches_ngspice_on_hard_hits`.
     #[test]
     fn whole_power_amp_matches_ngspice() {
-        for (values, level, want) in [
+        for (values, level, presence, want) in [
             (
                 PowerValues::AMERICAN_CLEAN,
                 12.0,
+                0.5,
                 include_str!("../../spice/power_amp_6l6.txt"),
             ),
             (
                 PowerValues::BRITISH_CHIME,
                 2.5,
+                0.5,
                 include_str!("../../spice/power_amp_el84.txt"),
+            ),
+            (
+                PowerValues::BOUTIQUE_CRUNCH,
+                5.0,
+                0.8,
+                include_str!("../../spice/power_amp_presence.txt"),
             ),
         ] {
             let mut amp = PowerAmp::new(values, SR);
@@ -2266,7 +2156,7 @@ mod tests {
             };
             let ours: Vec<f64> = (0..19_200)
                 .map(|i| i as f64 / SR)
-                .map(|t| amp.process(hit(t - 5e-3) + hit(t - 55e-3), 0.5))
+                .map(|t| amp.process(hit(t - 5e-3) + hit(t - 55e-3), presence))
                 .collect();
             let want: Vec<f64> = want
                 .split_whitespace()
