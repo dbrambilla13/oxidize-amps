@@ -1,0 +1,53 @@
+* 60 Hz mains. The supplies of PowerValues::AMERICAN_CLEAN (t...) and BRITISH_CHIME (c...) with a real rectifier, ripple
+* included: 340 V a side into silicon, and 280 V a side into a GZ34 (17 V at 225 mA).
+* The power tubes are currents that rise for 0.3 s and fall back; the preamp's nodes are loaded by resistors
+* that draw their stages' idle current. Run: ngspice -b spice/supply_sag.cir
+* The numbers are averages over a mains cycle; read by `supply_sags_like_ngspice` in amp-core/src/power.rs.
+.param on=2 off=2.3
+.func up(a,b) {time > on && time < off ? b : a}
+* Twin: 21 ohm winding
+btw tw 0 v = abs(480.8*sin(376.991*time))-1.4
+bti 0 tb i = max(v(tw)-v(tb),0)/21
+ctb tb 0 35u ic=460
+btl tb 0 i = up(0.105,0.40)
+lt tb t1 4 ic=0.015
+rt t1 ts 100
+cts ts 0 20u ic=458
+bts ts 0 i = up(0.005,0.04)
+rt1 ts ti 1k
+cti ti 0 20u ic=450
+rtli ti 0 300k
+rt2 ti tp 4.7k
+ctp tp 0 20u ic=410
+rtlp tp 0 48k
+* Top Boost: 27 ohm winding
+bcw cw 0 v = abs(396*sin(376.991*time))
+bci 0 cb i = pwr(max(v(cd),0),3)
+* x = i^(1/3) from 27 x^3 + 46 x^2 = volts above the reservoir
+bcd 0 cd i = (max(v(cw)-v(cb),0)-(27*max(v(cd),0)+46)*v(cd)*max(v(cd),0)-1e-3*v(cd))*1
+ccd cd 0 1n
+ccb cb 0 32u ic=330
+bcl cb 0 i = up(0.18,0.24)
+lc cb c1 20 ic=0.03
+rc c1 cs 300
+ccs cs 0 32u ic=320
+bcs cs 0 i = up(0.02,0.05)
+rc1 cs ci 22k
+cci ci 0 8u ic=275
+rcli ci 0 134k
+rc2 cs cp 10k
+ccp cp 0 32u ic=290
+rclp cp 0 97k
+.options reltol=1e-4 method=gear
+.control
+tran 20u 3 0 20u uic
+foreach n tb ts ti tp cb cs ci cp
+  let w = 16.667m
+  foreach t 1.95 2.05 2.1 2.28 2.35 2.5 2.9
+    let a = $t
+    let b = $t + w
+    meas tran x avg v($n) from=$&a to=$&b
+  end
+end
+.endc
+.end

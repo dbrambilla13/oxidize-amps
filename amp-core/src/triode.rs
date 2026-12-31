@@ -395,11 +395,11 @@ impl TriodeStage {
     }
 
     /// Settle at the quiescent point with no signal. Allocation-free.
-    /// Lower the supply by the power supply's sag (`droop` volts, zero or negative). Cheap:
+    /// Lower the supply by the power supply's sag (`droop`, a share of it, zero or negative). Cheap:
     /// call it every few samples.
     #[inline]
     pub fn set_supply_droop(&mut self, droop: f64) {
-        self.v.b_plus = self.b_nominal + droop;
+        self.v.b_plus = self.b_nominal * (1.0 + droop);
         if let Some(follower) = &mut self.follower {
             follower.set_supply_droop(droop);
         }
