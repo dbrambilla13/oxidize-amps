@@ -1569,7 +1569,8 @@ background, like Chain or Esc, returns to the chain; ‹ › (or the arrow keys)
 block. The mini-map in the top bar shows where you are and leads to the other blocks.
 
 **Faces.** Each module is drawn schematically, white lines on black, with a single accent
-colour (amber) for the lights and for the value being changed. Each face has its own size
+colour (amber) for the lights and for the value being changed. A knob's or fader's value takes the place
+of its name only while it is changed and for a second after (a click shows it too); its hint opens above it. Each face has its own size
 and all use the same scale, so the modules stay in proportion: the pedal is tall and
 narrow, the amp is a wide, low **head** (handle, grille cloth with the nameplate that picks
 the model, panel with input, a row of knobs and a light), the cabinet a square 4×12 with a
