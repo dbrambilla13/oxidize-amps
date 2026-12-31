@@ -17,6 +17,7 @@ mod cab;
 mod chain;
 mod metronome;
 mod presets;
+mod rack;
 mod tuner;
 pub use bar::{
     BUTTON, FaderEdit, Icon, auto_button, badge, fader, fader_width, icon_button, logo, note_under,
@@ -187,6 +188,7 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
                     x += step;
                 }
             }
+            Shape::Coil { .. } | Shape::Rack(_) | Shape::Slats(_) => rack::shape(p, xf, shape),
             Shape::Text {
                 at,
                 text,
@@ -195,6 +197,7 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
             } => {
                 let px = match size {
                     TextSize::Title => 15.0,
+                    TextSize::Plate => 12.0,
                     TextSize::Small => 9.5,
                 };
                 let colour = match ink {
@@ -217,6 +220,16 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
             ControlKind::Toggle => toggle(ui, host, d, xf, control, id),
             ControlKind::Footswitch => footswitch(ui, host, d, xf, control, id),
             ControlKind::Led => led(host, d, xf, control),
+            ControlKind::Power => rack::power(ui, host, d, xf, control, id),
+            ControlKind::Push(step) => rack::push(ui, host, d, xf, control, id, step),
+            ControlKind::Readout { arrows } => {
+                rack::readout(ui, host, d, xf, control, id, arrows);
+            }
+            ControlKind::Dial => rack::dial(ui, host, d, xf, control, id),
+            ControlKind::Vu => rack::vu(ui, host, d, xf, control, id),
+            ControlKind::TapeLoop => rack::tape_loop(host, d, xf, control),
+            ControlKind::HeadSelect => rack::head_select(ui, host, d, xf, control, id),
+            ControlKind::HalfMoon => rack::half_moon(ui, host, d, xf, control, id),
             ControlKind::ModelSelect => model_select(ui, host, d, xf, control, id),
             ControlKind::Choice => choice(ui, host, d, xf, control, id),
             ControlKind::Switch => switch(ui, host, d, xf, control, id),
@@ -295,6 +308,39 @@ fn gesture(host: &mut dyn Host, binding: Binding, value: f32) {
     host.end(binding);
 }
 
+/// Turns a knob by dragging up and down, and back to its default on a double click. Returns
+/// where it points.
+fn turn(
+    ui: &Ui,
+    host: &mut dyn Host,
+    response: &Response,
+    control: &Control,
+    binding: Binding,
+) -> f32 {
+    let mut shown = control.shown(host.value(binding));
+    if response.drag_started() {
+        host.begin(binding);
+    }
+    if response.dragged() {
+        let range = if ui.input(|i| i.modifiers.shift) {
+            DRAG_RANGE * 4.0
+        } else {
+            DRAG_RANGE
+        };
+        shown = (shown - response.drag_delta().y / range).clamp(0.0, 1.0);
+        host.set(binding, control.stored(shown));
+    }
+    if response.drag_stopped() {
+        host.end(binding);
+    }
+    if response.double_clicked() {
+        let default = host.default_value(binding);
+        gesture(host, binding, default);
+        shown = control.shown(default);
+    }
+    shown
+}
+
 fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
     let Some(binding) = control.binding else {
         return;
@@ -304,26 +350,7 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
     let mut shown = control.shown(host.value(binding));
     let mut busy = false;
     if let Some(response) = &response {
-        if response.drag_started() {
-            host.begin(binding);
-        }
-        if response.dragged() {
-            let range = if ui.input(|i| i.modifiers.shift) {
-                DRAG_RANGE * 4.0
-            } else {
-                DRAG_RANGE
-            };
-            shown = (shown - response.drag_delta().y / range).clamp(0.0, 1.0);
-            host.set(binding, control.stored(shown));
-        }
-        if response.drag_stopped() {
-            host.end(binding);
-        }
-        if response.double_clicked() {
-            let default = host.default_value(binding);
-            gesture(host, binding, default);
-            shown = control.shown(default);
-        }
+        shown = turn(ui, host, response, control, binding);
         busy = response.dragged() || response.hovered();
     }
 
@@ -396,7 +423,7 @@ fn slider(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
         [pos2(x, top), pos2(x, bottom)],
         Stroke::new(xf.s(1.2), minor),
     );
-    let mid = (top + bottom) / 2.0;
+    let mid = bottom - control.shown(host.default_value(binding)) * (bottom - top);
     p.line_segment(
         [pos2(x - xf.s(5.0), mid), pos2(x + xf.s(5.0), mid)],
         Stroke::new(xf.s(1.0), minor),
@@ -417,7 +444,7 @@ fn slider(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
     let value = busy.then(|| binding.scale().format(control.stored(shown)));
     caption(d, xf, rect, control.label, value, main);
     if let Some(response) = response {
-        response.on_hover_text("Drag up or down. Double-click: back to 0 dB.");
+        response.on_hover_text("Drag up or down. Double-click: back to default.");
     }
 }
 

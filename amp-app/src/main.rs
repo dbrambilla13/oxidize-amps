@@ -533,6 +533,10 @@ fn amp_eq_band(i: u8) -> usize {
 }
 
 impl Host for App {
+    fn delay_peak(&self) -> f32 {
+        self.shared.levels.take_delay_peak(self.selected.delay)
+    }
+
     fn value(&self, binding: Binding) -> f32 {
         let amp = &self.settings.amp;
         let sel = self.selected;

@@ -123,6 +123,7 @@ struct PluginHost<'a> {
     setter: &'a ParamSetter<'a>,
     shared: &'a [Arc<CabShared>; CAB_STAGES],
     nams: &'a [Arc<NamShared>; NAMS],
+    levels: &'a LevelShared,
     gui: &'a mut Gui,
 }
 
@@ -302,6 +303,10 @@ fn pedal_step(t: PedalType) -> f32 {
 }
 
 impl Host for PluginHost<'_> {
+    fn delay_peak(&self) -> f32 {
+        self.levels.take_delay_peak(self.gui.selected.delay)
+    }
+
     fn value(&self, binding: Binding) -> f32 {
         match self.target(binding) {
             Target::Float(p) => binding.scale().travel(p.value()),
@@ -745,6 +750,7 @@ impl NiceEguiApp for App {
                         setter,
                         shared,
                         nams,
+                        levels,
                         gui,
                     };
                     if let Some(dir) = presets.quick(ui, &mut host) {
@@ -766,6 +772,7 @@ impl NiceEguiApp for App {
                     setter,
                     shared,
                     nams,
+                    levels,
                     gui,
                 };
                 amp_ui_egui::chain(ui, &mut host);
@@ -884,6 +891,7 @@ mod tests {
             setter: &ParamSetter::new(&Immediate),
             shared: &std::array::from_fn(|_| Arc::default()),
             nams: &std::array::from_fn(|_| Arc::default()),
+            levels: &LevelShared::default(),
             gui: &mut gui,
         };
         test(&mut host, &params);

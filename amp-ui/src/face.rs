@@ -64,6 +64,8 @@ pub enum Ink {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextSize {
     Small,
+    /// The name on a unit's plate.
+    Plate,
     Title,
 }
 
@@ -87,6 +89,18 @@ pub enum Shape {
         spacing: f32,
         ink: Ink,
     },
+    /// A spring: a zigzag `height` to each side of the line it follows.
+    Coil {
+        from: Point,
+        to: Point,
+        height: f32,
+        turns: u8,
+        ink: Ink,
+    },
+    /// A rack unit's front: its frame, its ears and their screw slots.
+    Rack(Rect),
+    /// An opening with wooden slats across it.
+    Slats(Rect),
     /// Centred on `at`.
     Text {
         at: Point,
@@ -628,11 +642,28 @@ impl Binding {
 
 /// The delay kinds' names, in [`amp_core::DelayKind::ALL`]'s order: the positions of
 /// [`Binding::DelayKind`].
-pub const DELAY_KINDS: [&str; 3] = ["Analog", "Tape", "Digital"];
+pub const DELAY_KINDS: [&str; 3] = ["Analog Delay", "Tape Echo", "Digital Delay"];
+
+/// The positions of [`ControlKind::HeadSelect`]: which of [`Binding::DelayHead`] each turns on.
+pub const HEADS: [[bool; 3]; 7] = [
+    [true, false, false],
+    [false, true, false],
+    [false, false, true],
+    [true, true, false],
+    [false, true, true],
+    [true, false, true],
+    [true, true, true],
+];
 
 /// The modulation kinds' names, in [`amp_core::ModulationKind::ALL`]'s order.
 pub const MOD_KINDS: [&str; 7] = [
-    "Chorus", "Flanger", "Phaser", "Detune", "Tremolo", "Vibe", "Rotary",
+    "Chorus",
+    "Flanger",
+    "Phaser",
+    "Micro Pitch",
+    "Tremolo",
+    "Vibe",
+    "Rotary Speaker",
 ];
 
 /// The position of `kind` on [`Binding::ModKind`].
@@ -682,6 +713,24 @@ pub enum ControlKind {
     Footswitch,
     /// A light showing its binding; not a control.
     Led,
+    /// A light that is also the unit's switch.
+    Power,
+    /// A button with a light, lit at this step of its binding; a click goes there, or flips a
+    /// [`Scale::Switch`].
+    Push(u8),
+    /// The value in lit digits, dragged up and down like a knob, with or without a pair of arrows
+    /// under it.
+    Readout { arrows: bool },
+    /// A big needle over a scale in seconds, dragged like a knob: the reverb's decay.
+    Dial,
+    /// The signal's level on a needle; not a control.
+    Vu,
+    /// The tape passing its heads, the ones that play lit, and when each repeats; not a control.
+    TapeLoop,
+    /// The tape's heads as one selector with every combination of [`HEADS`].
+    HeadSelect,
+    /// The organ's half-moon switch: down to the left is off.
+    HalfMoon,
     /// The amp model, with a menu of the archetypes.
     ModelSelect,
     /// The cabinet's IR file.
@@ -841,7 +890,7 @@ mod tests {
         for (i, k) in amp_core::DelayKind::ALL.into_iter().enumerate() {
             let travel = kind.travel(i as f32);
             assert_eq!(delay_kind_at(kind.plain(travel)), k);
-            assert_eq!(kind.format(travel), k.display_name());
+            assert!(kind.format(travel).starts_with(k.display_name()));
         }
         assert_eq!(kind.travel(1.0), 0.5);
         assert_eq!(delay_kind_at(kind.plain(0.4)), amp_core::DelayKind::Tape);

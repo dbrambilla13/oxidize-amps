@@ -1081,7 +1081,8 @@ The delay block (`amp-core/src/delay.rs`) sits after the cabinet and before the 
 at the host rate: the repeats carry the amp's whole sound and stay out of its saturation, as
 with a studio delay or one in the effects loop. Signal order in the plugin and the app: gate,
 then the blocks in row order (by default pedal, amp, cabinet, delay), then the Out filters.
-Off by default; in the grid it is a pedal 1 wide, up to 4 copies, anywhere.
+Off by default; in the grid it is 1 wide, up to 4 copies, anywhere. Each type is a unit of its own (see "Units that are not
+pedals"), but they share the settings: turning one into another keeps them.
 
 Three types, with the same controls (Time, Feedback, Tone, Mix; the Tape adds its heads) and the same feedback loop:
 
@@ -1137,7 +1138,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix; the Tape adds it
 
 The modulation block (`amp-core/src/modulation.rs`, one file per model in `modulation/`) sits
 after the cabinet like the delay, at the host rate, wherever it is placed in the grid. In the grid
-each type is a pedal 1 wide, up to 4 in the chain, with its own name and only its original's controls
+each type is a pedal (or a unit, see "Units that are not pedals") 1 wide, up to 4 in the chain, with its own name and only its original's controls
 (decided by Daniele on 22/12/2026). Inside it is one block: one set of host parameters whose ids stay
 fixed, read by each type its own way. Off by default.
 
@@ -1189,7 +1190,7 @@ The reverb block (`amp-core/src/reverb.rs`) sits wherever it is placed in the gr
 the Out filters. In stereo (see "Mono and stereo") each
 side reads the reverb from its own decorrelated taps, fed by the average of the two inputs. Mix is the
 reverb's share of the sum, as on the delay. Off by default; in the grid
-it is a pedal 1 wide, up to 4 copies, in any row and column. In mono it is like a
+it is 1 wide, up to 4 copies, in any row and column, drawn as the unit its type is (see "Units that are not pedals"). In mono it is like a
 reverb pedal in front of the amp or in a branch.
 
 In a reverb the sound comes not from a circuit but from springs, plates or rooms, so the
@@ -1526,6 +1527,26 @@ follow the original: the panel's names and order. A control the original lacks i
 (DBR-259): the plugin and the app hold its knob at noon (`Controls::without_absent_knobs`), so it
 keeps its host parameter, and projects that moved it sound different. `Amp` itself does not pin,
 so the calibration tools still move them.
+
+**Units that are not pedals** (decided by Daniele on 31/12/2026; `amp-ui/src/racks.rs`, `amp-ui-egui/src/rack.rs`).
+An effect whose original is not a pedal is drawn as what it is, on a unit guitarists know by its shape,
+with white lines like the rest and no maker's name. Pedal replicas stay pedals, the analog delay too.
+
+| Effect | Name on the plate | Reference | What it is known by |
+| --- | --- | --- | --- |
+| Tape delay | Tape Echo | Roland RE-201 | level meter, tape loop, one dial for the heads |
+| Digital delay | Digital Delay | TC Electronic 2290 | a lit display per control, with arrows |
+| Room and Hall | Digital Reverb | Lexicon 224 and 480L | program buttons and the remote's faders |
+| Plate | Plate Reverb | EMT 140 | the hung steel sheet, Decay on a big needle |
+| Spring | Spring Reverb | Fender 6G15 | a box with three knobs, the springs in sight |
+| Detune | Micro Pitch | Eventide H910 | Pitch with its display in cents |
+| Rotary | Rotary Speaker | Leslie 122 | the louvred cabinet and the half-moon switch |
+
+They are as wide as an amp's head (the cabinet aside) and take no more room in the chain, where each
+has a simpler picture of itself. No control moved to another parameter: the head dial sets the three head switches (none on
+plays the last, as before) and the displays read existing knobs in their real unit. The tape's meter shows the
+delay's real input: `Rig` keeps the peak, `LevelStage::protect` passes it to the window (`LevelShared`),
+`Host::delay_peak` reads it. 0 VU is 12 dB under full scale.
 
 | Amp | Original panel | Model only (held at noon) |
 | --- | --- | --- |

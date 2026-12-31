@@ -626,7 +626,8 @@ impl Preset {
             return;
         }
         self.version = 2;
-        let detune = amp_core::ModulationKind::Detune.display_name();
+        let detune = amp_core::ModulationKind::Detune;
+        let detune = faces::pedal_name(BlockKind::Modulation, crate::face::mod_kind_index(detune));
         let scenes = self.scenes.values_mut().flat_map(|s| &mut s.blocks);
         for b in self.blocks.iter_mut().chain(scenes) {
             let (kind, pedal) = (b.kind(), b.pedal());

@@ -126,7 +126,7 @@ enum ModType {
     #[name = "Phaser"]
     Phaser,
     #[id = "detune"]
-    #[name = "Detune"]
+    #[name = "Micro Pitch"]
     Detune,
     #[id = "tremolo"]
     #[name = "Tremolo"]
@@ -135,7 +135,7 @@ enum ModType {
     #[name = "Vibe"]
     Vibe,
     #[id = "rotary"]
-    #[name = "Rotary"]
+    #[name = "Rotary Speaker"]
     Rotary,
     // Slots kept for later types, as in [`PedalType`]: the list must not grow once released. The
     // panel never offers them; if a host sets one, it plays as the default type.

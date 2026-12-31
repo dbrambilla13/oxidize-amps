@@ -18,6 +18,8 @@ mod flanger;
 mod phase;
 mod rotary;
 
+pub use detune::CENTS as DETUNE_CENTS;
+
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::Smoothed;
