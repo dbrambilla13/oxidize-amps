@@ -1,30 +1,52 @@
-* 12AX7 cathode follower (330 V on the plate): the circuit of amp-core/src/follower.rs (FollowerValues::ECC83_FOLLOWER),
-* driven by the plate of StageValues::ECC83_PREAMP at rest (170.1017 V) plus a sine.
+* The British Lead's last triode, its cathode follower and the tone stack at noon in one circuit
+* (Chain::BRITISH_LEAD: v3, follower, stack), with no resistor between the plate and the follower's
+* grid. Driven by a hard hit: 110 Hz that dies in 40 ms, after a quiet 1 kHz.
 * Koren plate current, Dempwolf grid current. Run: ngspice -b spice/cathode_follower.cir
-.param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300
-.param gg=6.06e-4 cg=13.9 xi=1.354
-
-.func sp(x) {ln(1+exp(x))}
+* The numbers are in amp-core/src/follower.rs.
+.param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300 gg=6.06e-4 cg=13.9 xi=1.354
+.param bp=350
+.func sp(x) {max(x,0)+ln(1+exp(-abs(x)))}
 .func e1(vgk,vpk) {vpk/kp*sp(kp*(1/mu+vgk/sqrt(kvb+vpk*vpk)))}
 
-vbp bp 0 330
-.param amp=1
-vin in 0 sin(170.1017 {amp} 200)
-rs in g 330k
-rk k 0 100k
-* plate current from B+ to K, grid current from G to K
-bp bp k i = 2/kg1*pwr(max(e1(v(g,k),max(v(bp,k),0)),0),ex)
+vb b 0 {bp}
+bin in 0 v = 0.5*sin(6283.185*time) + (time > 50m ? 40*exp(-(time-50m)/40m)*sin(691.15*(time-50m)) : 0)
+* last triode
+cin in a 2.2n
+rl a 0 470k
+rs a g 68k
+ra b p 100k
+rk k 0 820
+bp p k i = 2/kg1*pwr(max(e1(v(g,k),max(v(p,k),0)),0),ex)
 bg g k i = gg*pwr(sp(cg*v(g,k))/cg,xi)
+cgp g p 1.7p
+cgk g k 1.6p
+cpk p k 0.46p
+* cathode follower
+rkf kf 0 100k
+bpf b kf i = 2/kg1*pwr(max(e1(v(p,kf),max(v(b,kf),0)),0),ex)
+bgf p kf i = gg*pwr(sp(cg*v(p,kf))/cg,xi)
+* tone stack: treble 220k linear, bass 1M log, mid 25k linear, all at noon (10 ohm ends)
+c1 kf t 470p
+rt1 t out 110010
+rt2 out am 110010
+r1 kf x 33k
+c2 x am 22n
+c3 x m 22n
+rb am m 100010
+rm m 0 12510
+rlo out 0 1meg
 
+.options reltol=1e-5
 .control
-foreach a 1 80
-  alterparam amp = $a
-  reset
-  op
-  print v(k) v(g)
-  tran 5u 20m 0 5u
-  meas tran kmax max v(k) from=10m to=20m
-  meas tran kmin min v(k) from=10m to=20m
-end
+op
+print v(p) v(kf)
+tran 1u 80m 0 1u
+meas tran out_min1 min v(out) from=50m to=60m
+meas tran out_max1 max v(out) from=50m to=60m
+meas tran out_min2 min v(out) from=60m to=70m
+meas tran out_max2 max v(out) from=60m to=70m
+meas tran p_max max v(p) from=50m to=60m
+meas tran k_max max v(kf) from=50m to=60m
+meas tran k_min min v(kf) from=50m to=60m
 .endc
 .end

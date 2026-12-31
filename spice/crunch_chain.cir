@@ -1,6 +1,6 @@
 * The whole British Crunch (Chain::BRITISH_CRUNCH) as amp-core computes it, every stage in one circuit
 * on hard hits: input to loudspeaker, Gain, Bass, Mid, Treble, Presence and Master at noon. It has the
-* model's own simplifications (each plate drives the next network through a source with its output
+* model's own simplifications (the first plate drives the volume network through a source with its output
 * impedance, the phase inverter's first grid sees one resistor for its leak and the tone stack). The
 * phase inverter is the circuit itself, with its capacitors and the grids that load it. So what differs
 * is the arithmetic: integration, solvers, tables, the feedback loop. It says nothing about how close
@@ -24,9 +24,8 @@
 .func hit(t) {t > 0 ? 0.55*(1-exp(-t/0.5m))*exp(-t/30m)*(sin(w*t)+sin(2*w*t)/2+sin(3*w*t)/3+sin(4*w*t)/4+sin(5*w*t)/5+sin(6*w*t)/6) : 0}
 .param w=517.8
 bin in 0 v = hit(time-5m)+hit(time-55m)
-* Supplies of the gain stages and the follower: they follow the droop (dr) of the screen node.
+* Supply of the gain stages and the follower: it follows the droop (dr) of the screen node.
 b_b1 b1 0 v = 282+v(dr)
-b_bf bf 0 v = 330+v(dr)
 * First triode
 cin in a 1u
 rl1 a 0 1meg
@@ -59,20 +58,16 @@ bg2 g2 k2 i = gg*pwr(sp(cg*v(g2,k2))/cg,xi)
 cgp2 g2 p2 1.7p
 cgk2 g2 k2 1.6p
 cpk2 p2 k2 0.46p
-* Cathode follower
-ef ef 0 p2 0 1
-rgf ef gf 330k
+* Cathode follower, its grid on the second triode's plate, the tone stack on its cathode
 rkf kf 0 100k
-bpf bf kf i = 2/kg1*pwr(max(e1(v(gf,kf),max(v(bf,kf),0)),0),ex)
-bgf gf kf i = gg*pwr(sp(cg*v(gf,kf))/cg,xi)
+bpf b1 kf i = 2/kg1*pwr(max(e1(v(p2,kf),max(v(b1,kf),0)),0),ex)
+bgf p2 kf i = gg*pwr(sp(cg*v(p2,kf))/cg,xi)
 * Tone stack
-est est 0 vol='v(kf)-165.88889898641258'
-rst est tin 1k
-ct tin top 470p
+ct kf top 470p
 rtu top so 110010
 rtl so ta 110010
 rlo so 0 1meg
-rsl tin tx 33k
+rsl kf tx 33k
 cbs tx ta 22n
 rb ta tm 100010.0
 cm tx tm 22n
@@ -141,7 +136,6 @@ cs6 sb 0 20p
 cs7 h 0 20p
 cs8 ga 0 50p
 cs9 gb 0 50p
-cs10 gf 0 0.5p
 cs11 kf 0 2p
 gh 0 h ipa ipb 0.02
 * Loudspeaker, reflected to half the primary
@@ -169,7 +163,7 @@ csc scr 0 50u
 bdr dr1 0 v = min(v(scr)-470,0)
 rdr dr1 dr 1k
 cdr dr 0 400u
-.nodeset v(p1)=216 v(p2)=165 v(kf)=166 v(gf)=165 v(bp)=470 v(scr)=470 v(sa)=460 v(sb)=460 v(kp)=36 v(gi)=35 v(pinv)=240 v(pnon)=230 v(ga)=-42 v(gb)=-42 v(uu)=35 v(gn)=35 v(k1)=1.7 v(k2)=1 v(flx)=0.034
+.nodeset v(p1)=216 v(p2)=165 v(kf)=166 v(bp)=470 v(scr)=470 v(sa)=460 v(sb)=460 v(kp)=36 v(gi)=35 v(pinv)=240 v(pnon)=230 v(ga)=-42 v(gb)=-42 v(uu)=35 v(gn)=35 v(k1)=1.7 v(k2)=1 v(flx)=0.034
 .options reltol=0.0001 abstol=1e-10 vntol=1e-4 itl4=200 gmin=1e-13 method=trap
 .control
 set wr_singlescale

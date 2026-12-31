@@ -1,9 +1,9 @@
 use crate::chain::{POWER, TONE};
 use crate::oversample::Doubler;
 use crate::{
-    AMP_EQ_BANDS, Archetype, Bright, CathodeFollower, Chain, Channel, Controls, Factor, FiveBand,
-    FollowerValues, Oversampler, Oversampling, PhaseInverter, PowerAmp, Smoothed, Speaker,
-    ToneStack, TriodeStage, Volume, VolumeValues,
+    AMP_EQ_BANDS, Archetype, Bright, Chain, Channel, Controls, Factor, FiveBand, Oversampler,
+    Oversampling, PhaseInverter, PowerAmp, Smoothed, Speaker, ToneStack, ToneStackValues,
+    TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -60,9 +60,10 @@ pub struct Amp {
     /// The fifth stage, on archetypes that have one ([`Chain::v5`]).
     v5: TriodeStage,
     has_v5: bool,
-    /// Runs `v5` and `v6` at twice the rate of what is around them, on [`Chain::double_v5`].
-    v5_doubler: Doubler,
-    double_v5: bool,
+    /// Runs the first to the last stage of `double_last`, numbered as in [`Chain::fast`], at twice the
+    /// rate of what is around them.
+    last_doubler: Doubler,
+    double_last: Option<[usize; 2]>,
     /// The sixth stage, on archetypes that have one ([`Chain::v6`]).
     v6: TriodeStage,
     has_v6: bool,
@@ -77,8 +78,9 @@ pub struct Amp {
     eq: FiveBand,
     has_eq: bool,
     eq_db: [Smoothed; AMP_EQ_BANDS],
-    follower: CathodeFollower,
-    has_follower: bool,
+    /// The stage whose plate drives the cathode follower and, through it, the stack; 0 on
+    /// archetypes with no follower ([`Chain::follower`]).
+    follower_on: usize,
     /// The Gain pot's circuit where it is not in the stack ([`Chain::volume`]).
     volume: Volume,
     /// The second grid hangs straight off the volume network (no coupling capacitor of its
@@ -155,8 +157,8 @@ impl Amp {
             has_v4: false,
             v5: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v5: false,
-            v5_doubler: Doubler::new(),
-            double_v5: false,
+            last_doubler: Doubler::new(),
+            double_last: None,
             v6: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v6: false,
             recovery: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
@@ -173,8 +175,7 @@ impl Amp {
             eq_db: controls
                 .eq_db
                 .map(|db| Smoothed::new(db, SMOOTHING_MS, sample_rate * 4.0)),
-            follower: CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 0.0),
-            has_follower: false,
+            follower_on: 0,
             volume: Volume::new(
                 VolumeValues::SUPER_LEAD,
                 controls.gain as f64,
@@ -247,15 +248,14 @@ impl Amp {
         self.oversampler.factor()
     }
 
-    fn v5_rate(&self) -> f64 {
-        self.stage_rate(5) * if self.double_v5 { 2.0 } else { 1.0 }
-    }
-
     /// Rate of one stage, numbered as in [`Chain::fast`].
     fn stage_rate(&self, stage: usize) -> f64 {
         let [first, last] = self.fast;
         let fast = self.hybrid && (first..=last).contains(&stage);
-        self.internal_rate() as f64 * if fast { 2.0 } else { 1.0 }
+        let last = self
+            .double_last
+            .is_some_and(|[a, b]| (a..=b).contains(&stage));
+        self.internal_rate() as f64 * f64::from(1 << (u8::from(fast) + u8::from(last)))
     }
 
     /// Every stage at `factor`. Real-time safe, but clears the filter state: change it while
@@ -297,8 +297,8 @@ impl Amp {
         self.v2.set_sample_rate(self.stage_rate(2));
         self.v3.set_sample_rate(self.stage_rate(3));
         self.v4.set_sample_rate(self.stage_rate(4));
-        self.v5.set_sample_rate(self.v5_rate());
-        self.v6.set_sample_rate(self.v5_rate());
+        self.v5.set_sample_rate(self.stage_rate(5));
+        self.v6.set_sample_rate(self.stage_rate(5));
         self.recovery.set_sample_rate(self.stage_rate(POWER));
         self.set_volume_cap();
         self.lead.set_sample_rate(self.stage_rate(3));
@@ -336,6 +336,11 @@ impl Amp {
         };
         let power_rate = self.stage_rate(POWER);
         self.fast = chain.fast;
+        self.follower_on = chain.follower_on();
+        self.double_last = chain.double_last.then_some(match self.follower_on {
+            0 => [5, 5],
+            stage => [stage, TONE],
+        });
         let rates: [f64; POWER + 1] = std::array::from_fn(|stage| self.stage_rate(stage));
         self.v1 = TriodeStage::new(chain.v1, rates[1]);
         let normal = chain.jumped.filter(|_| jumped);
@@ -348,10 +353,9 @@ impl Amp {
         self.has_v4 = chain.v4.is_some();
         self.v4 = TriodeStage::new(chain.v4.unwrap_or(chain.v2), rates[4]);
         self.has_v5 = chain.v5.is_some();
-        self.double_v5 = chain.double_v5;
-        self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), self.v5_rate());
+        self.v5 = TriodeStage::new(chain.v5.unwrap_or(chain.v2), self.stage_rate(5));
         self.has_v6 = chain.v6.is_some();
-        self.v6 = TriodeStage::new(chain.v6.unwrap_or(chain.v2), self.v5_rate());
+        self.v6 = TriodeStage::new(chain.v6.unwrap_or(chain.v2), self.stage_rate(5));
         self.has_recovery = chain.recovery.is_some();
         self.recovery = TriodeStage::new(chain.recovery.unwrap_or(chain.v2), rates[POWER]);
         self.has_eq = chain.eq;
@@ -366,7 +370,6 @@ impl Amp {
             self.v3.set_source_impedance(self.lead.grid_resistance());
             self.v3.reset();
         }
-        self.has_follower = chain.follower.is_some();
         self.grid_coupled = chain.volume.is_some() && !chain.direct && chain.v2.cin == 0.0;
         if let Some(values) = chain.volume {
             let values = VolumeValues {
@@ -380,16 +383,21 @@ impl Amp {
                 self.v2.reset();
             }
         }
-        if let Some(values) = chain.follower {
-            let plate = TriodeStage::new(chain.last_stage(), rates[TONE])
-                .operating_point()
-                .plate;
-            self.follower = CathodeFollower::new(values, plate);
-        }
         self.stack_first = chain.stack_first;
         self.stack
             .set_sample_rate(rates[if chain.stack_first { 2 } else { TONE }]);
-        self.stack.set_values(chain.stack);
+        self.stack.set_values(match chain.follower {
+            // The stack hangs on the cathode itself, tied to ground by its resistor.
+            Some(source) => ToneStackValues {
+                source,
+                ..chain.stack
+            },
+            None => chain.stack,
+        });
+        if self.follower_on > 0 {
+            driver(self.follower_on, &mut self.v2, &mut self.v3, &mut self.v4)
+                .set_follower(chain.follower);
+        }
         if self.stack_first {
             self.stack.set_gain(self.gain_knob.target() as f64);
             self.v2.set_source_impedance(self.stack.grid_resistance());
@@ -559,7 +567,7 @@ impl Amp {
         self.v3.reset();
         self.v4.reset();
         self.v5.reset();
-        self.v5_doubler.reset();
+        self.last_doubler.reset();
         self.v6.reset();
         self.recovery.reset();
         self.volume_cap.reset();
@@ -572,7 +580,6 @@ impl Amp {
         self.eq
             .set_gains(self.eq_db.each_ref().map(|db| db.target() as f64));
         self.eq.reset();
-        self.follower.reset();
         self.gain_knob.snap();
         self.volume.set_knob(self.gain_knob.target() as f64);
         self.volume
@@ -621,8 +628,8 @@ impl Amp {
             has_v4,
             v5,
             has_v5,
-            v5_doubler,
-            double_v5,
+            last_doubler,
+            double_last,
             v6,
             has_v6,
             recovery,
@@ -633,8 +640,7 @@ impl Amp {
             eq,
             has_eq,
             eq_db,
-            follower,
-            has_follower,
+            follower_on,
             volume,
             grid_coupled,
             gain_knob,
@@ -661,7 +667,7 @@ impl Amp {
         } = self;
         let output_scale = power.output_scale() * *level_trim;
         let direct = *direct;
-        let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
+        let (stack_first, stack_trim, follower_on) = (*stack_first, *stack_trim, *follower_on);
         let (has_v3, has_v4, has_normal) = (*has_v3, *has_v4, *has_normal);
         let (has_v5, has_lead, has_eq) = (*has_v5, *has_lead, *has_eq);
         let (has_v6, has_recovery) = (*has_v6, *has_recovery);
@@ -669,7 +675,7 @@ impl Amp {
         let (drive_trim, master_bypass) = (*drive_trim, *master_bypass);
         let volume_coupled = volume_coupling.is_some();
         let (hybrid, [first, last]) = (*hybrid, *fast);
-        let double_v5 = *double_v5;
+        let double_last = *double_last;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
@@ -723,7 +729,6 @@ impl Amp {
                     ] {
                         stage.set_supply_droop(droop);
                     }
-                    follower.set_supply_droop(droop);
                 }
                 let input = *sample as f64 * FULL_SCALE_VOLTS;
                 let mix = amp_mix.next_value() as f64;
@@ -739,6 +744,13 @@ impl Amp {
                 // Stages `from..=to`, numbered as in `Chain::fast`.
                 let mut run = |mut x: f64, from: usize, to: usize| {
                     let on = |stage: usize| from <= stage && stage <= to;
+                    // The follower's stage and the stack always run together (`Chain::fast`).
+                    let follower = follower_on > 0 && on(TONE);
+                    if follower {
+                        stack.open_circuit(0.0);
+                        let (open, ohms) = stack.input_node();
+                        driver(follower_on, v2, v3, v4).set_network(open, ohms);
+                    }
                     if on(1) {
                         if has_normal {
                             normal = v1_normal.process(x);
@@ -776,21 +788,16 @@ impl Amp {
                         x = v4.process(x);
                     }
                     if has_v5 && on(5) {
-                        let mut last = |x: f64| {
-                            let x = v5.process(x);
-                            if has_v6 { v6.process(x) } else { x }
-                        };
-                        x = if double_v5 {
-                            v5_doubler.process(x, last)
-                        } else {
-                            last(x)
-                        };
+                        x = v5.process(x);
+                        if has_v6 {
+                            x = v6.process(x);
+                        }
                     }
                     if on(TONE) {
-                        if has_follower {
-                            x = follower.process(x);
-                        }
-                        if !stack_first && !direct {
+                        if follower {
+                            let amps = driver(follower_on, v2, v3, v4).network_current();
+                            x = stack.drive(amps) * stack_trim;
+                        } else if !stack_first && !direct {
                             x = stack.process(x) * stack_trim;
                         }
                     }
@@ -808,6 +815,14 @@ impl Amp {
                         x = power.process(x, presence) * output_scale;
                     }
                     x
+                };
+                let mut run = |x: f64, from: usize, to: usize| match double_last {
+                    Some([a, b]) if from <= a && b <= to => {
+                        let x = run(x, from, a - 1);
+                        let x = last_doubler.process(x, |x| run(x, a, b));
+                        run(x, b + 1, to)
+                    }
+                    _ => run(x, from, to),
                 };
                 let wet = if mix > 0.0 {
                     let input = input * (1.0 - 0.5 * low);
@@ -860,6 +875,21 @@ impl Amp {
 /// What changes the circuit of one amp through a fade ([`Chain::for_controls`]).
 fn circuit(controls: &Controls) -> (Channel, bool, bool) {
     (controls.channel, controls.structure, controls.boost)
+}
+
+/// The second, third or fourth stage.
+#[inline]
+fn driver<'a>(
+    stage: usize,
+    v2: &'a mut TriodeStage,
+    v3: &'a mut TriodeStage,
+    v4: &'a mut TriodeStage,
+) -> &'a mut TriodeStage {
+    match stage {
+        2 => v2,
+        3 => v3,
+        _ => v4,
+    }
 }
 
 const MASTER_POT: f64 = 1e6;

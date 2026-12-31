@@ -55,7 +55,6 @@ pub use eq::{
 };
 pub use feedback::{FeedbackValues, Lows, Presence};
 pub use filters::{FilterControls, OutFilters};
-pub use follower::{CathodeFollower, FollowerValues};
 pub use gate::{GateControls, NoiseGate};
 pub use inverter::{InverterValues, PhaseInverter};
 pub use levels::{

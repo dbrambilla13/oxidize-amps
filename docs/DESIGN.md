@@ -128,7 +128,7 @@ real amp. With those taken out (measured with the static inverter, 0.25 s of a D
 | Solved as one circuit | Difference at the output | Where |
 | --- | --- | --- |
 | first plate and the volume network | 14% | under 0.5 dB, all below 1 kHz |
-| second plate, follower and tone stack | 23% | 2 dB in the mids after the stack, 0.4 dB after the power amp; 1.2 dB at 80 Hz |
+| second plate, follower and tone stack | 23%, since modelled: see "Cathode follower" | 2 dB in the mids after the stack, 0.4 dB after the power amp; 1.2 dB at 80 Hz |
 | phase inverter with its capacitors, plates loaded by the power tubes' grids (typical values) | 29%, since modelled: see "Power amp" | 1.7 dB at 80 Hz, 0.9 at 160 Hz |
 
 ## Oversampling
@@ -157,17 +157,17 @@ of the neck), host at 48 kHz:
 
 | Amp | 96 kHz | 192 kHz | 384 kHz | Hybrid | `Chain::fast` |
 | --- | --- | --- | --- | --- | --- |
-| Top Boost 30 | −50 dB | −69 dB | −86 dB | −70 dB | second triode to power amp |
+| Top Boost 30 | −56 dB | −75 dB | −94 dB | −75 dB | second triode to power amp |
 | Blackface Twin | −61 dB | −75 dB | −77 dB | −75 dB | power amp |
-| Plexi 59 | −38 dB | −49 dB | −62 dB | −50 dB | power amp |
-| Brit 800 | −49 dB | −71 dB | −87 dB | −72 dB | third triode to power amp |
+| Plexi 59 | −39 dB | −53 dB | −71 dB | −50 dB | power amp |
+| Brit 800 | −46 dB | −61 dB | −76 dB | −61 dB | third triode to power amp |
 | Wreck Express | −44 dB | −63 dB | −74 dB | −63 dB | third triode to power amp |
 | Lead 6160 | −35 dB | −49 dB | −61 dB | −46 dB | fourth to sixth triode |
-| Solo 100 | −36 dB | −55 dB | −76 dB | −55 dB | third triode to tone stack |
-| Little Box | −39 dB | −54 dB | −66 dB | −54 dB | third triode to tone stack |
+| Solo 100 | −36 dB | −48 dB | −59 dB | −48 dB | third triode to tone stack |
+| Little Box | −38 dB | −51 dB | −62 dB | −51 dB | third triode to tone stack |
 | Landmark 2C+ | −70 dB | −98 dB | −100 dB | −93 dB | third triode to tone stack |
-| Double Recto | −36 dB | −57 dB | −72 dB | −54 dB | third triode to tone stack |
-| Euphoria 101 (red, Boost and Structure on) | −45 dB | −62 dB | −76 dB | −57 dB | third triode to tone stack (clean: power amp) |
+| Double Recto | −45 dB | −57 dB | −67 dB | −57 dB | third triode to tone stack |
+| Euphoria 101 (red, Boost and Structure on) | −39 dB | −54 dB | −66 dB | −54 dB | third triode to tone stack (clean: power amp) |
 
 The test holds every amp to limits on three notes, and at 1320 Hz at every host rate from 44.1 to
 192 kHz with every choice, also with Gain and Master at 10. The limits are the same for all amps: a
@@ -185,8 +185,10 @@ less than −50 dB at every host rate; the worst are the chorus and the detune a
 4190 Hz note), from reading between samples.
 
 The rebuilt Lead 6160 has more gain before its last clippers than any other amp and was over the
-limits (−28, −40 and −55 dB). `Chain::double_v5` runs its fifth and sixth triodes at twice the rate
+limits (−28, −40 and −55 dB). `Chain::double_last` runs its fifth and sixth triodes at twice the rate
 around them with every choice: 23% more CPU for the amp. Its rhythm channel does without.
+So does the Double Recto's last triode, with the follower and the stack: solved as one circuit it clips
+harder, and went 1 dB over at 96 kHz. Its Clean does without.
 
 **Hybrid** runs each amp at 96 kHz and only the stages that alias, `Chain::fast`, at 192: another 2×
 half-band pair around them, sample by sample (`Doubler`), so the power supply's sag still reaches
@@ -211,11 +213,11 @@ cathode with Rk and Ck.
   the nodes. The grid-plate one, multiplied by the gain (Miller effect, about 100 pF), makes
   a low-pass near 20 kHz with the grid stopper that removes the highest harmonics before the
   next stage. At 4× the Lead's worst alias goes from −35 to −44 dB at 1.2 kHz, the Chime's
-  from −42 to −51 dB at 2.5 kHz. By ear the difference is small. The follower and the
-  inverter do not have them; the power tubes' grids do ("Coupling and grid current").
+  from −42 to −51 dB at 2.5 kHz. By ear the difference is small. The follower's own and the
+  inverter's are left out; the power tubes' grids do ("Coupling and grid current").
 - **Solution**: trapezoidal capacitors, a 3×3 Newton-Raphson on the grid, cathode and plate
-  nodes. A step is shortened, all three nodes together, only when it would land the grid more than
-  2 V above the cathode or take the plate past the knee (`limit_step`). Limits in volts per node ran
+  nodes; a cathode follower on the plate is part of it (next section). A step is shortened, all three nodes together, only when it would land the grid more than
+  2 V above the cathode or take the plate past the knee (`step_scale`). Limits in volts per node ran
   out of iterations on the 100 V swings between high-gain stages. The operating point is computed at start-up with the
   capacitors open.
 
@@ -259,37 +261,38 @@ than real time on one core.
 
 ## Cathode follower
 
-`amp-core/src/follower.rs`: a 12AX7 with its plate on the supply and 100k on the cathode,
-DC-coupled to the previous stage's plate. The grid sits at that plate's voltage, just below
-the cathode. When the previous stage cuts off its plate rises, the grid passes the cathode,
-grid current flows through the series resistance and the top of the wave flattens: the
-asymmetric clipping typical of the Plexi. There are no capacitors: each sample is a 2×2
-Newton.
+`amp-core/src/follower.rs`: a 12AX7 with its grid on the last gain stage's plate, its plate on the
+same supply and the tone stack on its cathode. There is no resistor between plate and grid in any of
+the drawings, so the three are one circuit and are solved as one. When the stage cuts off, its plate
+rises, the grid passes the cathode and grid current pulls that plate down: the asymmetric clipping
+typical of the Plexi.
 
-- **Series resistance**: grid stopper plus the output impedance of the plate driving it,
-  270k + 60k on the Crunch. It is an approximation: the plate is treated as a source with
-  that impedance, not solved together with the follower.
-- **Supply**: 330 V. The follower takes a higher node than the gain stages (250 V for now).
-  At 250 V the tube cannot carry the cathode current and would sit in grid conduction even
-  at rest.
-- **Output**: drives the tone stack as a 1k source. The tone stack's load on the follower
-  is not modelled. Solving them together was tried (DBR-179): against ngspice the peak
-  error fell from 3 V to 0.01 V, but against the NAM captures (`amp-cli score`, see
-  CALIBRATION.md) the Lead got 16 % worse and the Modern 5 %, even after refitting
-  `drive_db`. Not adopted: with the circuit values fitted to the current model, the
-  follower's error is compensated elsewhere. To be retried together with a new fit of the
-  circuit values (patch in the project files, `fedelta/`).
+- **Solution**: the follower lives inside the stage that drives it (`TriodeStage::set_follower`). The
+  tone stack is linear within the sample, so the cathode sees it as a voltage behind a resistance
+  (`ToneStack::open_circuit`, `input_node`). The cathode is then taken out of the equations
+  and the stage's Newton stays 3×3 (`CathodeFollower::load`). The cathode's current goes back into the
+  stack (`ToneStack::drive`). With Hybrid the stage and the stack must run at the same rate (a test in `chain.rs`).
+- **Supply**: both halves of the tube hang on the same node, as Marshall's voltage charts and the drawings
+  show. Loaded by the follower the last stage needs its real voltage: Brit 800 350 V
+  ([Robinette's drawing](https://robrobinette.com/), node B+4), Solo 100 378 V and Top Boost 290 V
+  (drawings), Little Box 350 V (assumed: same preamp as the Brit 800). At rest the cathode sits within a volt or so
+  of the plate, as on Marshall's charts.
+- **What it changed** (December 2026): before, the plate reached the follower through a 270k "stopper" that no drawing
+  has, and the follower drove the stack as an ideal 1k source. On loud notes the stack
+  takes more current than the follower's 100k can sink and the grid takes the plate's: peaks come out lower (5 dB on the
+  Double Recto) and fuller by 1 to 1.5 dB around 100 Hz. Small signals do not change. An
+  earlier try (DBR-179) kept the stopper and the old supplies and scored worse on the captures.
 
-Validated with ngspice (`spice/cathode_follower.cir`), with the follower driven by the plate
-of `ECC83_PREAMP` at rest (170.10 V):
+Validated with ngspice (`spice/cathode_follower.cir`): the Brit 800's last stage, follower and stack at noon,
+on a 40 V hit at 110 Hz over a quiet 1 kHz. Everything within 0.1 V:
 
-| Input | ngspice: cathode max / min | Rust |
-| --- | --- | --- |
-| at rest | 170.775 V | within 0.01 V |
-| ±1 V, 200 Hz | 171.761 / 169.789 V | within 0.05 V |
-| ±80 V, 200 Hz | 231.969 / 91.987 V | within 0.05 V |
-
-At ±80 V the top rises by 61 V and the bottom falls by 79 V.
+| | ngspice |
+| --- | --- |
+| at rest | plate 202.59 V, cathode 203.01 V |
+| plate's top | 298.66 V |
+| cathode, top / bottom | 297.77 / 111.75 V |
+| after the stack, 0–10 ms | −59.90 / +57.03 V |
+| after the stack, 10–20 ms | −60.46 / +52.01 V |
 
 ## Preamp chain
 
@@ -299,10 +302,10 @@ At ±80 V the top rises by 61 V and the bottom falls by 79 V.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 220k, 1.82k ∥ 1 µF, B+ 311 V | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
 | Then | tone stack, Gain | Gain | Gain | Gain (mixer before the pot) | tone stack (from the plate), Gain | Gain (470k ∥ 2.2 nF mixer before the pot) | Gain (470k ∥ 2 nF mixer before the 500k pot) | Gain (mixer before the pot) |
-| Second triode | 100k, 1.5k ∥ 25 µF | 100k, 820 Ω ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 10k unbypassed (cold clipper) | 100k, 1.5k ∥ 0.68 µF | 100k, 1.82k ∥ 1 µF, 470k grid | 100k, 1.8k ∥ 1 µF, 470k grid | 100k, 10k ∥ 0.68 µF (cold but bypassed) |
-| Third triode | — | — | — | 100k, 820 Ω unbypassed, 470k leak | 100k, 820 Ω unbypassed, 470k leak | 22 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 20 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 4.7 nF input, 820 Ω unbypassed, 470k leak |
-| Fourth triode | — | — | — | — | — | 220k grid, 220k, 1.82k ∥ 1 µF; then two more stages (below) | 20 nF, 220k grid, 220k, 1.8k ∥ 1 µF | — |
-| Then | — | cathode follower, tone stack | cathode follower (150k in series), tone stack | cathode follower, tone stack | — | tone stack (from the plate), Master, one more triode | cathode follower, tone stack | cathode follower, tone stack |
+| Second triode | 100k, 1.5k ∥ 25 µF | 100k, 820 Ω ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF, B+ 290 V | 100k, 10k unbypassed (cold clipper) | 100k, 1.5k ∥ 0.68 µF | 100k, 1.82k ∥ 1 µF, 470k grid | 100k, 1.8k ∥ 1 µF, 470k grid | 100k, 10k ∥ 0.68 µF (cold but bypassed) |
+| Third triode | — | — | — | 100k, 820 Ω unbypassed, 470k leak, B+ 350 V | 100k, 820 Ω unbypassed, 470k leak | 22 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 20 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 4.7 nF input, 820 Ω unbypassed, 470k leak, B+ 350 V |
+| Fourth triode | — | — | — | — | — | 220k grid, 220k, 1.82k ∥ 1 µF; then two more stages (below) | 20 nF, 220k grid, 220k, 1.8k ∥ 1 µF, B+ 378 V | — |
+| Then | — | cathode follower, tone stack | cathode follower, tone stack | cathode follower, tone stack | — | tone stack (from the plate), Master, one more triode | cathode follower, tone stack | cathode follower, tone stack |
 
 The first stage takes the guitar without a coupling capacitor.
 
@@ -1430,7 +1433,7 @@ does not click. It runs at the oversampled rate: no bilinear warping in the audi
 | Treble | 250 pF, 250k audio (18% at noon) | 470 pF, 220k lin | 50 pF, 1M audio (18% at noon) |
 | Bass | 100 nF, 250k audio | 22 nF, 1M log | 22 nF, 1M log |
 | Mid | 47 nF, 10k audio | 22 nF, 25k log | 22 nF, fixed 10k (20k lin at noon) |
-| Driven by | first triode's plate (38k) | cathode follower (1k, ideal for now) | cathode follower (1k, ideal for now) |
+| Driven by | first triode's plate (38k) | cathode follower | cathode follower |
 | Position | between the two stages | after the two stages | after the two stages |
 
 Log taper: 10% of the resistance at noon (`Taper::Audio` for a pot of another curve, given as on a drawing: 5%A). Load: 1M, on the Chime 440k.
@@ -1449,9 +1452,9 @@ parallel with the part of the pot below. Up to Bass 9 it changes little; at 10 i
 drop. The load is the 220k mixer to the phase inverter and the normal channel's 220k, whose volume is at
 zero: 440k (it was 1M). Treble is an audio pot, as drawn; until December 2026 it was linear, 8 kHz
 about 5 dB louder against 1 kHz at noon. Its curve is a real pot's, 18% at noon like the Twin's Volume: the ideal 10% scored
-a little worse on the captures of an AC30 (18.4 against 18.3, same drive). The second triode and the follower are still typical values: the
-drawing's (100k, 290 V, 56k, no stopper) scored worse on their own (19.3), and wait for the follower and
-the stack solved together (DBR-179). With the new stack `drive_db` went from −18 to −15.2: the captures' response is
+a little worse on the captures of an AC30 (18.4 against 18.3, same drive). The second triode has the drawing's 290 V but a typical 220k plate: with the drawing's 100k,
+and 56k under the follower, distortion moves 8 to 15 points away from the captures in the benchmark, also now that
+the follower and the stack are solved together. With the new stack `drive_db` went from −18 to −15.2: the captures' response is
 0.1 to 0.3 dB nearer and their score the same (17.91 → 17.89); at −12 and above, aliasing grows and
 the score hardly moves.
 
