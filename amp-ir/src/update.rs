@@ -16,6 +16,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Redirects to the list of releases (`site/vercel.json`), so that the list can move without
 /// leaving behind the versions already installed.
 const URL: &str = "https://oxidizeamps.app/releases.json";
+/// Where to download any version, test versions included.
+pub const DOWNLOADS: &str = "https://oxidizeamps.app/releases.html";
 const DAY: u64 = 24 * 60 * 60;
 /// How long to wait after a failed check.
 const RETRY: Duration = Duration::from_secs(60 * 60);
@@ -25,6 +27,7 @@ const RETRY: Duration = Duration::from_secs(60 * 60);
 pub struct Release {
     tag_name: String,
     prerelease: bool,
+    /// Unused, but 0.5.0 shares the file and forgets the player's choices without it.
     html_url: String,
     body: Option<String>,
 }
@@ -32,15 +35,6 @@ pub struct Release {
 impl Release {
     pub fn version(&self) -> &str {
         self.tag_name.trim_start_matches('v')
-    }
-
-    /// Where to download it: the website has the stable version and how to install it.
-    pub fn page(&self) -> &str {
-        if self.prerelease {
-            &self.html_url
-        } else {
-            "https://oxidizeamps.app/"
-        }
     }
 
     /// The notes as plain text, one line per paragraph or bullet.
@@ -135,7 +129,7 @@ impl Saved {
         };
         let newest = |prerelease| {
             list.iter()
-                .filter(|r| r.prerelease == prerelease && r.html_url.starts_with("https://"))
+                .filter(|r| r.prerelease == prerelease)
                 .filter(|r| order(r.version()).is_some())
                 .max_by_key(|r| order(r.version()))
                 .cloned()
