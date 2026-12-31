@@ -10,6 +10,7 @@ use amp_core::tuner::STRUM_SAMPLES;
 use amp_core::{Calibration, InputCalibrator, OutputCalibrator, OutputGuard};
 
 use crate::Rig;
+use crate::rig::DELAYS;
 
 const IDLE: u8 = 0;
 const LISTENING: u8 = 1;
@@ -124,9 +125,18 @@ pub struct LevelShared {
     metro_at: AtomicU32,
     /// The output was held down since the window last looked.
     held: AtomicBool,
+    /// Each delay's input peak since the window last looked, as `f32` bits.
+    delay_peaks: [AtomicU32; DELAYS],
 }
 
 impl LevelShared {
+    /// The loudest delay `copy`'s input has been since the last call.
+    pub fn take_delay_peak(&self, copy: usize) -> f32 {
+        self.delay_peaks
+            .get(copy)
+            .map_or(0.0, |p| f32::from_bits(p.swap(0, Ordering::Relaxed)))
+    }
+
     /// Ask the audio thread to listen to the guitar for [`amp_core::CALIBRATION_SECONDS`].
     pub fn start_calibration(&self) {
         self.input.start();
@@ -272,7 +282,7 @@ impl LevelStage {
     }
 
     /// Call after [`Self::after`], so a calibration hears the level the protection hides. `on`
-    /// false only stops a fault of `rig`, which is then reset.
+    /// false only stops a fault of `rig`, which is then reset. It also passes on the delays' meters.
     pub fn protect(
         &mut self,
         shared: &LevelShared,
@@ -281,6 +291,10 @@ impl LevelStage {
         left: &mut [f32],
         right: Option<&mut [f32]>,
     ) {
+        for (meter, peak) in shared.delay_peaks.iter().zip(&mut rig.delay_peaks) {
+            // Bits of non-negative floats sort as the floats do.
+            meter.fetch_max(std::mem::take(peak).to_bits(), Ordering::Relaxed);
+        }
         let done = self.guard.process(self.guitar_peak, on, left, right);
         if done.fault {
             rig.reset();
@@ -537,5 +551,27 @@ mod tests {
         shared.take_held();
         stage.protect(&shared, &mut rig, true, &mut [2.0; 64], None);
         assert!(shared.take_held() && !shared.take_held());
+    }
+
+    /// The meter hears what reaches its delay, also while that is off, and each look starts over.
+    #[test]
+    fn a_delays_meter_shows_the_peak_at_its_input() {
+        use amp_ui::{BlockId, BlockKind, Grid};
+        let shared = LevelShared::default();
+        let mut stage = LevelStage::new(48_000.0);
+        let mut rig = Rig::new(48_000.0);
+        let mut grid = Grid::default();
+        for col in 0..3 {
+            assert!(grid.remove(0, col));
+        }
+        assert!(grid.place(BlockId::new(BlockKind::Delay, 1), 0, 1));
+        for k in 0..200 {
+            let mut block = [if k == 100 { -0.5 } else { 0.1 }; 64];
+            rig.process(&grid, &mut block, None);
+            stage.protect(&shared, &mut rig, true, &mut block, None);
+        }
+        let peak = shared.take_delay_peak(1);
+        assert!((peak - 0.5).abs() < 0.05, "{peak}");
+        assert_eq!([0, 1, 9].map(|i| shared.take_delay_peak(i)), [0.0; 3]);
     }
 }

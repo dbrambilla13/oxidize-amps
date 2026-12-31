@@ -553,7 +553,7 @@ const TAPE_HIGH_HZ: f32 = 5_000.0;
 const TAPE_HIGH_Q: [f32; 2] = [1.0, 0.54];
 /// The heads' distances from the record head, as parts of the last one's (a Space Echo's go up to
 /// 177, 337 and 489 ms).
-const HEADS: [f32; 3] = [0.362, 0.69, 1.0];
+pub const HEADS: [f32; 3] = [0.362, 0.69, 1.0];
 /// How hard the record head drives the tape: its field is 1 where the tape is well saturated.
 const TAPE_DRIVE: f32 = 1.5;
 /// The tape's magnetisation (Jiles and Atherton's model without the coupling between domains, which

@@ -10,7 +10,7 @@ use super::{Knobs, Place};
 use crate::delay::Line;
 
 /// The shift at Depth 10, and the voices' extra delay at Color 10.
-const CENTS: f32 = 50.0;
+pub const CENTS: f32 = 50.0;
 const EXTRA_MS: f32 = 30.0;
 /// Range of delays a voice slides along, in ms.
 const RANGE_MS: (f32, f32) = (2.0, 28.0);

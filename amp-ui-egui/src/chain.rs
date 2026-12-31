@@ -23,6 +23,7 @@ use egui::{
     pos2, vec2,
 };
 
+use crate::rack;
 use crate::theme::{ACCENT, BLACK, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
 use crate::{DRAG_RANGE, Draw, NO_FILE, SWEEP, Xf, draw_face, file_missing, gesture, label_button};
 
@@ -565,14 +566,13 @@ fn title(item: Item, host: &dyn Host) -> String {
         Item::Block(id) => {
             let name = match id.kind {
                 BlockKind::Amp => host.archetype().display_name().to_uppercase(),
-                BlockKind::Overdrive | BlockKind::Modulation => {
-                    pedal_name(id.kind, host).to_uppercase()
-                }
+                BlockKind::Overdrive
+                | BlockKind::Modulation
+                | BlockKind::Delay
+                | BlockKind::Reverb => pedal_name(id.kind, host).to_uppercase(),
                 BlockKind::Cab => "IR".into(),
                 BlockKind::SimCab => "CAB".into(),
                 BlockKind::Nam => "NAM".into(),
-                BlockKind::Delay => "DELAY".into(),
-                BlockKind::Reverb => "REVERB".into(),
                 BlockKind::Eq => "GRAPHIC EQ".into(),
                 BlockKind::Tone => "3-BAND EQ".into(),
                 BlockKind::FiveBand => "5-BAND EQ".into(),
@@ -640,12 +640,7 @@ fn detail(item: Item, host: &dyn Host) -> String {
                     _ => fmt(B::PedalType),
                 }
             }
-            // Short enough for a one-unit tile: "Analog 380", "Digital 2000".
-            BlockKind::Delay => format!(
-                "{} {:.0}",
-                fmt(B::DelayKind),
-                B::DelayTime.scale().plain(host.value(B::DelayTime))
-            ),
+            BlockKind::Delay => fmt(B::DelayTime),
             BlockKind::Cab | BlockKind::Nam => {
                 let file = host.file(id.kind);
                 let name = id.kind.display_name();
@@ -670,7 +665,16 @@ fn detail(item: Item, host: &dyn Host) -> String {
                 fmt(B::SimCab(SimControl::Box)),
                 fmt(B::SimCab(SimControl::Speaker))
             ),
-            BlockKind::Reverb => fmt(B::ReverbType),
+            // The digital one's tile says which program it plays.
+            BlockKind::Reverb => {
+                let seconds = rack::decay_seconds(host, host.value(B::ReverbDecay));
+                match fmt(B::ReverbType) {
+                    name if pedal_name(id.kind, host).starts_with(&name) => {
+                        format!("{seconds:.1} s")
+                    }
+                    name => format!("{name} {seconds:.1} s"),
+                }
+            }
             // Its tile is half a unit wide.
             BlockKind::Split if by_side(host) => fmt(B::SplitMode),
             BlockKind::Split => fmt(B::SplitCrossover),
@@ -858,6 +862,9 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
                 amp_ui::face::Shape::Rect { rect, radius, .. } => {
                     let r = CornerRadius::same(xf.s(radius).round().min(255.0) as u8);
                     p.rect_filled(xf.r(rect), r, egui::Color32::BLACK);
+                }
+                amp_ui::face::Shape::Rack(rect) => {
+                    p.rect_filled(xf.r(rect), xf.s(4.0), egui::Color32::BLACK);
                 }
                 amp_ui::face::Shape::Circle { center, radius, .. } => {
                     p.circle_filled(xf.p(center), xf.s(radius), egui::Color32::BLACK);
@@ -2156,9 +2163,12 @@ fn current_model(host: &dyn Host, kind: BlockKind) -> Option<usize> {
     }
 }
 
-/// Set the selected copy of `kind` to model `i`. Another pedal starts from its own defaults.
+/// Set the selected copy of `kind` to model `i`. Another pedal starts from its own defaults, but
+/// another delay or reverb keeps the settings: they all have the same ones.
 fn set_model(host: &mut dyn Host, kind: BlockKind, i: usize) {
-    if pedal_name(kind, host) != faces::pedal_name(kind, i) {
+    if !matches!(kind, BlockKind::Delay | BlockKind::Reverb)
+        && pedal_name(kind, host) != faces::pedal_name(kind, i)
+    {
         let face = faces::face(kind, host.archetype(), i);
         for b in face.controls.iter().filter_map(|c| c.binding) {
             if face.power != Some(b) {
@@ -2544,7 +2554,14 @@ fn draw_tile(
             p.circle_stroke(c, r, Stroke::new(1.2_f32, OFF));
         }
     }
-    glyph(p, rect, s, item, if on { WHITE } else { OFF });
+    let ink = if on { WHITE } else { OFF };
+    if let Item::Block(id) = item
+        && let Some(model) = current_model(host, id.kind)
+        && rack::glyph(p, rect.center(), s, ink, id.kind, model)
+    {
+        return;
+    }
+    glyph(p, rect, s, item, ink);
 }
 
 /// The small picture in the middle of a tile.
@@ -2741,31 +2758,8 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                     p.add(Shape::line(points.into(), line));
                 }
             }
-            BlockKind::Reverb => {
-                // A spring between its two transducers.
-                let half = 18.0 * u;
-                let left = c - vec2(half, 0.0);
-                let right = c + vec2(half, 0.0);
-                for end in [left, right] {
-                    p.rect_stroke(
-                        Rect::from_center_size(end, vec2(6.0, 14.0) * u),
-                        CornerRadius::ZERO,
-                        line,
-                        StrokeKind::Middle,
-                    );
-                }
-                let turns = 7;
-                let a = left + vec2(3.0 * u, 0.0);
-                let b = right - vec2(3.0 * u, 0.0);
-                let step = (b.x - a.x) / (2 * turns) as f32;
-                let mut points = vec![a];
-                for i in 1..2 * turns {
-                    let dy = if i % 2 == 1 { -6.0 } else { 6.0 } * u;
-                    points.push(pos2(a.x + step * i as f32, c.y + dy));
-                }
-                points.push(b);
-                p.add(egui::Shape::line(points, thin));
-            }
+            // Each is a unit with a picture of its own.
+            BlockKind::Reverb => {}
         },
     }
 }

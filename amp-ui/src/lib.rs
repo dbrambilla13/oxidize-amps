@@ -8,6 +8,7 @@ pub mod faces;
 pub mod grid;
 pub mod icon;
 pub mod preset;
+mod racks;
 pub mod theme;
 
 use amp_core::Archetype;
@@ -31,6 +32,12 @@ pub trait Host {
     /// calls it before drawing each block's tile or face. Hosts with one copy of each block
     /// can ignore it.
     fn select(&mut self, _block: BlockId) {}
+
+    /// The loudest the selected delay's input has been since the last call, `1.0` at full scale:
+    /// its meter. Hosts that measure nothing leave the needle at rest.
+    fn delay_peak(&self) -> f32 {
+        0.0
+    }
 
     fn archetype(&self) -> Archetype;
     fn set_archetype(&mut self, archetype: Archetype);

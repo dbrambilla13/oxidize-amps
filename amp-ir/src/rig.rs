@@ -114,6 +114,8 @@ pub struct Rig {
     pub nams: [FileStage<Capture>; NAMS],
     /// Of a block that can be stereo, the left (or mono) side and the right.
     pub delays: [[Delay; 2]; DELAYS],
+    /// The loudest each delay's input has been since [`LevelStage::protect`](crate::LevelStage::protect) last took it.
+    pub(crate) delay_peaks: [f32; DELAYS],
     pub reverbs: [Reverb; REVERBS],
     pub modulations: [[Modulation; 2]; MODULATIONS],
     pub eqs: [[GraphicEq; 2]; EQS],
@@ -168,6 +170,7 @@ impl Rig {
             cabs: std::array::from_fn(|_| CabStage::new(sample_rate, RIG_BLOCK)),
             nams: std::array::from_fn(|_| FileStage::new(sample_rate, RIG_BLOCK)),
             delays: std::array::from_fn(|_| pair(|| Delay::new(sample_rate))),
+            delay_peaks: [0.0; DELAYS],
             reverbs: std::array::from_fn(|_| Reverb::new(sample_rate)),
             modulations: std::array::from_fn(|_| pair(|| Modulation::new(sample_rate))),
             eqs: std::array::from_fn(|_| pair(|| GraphicEq::new(sample_rate))),
@@ -573,6 +576,7 @@ impl Rig {
             cabs,
             nams,
             delays,
+            delay_peaks,
             reverbs,
             modulations,
             eqs,
@@ -663,10 +667,15 @@ impl Rig {
                         (l, Some(r)) => reverbs[copy].process_stereo(l, r),
                         (l, None) => reverbs[copy].process(l),
                     },
-                    BlockKind::Delay => match sides {
-                        (l, Some(r)) => Delay::process_stereo(&mut delays[copy], l, r),
-                        (l, None) => delays[copy][0].process(l),
-                    },
+                    BlockKind::Delay => {
+                        let peak = |x: &[f32]| x.iter().fold(0.0f32, |p, v| p.max(v.abs()));
+                        let right = sides.1.as_deref().map_or(0.0, peak);
+                        delay_peaks[copy] = delay_peaks[copy].max(peak(sides.0)).max(right);
+                        match sides {
+                            (l, Some(r)) => Delay::process_stereo(&mut delays[copy], l, r),
+                            (l, None) => delays[copy][0].process(l),
+                        }
+                    }
                     BlockKind::Modulation => match sides {
                         (l, Some(r)) => Modulation::process_stereo(&mut modulations[copy], l, r),
                         (l, None) => modulations[copy][0].process(l),

@@ -3,12 +3,17 @@
 //! has only the controls its original has: the others stay in the model, held at noon
 //! ([`amp_core::Controls::without_absent_knobs`]).
 
-use amp_core::{Archetype, Channel, DelayKind, ModulationKind, OverdriveKind, SimControl};
+use amp_core::{
+    Archetype, Channel, DelayKind, ModulationKind, OverdriveKind, ReverbKind, SimControl,
+};
 
 use crate::face::{
-    AmpControl::*, Binding, Control, ControlKind, Face, Ink, PEDAL_KINDS, Rect, Shape, TextSize, pt,
+    AmpControl::*, Binding, Control, ControlKind, DELAY_KINDS, Face, Ink, MOD_KINDS, PEDAL_KINDS,
+    REVERB_KINDS, Rect, Shape, TextSize, delay_kind_at, delay_kind_index, mod_kind_at,
+    mod_kind_index, pt,
 };
 use crate::grid::BlockKind;
+use crate::racks;
 
 /// An amp is a head: wide and low, a handle on top, grille cloth with the name plate (which picks
 /// the model), and below it the control panel with the input, the knobs in one row and the power
@@ -832,8 +837,8 @@ fn pedal(kind: OverdriveKind) -> Face {
     }
 }
 
-/// The delay: a pedal of the overdrive's size, with the kind on top, Time and Feedback under it,
-/// Tone and Mix below. Not modelled on a particular pedal.
+/// The analog delay: a pedal of the overdrive's size, Time and Feedback over Tone and Mix. Not
+/// modelled on a particular pedal. The others are in [`crate::racks`].
 static DELAY_DRAWING: [Shape; 2] = [
     Shape::Rect {
         rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
@@ -842,7 +847,7 @@ static DELAY_DRAWING: [Shape; 2] = [
     },
     Shape::Text {
         at: pt(88.0, 236.0),
-        text: "DELAY",
+        text: "ANALOG DELAY",
         size: TextSize::Title,
         ink: Ink::Primary,
     },
@@ -851,12 +856,6 @@ static DELAY_DRAWING: [Shape; 2] = [
 const DELAY_LED: Control =
     Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
         .bound(Binding::DelayOn);
-const DELAY_TYPE: Control = Control::widget(
-    ControlKind::Choice,
-    "Type",
-    Rect::new(14.0, 38.0, PEDAL_W - 14.0, 58.0),
-)
-.bound(Binding::DelayKind);
 const DELAY_FOOTSWITCH: Control = Control::widget(
     ControlKind::Footswitch,
     "On",
@@ -864,28 +863,12 @@ const DELAY_FOOTSWITCH: Control = Control::widget(
 )
 .bound(Binding::DelayOn);
 
-static DELAY: [Control; 8] = [
+static DELAY: [Control; 7] = [
     DELAY_LED,
-    DELAY_TYPE,
     Control::knob("Time", 54.0, 108.0, 20.0, Binding::DelayTime),
     Control::knob("Feedback", 122.0, 108.0, 20.0, Binding::DelayFeedback),
     Control::knob("Tone", 54.0, 180.0, 15.0, Binding::DelayTone),
     Control::knob("Mix", 122.0, 180.0, 15.0, Binding::DelayMix),
-    mod_toggle("Ping-pong", 39.0, 296.0, Binding::DelayPingPong),
-    DELAY_FOOTSWITCH,
-];
-
-/// The Tape also has the Space Echo's playback heads.
-static TAPE_DELAY: [Control; 11] = [
-    DELAY_LED,
-    DELAY_TYPE,
-    Control::knob("Time", 54.0, 86.0, 15.0, Binding::DelayTime),
-    Control::knob("Feedback", 122.0, 86.0, 15.0, Binding::DelayFeedback),
-    Control::knob("Tone", 54.0, 136.0, 13.0, Binding::DelayTone),
-    Control::knob("Mix", 122.0, 136.0, 13.0, Binding::DelayMix),
-    mod_toggle("Head 1", 36.0, 188.0, Binding::DelayHead(0)),
-    mod_toggle("Head 2", 88.0, 188.0, Binding::DelayHead(1)),
-    mod_toggle("Head 3", 140.0, 188.0, Binding::DelayHead(2)),
     mod_toggle("Ping-pong", 39.0, 296.0, Binding::DelayPingPong),
     DELAY_FOOTSWITCH,
 ];
@@ -967,14 +950,6 @@ static PHASER: [Control; 5] = [
     Control::knob("Mix", 122.0, 156.0, 15.0, Binding::ModMix),
     MOD_FOOTSWITCH,
 ];
-/// Reference: Eventide micro-pitch patches, with one Pitch for both voices.
-static DETUNE: [Control; 5] = [
-    MOD_LED,
-    Control::knob("Pitch", 54.0, 84.0, 20.0, Binding::ModDepth),
-    Control::knob("Delay", 122.0, 84.0, 20.0, Binding::ModTone),
-    MOD_MIX,
-    MOD_FOOTSWITCH,
-];
 /// Reference: Shin-ei Uni-Vibe; its speed is on a foot pedal.
 static VIBE: [Control; 6] = [
     MOD_LED,
@@ -984,31 +959,21 @@ static VIBE: [Control; 6] = [
     mod_switch("Vibrato", 122.0, 152.0),
     MOD_FOOTSWITCH,
 ];
-/// Reference: Leslie 122/147: slow or fast. Balance is the mics', as on its simulators.
-static ROTARY: [Control; 4] = [
-    MOD_LED,
-    mod_switch("Fast", 54.0, 112.0),
-    Control::knob("Balance", 122.0, 112.0, 22.0, Binding::ModTone),
-    MOD_FOOTSWITCH,
-];
-
 static CHORUS_DRAWING: [Shape; 2] = mod_drawing("CHORUS");
 static FLANGER_DRAWING: [Shape; 2] = mod_drawing("FLANGER");
 static PHASER_DRAWING: [Shape; 2] = mod_drawing("PHASER");
-static DETUNE_DRAWING: [Shape; 2] = mod_drawing("DETUNE");
 static TREMOLO_DRAWING: [Shape; 2] = mod_drawing("TREMOLO");
 static VIBE_DRAWING: [Shape; 2] = mod_drawing("VIBE");
-static ROTARY_DRAWING: [Shape; 2] = mod_drawing("ROTARY");
 
 fn modulation(kind: ModulationKind) -> Face {
     let (drawing, controls): (&'static [Shape], &'static [Control]) = match kind {
         ModulationKind::Chorus => (&CHORUS_DRAWING, &CHORUS),
         ModulationKind::Flanger => (&FLANGER_DRAWING, &FLANGER),
         ModulationKind::Phaser => (&PHASER_DRAWING, &PHASER),
-        ModulationKind::Detune => (&DETUNE_DRAWING, &DETUNE),
         ModulationKind::Tremolo => (&TREMOLO_DRAWING, &TREMOLO),
         ModulationKind::Vibe => (&VIBE_DRAWING, &VIBE),
-        ModulationKind::Rotary => (&ROTARY_DRAWING, &ROTARY),
+        ModulationKind::Detune => return racks::MICRO_PITCH,
+        ModulationKind::Rotary => return racks::ROTARY_SPEAKER,
     };
     Face {
         width: PEDAL_W,
@@ -1018,41 +983,6 @@ fn modulation(kind: ModulationKind) -> Face {
         power: Some(Binding::ModOn),
     }
 }
-
-/// The reverb: the delay's layout, the kind on top, Decay and Mix under it, Tone below.
-static REVERB_DRAWING: [Shape; 2] = [
-    Shape::Rect {
-        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
-        radius: 10.0,
-        ink: Ink::Primary,
-    },
-    Shape::Text {
-        at: pt(88.0, 236.0),
-        text: "REVERB",
-        size: TextSize::Title,
-        ink: Ink::Primary,
-    },
-];
-
-static REVERB: [Control; 6] = [
-    Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
-        .bound(Binding::ReverbOn),
-    Control::widget(
-        ControlKind::Choice,
-        "Type",
-        Rect::new(14.0, 38.0, PEDAL_W - 14.0, 58.0),
-    )
-    .bound(Binding::ReverbType),
-    Control::knob("Decay", 54.0, 108.0, 20.0, Binding::ReverbDecay),
-    Control::knob("Mix", 122.0, 108.0, 20.0, Binding::ReverbMix),
-    Control::knob("Tone", 88.0, 180.0, 15.0, Binding::ReverbTone),
-    Control::widget(
-        ControlKind::Footswitch,
-        "On",
-        Rect::new(66.0, 278.0, 110.0, 322.0),
-    )
-    .bound(Binding::ReverbOn),
-];
 
 /// The EQ pedal: seven faders an octave apart and a level, one footswitch.
 const EQ_W: f32 = 360.0;
@@ -1698,12 +1628,22 @@ pub fn output() -> Face {
     }
 }
 
+fn reverb_kind_at(model: usize) -> ReverbKind {
+    REVERB_KINDS.get(model).copied().unwrap_or_default()
+}
+
 /// The pedal a player sees at position `model` of a block's type list, by name: types that share
 /// a pedal share its name. Two names are two pedals, and turning one into the other is a swap,
-/// not a setting.
+/// not a setting; but the delays share their settings, and so do the reverbs.
 pub fn pedal_name(kind: BlockKind, model: usize) -> &'static str {
     match (kind, PEDAL_KINDS.get(model)) {
-        (BlockKind::Modulation, _) => crate::face::mod_kind_at(model as f32).display_name(),
+        (BlockKind::Modulation, _) => MOD_KINDS[mod_kind_index(mod_kind_at(model as f32))],
+        (BlockKind::Delay, _) => DELAY_KINDS[delay_kind_index(delay_kind_at(model as f32))],
+        (BlockKind::Reverb, _) => match reverb_kind_at(model) {
+            ReverbKind::Spring => "Spring Reverb",
+            ReverbKind::Room | ReverbKind::Hall => "Digital Reverb",
+            ReverbKind::Plate => "Plate Reverb",
+        },
         (BlockKind::Overdrive, Some(k))
             if !matches!(k, OverdriveKind::Green | OverdriveKind::Yellow) =>
         {
@@ -1740,24 +1680,23 @@ pub fn face(kind: BlockKind, archetype: Archetype, model: usize) -> Face {
             controls: &SIM_CAB,
             power: Some(Binding::SimCabOn),
         },
-        BlockKind::Delay => Face {
-            width: PEDAL_W,
-            height: PEDAL_H,
-            drawing: &DELAY_DRAWING,
-            controls: match crate::face::delay_kind_at(model as f32) {
-                DelayKind::Tape => &TAPE_DELAY,
-                DelayKind::Analog | DelayKind::Digital => &DELAY,
+        BlockKind::Delay => match delay_kind_at(model as f32) {
+            DelayKind::Tape => racks::TAPE_ECHO,
+            DelayKind::Digital => racks::DIGITAL_DELAY,
+            DelayKind::Analog => Face {
+                width: PEDAL_W,
+                height: PEDAL_H,
+                drawing: &DELAY_DRAWING,
+                controls: &DELAY,
+                power: Some(Binding::DelayOn),
             },
-            power: Some(Binding::DelayOn),
         },
-        BlockKind::Reverb => Face {
-            width: PEDAL_W,
-            height: PEDAL_H,
-            drawing: &REVERB_DRAWING,
-            controls: &REVERB,
-            power: Some(Binding::ReverbOn),
+        BlockKind::Reverb => match reverb_kind_at(model) {
+            ReverbKind::Spring => racks::SPRING_REVERB,
+            ReverbKind::Room | ReverbKind::Hall => racks::DIGITAL_REVERB,
+            ReverbKind::Plate => racks::PLATE_REVERB,
         },
-        BlockKind::Modulation => modulation(crate::face::mod_kind_at(model as f32)),
+        BlockKind::Modulation => modulation(mod_kind_at(model as f32)),
         BlockKind::Tone => Face {
             width: PEDAL_W,
             height: PEDAL_H,
@@ -1811,7 +1750,8 @@ mod tests {
             })
             .collect();
         for kind in BlockKind::ALL {
-            faces.push(face(kind, Archetype::default(), 0));
+            // Past the end of a list its first type comes back.
+            faces.extend((0..4).map(|m| face(kind, Archetype::default(), m)));
         }
         faces.extend(OverdriveKind::ALL.map(pedal));
         faces.extend(ModulationKind::ALL.map(modulation));
@@ -2041,6 +1981,37 @@ mod tests {
         }
     }
 
+    fn named(face: &Face, name: &str) -> bool {
+        face.drawing
+            .iter()
+            .any(|s| matches!(s, Shape::Text { text, .. } if text.eq_ignore_ascii_case(name)))
+    }
+
+    /// Every delay and reverb has its name on it and reaches all its block's settings.
+    #[test]
+    fn delays_and_reverbs_keep_their_settings_on_the_panel() {
+        use Binding::*;
+        for m in 0..DELAY_KINDS.len() {
+            let face = face(BlockKind::Delay, Archetype::default(), m);
+            assert!(named(&face, pedal_name(BlockKind::Delay, m)));
+            for b in [DelayTime, DelayFeedback, DelayTone, DelayMix, DelayPingPong] {
+                assert!(face.binds(b), "{m} {b:?}");
+            }
+            let heads = face
+                .controls
+                .iter()
+                .any(|c| c.kind == ControlKind::HeadSelect);
+            assert_eq!(heads, delay_kind_at(m as f32) == amp_core::DelayKind::Tape);
+        }
+        for m in 0..REVERB_KINDS.len() {
+            let face = face(BlockKind::Reverb, Archetype::default(), m);
+            assert!(named(&face, pedal_name(BlockKind::Reverb, m)));
+            for b in [ReverbOn, ReverbDecay, ReverbTone, ReverbMix] {
+                assert!(face.binds(b), "{m} {b:?}");
+            }
+        }
+    }
+
     #[test]
     fn each_modulation_is_a_pedal_with_its_originals_controls() {
         for (i, (kind, want)) in ModulationKind::ALL
@@ -2049,7 +2020,7 @@ mod tests {
                 &["Rate", "Depth", "Mix"][..],
                 &["Rate", "Range", "Color", "Filter Matrix", "Inverted", "Mix"],
                 &["Speed", "Script", "Mix"],
-                &["Pitch", "Delay", "Mix"],
+                &["Pitch", "Cents ±", "Delay", "Mix"],
                 &["Speed", "Intensity"],
                 &["Speed", "Intensity", "Volume", "Vibrato"],
                 &["Fast", "Balance"],
@@ -2064,12 +2035,9 @@ mod tests {
                 .map(|c| c.label)
                 .collect();
             assert_eq!(labels, want);
-            let title = pedal_name(BlockKind::Modulation, i).to_uppercase();
-            assert_eq!(title, kind.display_name().to_uppercase());
             assert!(
-                face.drawing
-                    .iter()
-                    .any(|s| matches!(s, Shape::Text { text, .. } if *text == title))
+                named(&face, pedal_name(BlockKind::Modulation, i)),
+                "{kind:?}"
             );
         }
     }
