@@ -38,9 +38,9 @@ trademarks and appear only as technical references. The shown name changes only 
 | British Crunch | Plexi 59 | Marshall Plexi (1959 Super Lead) | two cascaded 12AX7 triodes (channels jumped), cathode follower | FMV with Marshall values after the cathode follower: high mids | 4× EL34 with feedback and presence | in the preamp and, at high master, in the power amp |
 | British Lead | Brit 800 | Marshall JCM800 2203 | three cascaded 12AX7 triodes, the second a cold clipper; cathode follower | like the Crunch | like the Crunch; Master is the master volume | in the preamp; the power amp joins above Master 5 |
 | Boutique Crunch | Wreck Express | Trainwreck Express | three cascaded 12AX7 triodes, tone stack right after the first, no cathode follower | FMV with Marshall capacitors, 250k Bass and 50k Mid, driven by the plate: Treble and Mid decide how hard the later stages are pushed | 2× EL34 into 3.4k, little feedback (4 dB), presence and master | in the preamp; from clean-crunch country rock to lead |
-| Modern High Gain | Lead 6160 | Peavey 5150 (lead channel) | seven 12AX7 triodes: five in cascade, the third a 39k cold clipper, a unity buffer, and one more after the Post Gain; no cathode follower | FMV after the buffer, 47k slope | 4× 6L6 with light feedback (8.6 dB from the schematic), presence and resonance; Master is the Post Gain | all in the preamp |
-| American Lead | Solo 100 | Soldano SLO-100 (Overdrive channel; Normal as its second) | four cascaded 12AX7 triodes, the third a 39k cold clipper behind a 470k / 1M divider; cathode follower | like the Lead, 47k slope | 4× 6L6 into 2.2k with strong feedback (14 dB from the schematic, 22 fitted to the NAM captures) and presence | all in the preamp |
-| Boutique Lead | Little Box | Friedman Small Box (channel 2; channel 1 as its second) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback (22 dB, fitted to the NAM captures) and presence | all in the preamp |
+| Modern High Gain | Lead 6160 | Peavey 5150 (lead channel) | seven 12AX7 triodes: five in cascade, the third a 39k cold clipper, a unity buffer, and one more after the Post Gain; no cathode follower | FMV after the buffer, 47k slope | 4× 6L6 with light feedback, presence and resonance; Master is the Post Gain | all in the preamp |
+| American Lead | Solo 100 | Soldano SLO-100 (Overdrive channel; Normal as its second) | four cascaded 12AX7 triodes, the third a 39k cold clipper behind a 470k / 1M divider; cathode follower | like the Lead, 47k slope | 4× 6L6 into 2.2k with feedback, presence and depth | all in the preamp |
+| Boutique Lead | Little Box | Friedman Small Box (channel 2; channel 1 as its second) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback and presence | all in the preamp |
 | California Lead | Landmark 2C+ | Mesa/Boogie Mark IIC+ (lead channel; rhythm as its second) | 12AX7: a Fender-like clean pair, then three more triodes in cascade behind a second gain pot; no cathode follower | FMV with Fender values right after the first triode: it shapes what gets distorted | 4× 6L6 with feedback and presence, after the amp's own five-band equalizer | all in the preamp |
 | Rectified Lead | Double Recto | Mesa/Boogie Dual Rectifier Rev F (red channel; orange as its second) | the American Lead's cascade with other values: four 12AX7 triodes, the third a 39k cold clipper; cathode follower | 680 pF, 20 nF, 20 nF, 47k slope, with the channel's Presence shunting its output | 4× 6L6; feedback out (Modern) or in (Vintage); diodes or two 5U4s | all in the preamp |
 | Bavarian Lead | Euphoria 101 | Bogner Ecstasy 101B (blue channel; clean and red as its others) | three cascaded 12AX7 triodes on blue, four on red (the extra one biased cold), with lossy dividers between them; cathode follower. Clean: a Fender's pair round its stack, then a third triode | like the Lead with a 250k Treble; Fender values on clean | 4× EL34 at 530 V with feedback, presence and Excursion | in the preamp |
@@ -82,8 +82,8 @@ simplified:
 3. **Power-supply sag**: on loud chords the voltage drops and the amp compresses, then
    recovers. Strong on British Chime (GZ34 tube rectifier), medium on British Crunch (diode
    rectifier, but a pushed power amp), almost absent on American Clean.
-4. **Power-amp compression**: depends on the feedback (none on the Chime, medium on the
-   Crunch, strong on the Clean).
+4. **Power-amp compression**: depends on the feedback (none on the Chime, about
+   5 dB on the Crunch and the Clean).
 5. **Guitar volume**: turning it down cleans the sound up without losing sparkle. Points 1–4
    give this if the input has the right impedance; consider a small simulation of the volume
    pot and the cable (optional).
@@ -119,7 +119,7 @@ compare the tone stacks' frequency responses and the non-linear stages' transfer
 dynamics within a tolerance.
 
 The Crunch is also checked whole, guitar to loudspeaker, on two hard palm mutes
-(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 4.8% of its RMS from
+(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 5.0% of its RMS from
 ngspice's, all of it from the phase inverter, which the netlist solves with its capacitors and its load
 and the engine with a table; with the older, static inverter on both sides it was 0.13%. The rest of the
 netlist has the model's own simplifications, so this checks the arithmetic, not the likeness to a
@@ -388,7 +388,7 @@ The first stage takes the guitar without a coupling capacitor.
   Treble and Mid also act as Gain for the two later stages. No cathode follower. The power
   amp has two EL34s into 3.4k and only 4 dB of feedback. Fitted to three NAM captures of a
   real TW Express (TONE3000, outside the repo), at Gain 6.2, 7.5 and 10: with the Crunch's
-  power amp (four EL34s, 8 dB) and the Marshall's pots (Bass 1M, Mid 25k) every fit lowered
+  power amp (four EL34s, then 8 dB) and the Marshall's pots (Bass 1M, Mid 25k) every fit lowered
   the feedback and the Bass and raised the Mid. With a 250k Bass, 50k Mid and the new power
   amp, at the knobs of the Gain 6.2 capture the distance falls from 14.2 to 11.
 - **Modern High Gain**: the 5150's lead channel from the 1992 factory drawing (81501510, sheets 1–3,
@@ -603,7 +603,7 @@ steeper than the Gain: about −30 dB at noon).
   up to 8% off (the Clean 43%, driven with 800 V), but their Master does not move from noon.
   Two loud notes held together, the hardest case for the capacitors: under 2% on ten amps, 10% on the Crunch with Gain
   at 10 (4% with its leaks as drawn: the table does not know what 100k draws from the tail).
-  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (4.4 and 2.4% on hard hits into clipping).
+  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (2.5 and 2.4% on hard hits into clipping).
   `spice/phase_inverter.cir` checks the pair alone at rest within 0.01 V, `spice/phase_inverter_sweep.cir` its curve within 0.1 V from
   −40 to +40 V of input.
 
@@ -612,7 +612,6 @@ steeper than the Gain: about −30 dB at noon).
   further on average. The Clean's two sources disagree: the 1971 Twin goes 2% further, the 1992 one 21% nearer.
   All of the Clean's captures lose distortion votes in `benchmark` (25 → 20 on the worst): two notes together make a
   louder difference tone than on the captures, as the drawing's circuit does in ngspice.
-  More feedback brings the Modern's captures 3% nearer, but its amount comes from the resistors: left to the feedback's own step.
 
   The pair now gains about 1.5 dB less at rest. `drive_db` makes it up where the captures agree or do not care (British,
   American, Boutique, Rectified and Bavarian Lead), `level_db` elsewhere.
@@ -686,26 +685,25 @@ steeper than the Gain: about −30 dB at noon).
   Chime. There the cathode voltage rises with the mean current and the stage compresses on
   long notes.
 - **Feedback**: the output returns to the inverter's input **in the same sample**, solved
-  in the output's own Newton ("Real time"). One sample of delay makes the loop unstable: I tried. β is
-  computed from the open-loop gain at rest, so the gain reduction is the design's. The last
+  in the output's own Newton ("Real time"). One sample of delay makes the loop unstable: I tried. How much
+  there is comes from the drawing ("How much feedback", below). The last
   step's tolerance is 0.1 mV plus 10⁻³ of the output, and the error left is about its square.
 - **Presence**: a pot in the feedback's network, below. On the
   Chime, which has no feedback, it is the Cut in reverse: 4.7 nF and a 250k audio pot in series between
   the two power grids, solved with them. Wired so that the Cut's travel starts slowly: the captures of
   both channels are 5 to 11% nearer than the other way round.
 - **Modern High Gain**: 4× 6L6GC, 496 V (measured on one, not on the drawing), 400 Ω and 50 µF to the
-  screens, 100 Ω on each, 47 nF coupling, 165 µF reservoir. Feedback 8.6 dB, worked out from 39k
-  into 4.7k off the 8 Ω tap and our open-loop gain. Not on the drawing: Raa (2k), idle (18.5 mA, cold
-  as these amps are known to run), the transformer's core (the Twin's).
+  screens, 100 Ω on each, 47 nF coupling, 165 µF reservoir. Not on the drawing: Raa (2k), idle (22 mA: owners
+  measure 18.5 and 25), the transformer's core (the Twin's).
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
 | Tubes | 4× 6L6GC | 4× EL34 | 4× EL84 |
 | B+ / screen grid | 460 / 450 V | 470 / 460 V | 330 / 320 V |
 | Raa | 2k | 1.7k | 4k |
-| Bias | fixed, 18.5 mA per tube | fixed, 35 mA per tube | cathode, 50 Ω and 500 µF |
+| Bias | fixed, −52 V as drawn: 30 mA per tube | fixed, 35 mA per tube | cathode, 50 Ω and 500 µF |
 | Coupling | 100 nF, 220k | 22 nF, 220k | 100 nF, 220k |
-| Feedback | 12 dB | 8 dB | none |
+| Feedback | 5.1 dB | 4.9 dB | none |
 | Presence | none | on the feedback | opens the Cut |
 
 The Chime's cathode capacitor (500 µF) is chosen for a recovery of about 25 ms, not copied.
@@ -749,11 +747,8 @@ sheet; tapers with an asterisk are not on the drawings.
   change is added from the tail's current, one sample late. Without it the Boutique Crunch was 8% off with Presence at 10.
 - **Rectified Lead**: Modern lifts the 47k and leaves the Presence's branch on N; the orange Clean puts a second 47k
   beside the first. The red channel's own Presence is on its tone stack.
-- **California Lead**: the drawing's resistors, off the 8 Ω tap, and our open-loop gain give 20.5 dB with everything
-  shorted, but the network lets through only 7 dB in the lows, and at noon about 5 in the highs. It replaces a typical 10 dB.
-- **Range.** Two amps have a feedback fitted to captures (22 dB), far above the original's (7 dB): the knobs would
-  lift the output by up to 19 dB. There the network is mixed with a flat path so that the closed loop moves exactly as much as
-  the original's (`FeedbackValues::original_db`). To take out when the amounts are redone.
+- **California Lead**: 20.5 dB with everything shorted, but the network lets through only 7 dB in the lows, and at noon
+  about 5 in the highs.
 
 Against the whole power amp in ngspice with the network as drawn (a DI at Gain and Master 5; Presence 0, 5 and 10,
 Resonance 0 and 6), every octave from 80 Hz to 10 kHz is within 0.2 dB, but a few at Presence 10 or under
@@ -777,6 +772,51 @@ Against the captures (`score`, 102 captures in 36 sets, no knob or circuit value
 - **What the old filter hid.** Two of the losses were errors of the preamp, found on the drawings: the British Lead's first
   plate (100k, not 220k) and the capacitor into the Bavarian Lead's clean volume (10 nF, missing). With both the
   two channels are nearer than before this change (benchmark, worst capture: tone 49 → 51 and 19 → 31).
+
+#### How much feedback
+
+It comes from the drawing: the volts on the transformer's tap for each one of the half primary,
+`2·√(tap / Raa)`, through the network's resistors. The open-loop gain is the model's. On 8 Ω, everything
+shorted, that gives (it used to be a number of its own, partly fitted):
+
+| | Tap | Feedback | Before |
+| --- | --- | --- | --- |
+| British Crunch, Lead | 4 Ω | 4.9 dB | 8 |
+| American Clean | 4 Ω | 5.1 dB | 12 |
+| Boutique Crunch | 4 Ω | 4.1 dB | 4 |
+| Modern High Gain | 8 Ω | about 6 dB | 8.6 |
+| American Lead | 4 Ω | 6.5 dB | 22 |
+| Boutique Lead | 16 Ω* | 11.4 dB | 22 |
+| California Lead | 8 Ω | 20.5 dB | 20.5 |
+| Rectified Lead | 8 Ω | 7.3 dB | 8 |
+| Bavarian Lead | 16 Ω* | 8.3 dB | 10 |
+
+\* No drawing names the tap: the one the captures are nearest with.
+
+- **On real amps**, Zollner ([Physics of the Electric Guitar, 10.5.7](https://www.gitec-forum-eng.de/wp-content/uploads/2019/02/poteg-10-05-7-output-impedance.pdf))
+  measures the output impedance with the loop open and closed: 180 and 17 Ω on a Super Reverb's 8 Ω tap, which is 3 dB of
+  feedback on 8 Ω, and 88 and 1.9 Ω on a JTM45, 14 dB with its 27k from the 16 Ω tap (the formula gives 14 to 15). So
+  a Fender of this kind cannot have 12 dB.
+- **Why the captures asked for 22 dB** on the American and Boutique Lead: nobody had published their tone knobs, which were left
+  at 5, and feedback flattens the response as the right knobs would. With the knobs fitted the same way on both sides,
+  the drawing's amount is as near or nearer.
+- **`drive_db`** comes down by what the closed loop gains (3 dB on the Crunch and the Modern High Gain, 15 and 10.5 on the two
+  leads), so that the tubes are pushed as before. Not on the British Lead, whose captures are nearer without.
+- **American Clean**: its 1971 captures had asked for 18.5 mA a tube and an Input at the end of its range, because the drive was
+  too hot. With the drawing's −52 V (30 mA) and 14 dB less of `drive_db` both go away.
+- **Modern High Gain**: 22 mA and not 18.5; the 1992 captures come from a load box that is almost a resistor, so they are
+  further with our loudspeaker's load whatever the feedback.
+
+Against the captures (`benchmark`, votes before → after; knobs nobody published fitted the same way on both sides):
+
+- **American Lead**: tone 73 → 78, 70 → 70, 68 → 68 and 62 → 64 on the four lead and crunch captures, 74 → 72 on the clean;
+  distortion up to 7 points better, never more than half a point worse. With the knobs left at 5 its tone lost up to 19.
+- **Boutique Lead**: level, within 3 points on all ten captures.
+- **American Clean**: at the Input that suits each side, distortion 31 → 50, 33 → 48 and 22 → 28 on the 1971 captures, tone
+  level, dynamics 6 points lower on two. The 1992 ones lose 1 to 3 points.
+- **British Lead**: tone 67 → 73 at Gain 10. **British Crunch, Boutique Crunch, Rectified Lead**: level.
+- **Modern High Gain**: dynamics 33 → 39 on the worst capture, but tone 30 → 27 and distortion 34 → 30.
+- **Bavarian Lead**: tone 2 to 5 points lower on blue and red captures.
 
 ## Power supply and speaker
 
@@ -903,8 +943,7 @@ impedance with the analytic one within 1%.
 
 Effect against a resistive load, at small signal (100 Hz and 5 kHz against 400 Hz): on the
 Chime, without feedback, the pentodes are almost a current source and the output follows
-the impedance, +11 dB and +8 dB. With feedback much less: +2.7 and +3.2 dB on the Crunch, +1.7
-and +2.1 dB on the Clean.
+the impedance, +11 dB and +8 dB. With feedback much less: +2.7 and +3.2 dB on the Crunch with 8 dB of it (it has 5 now).
 
 ## Calibration at noon
 
@@ -914,7 +953,7 @@ Master and the power amp, for how hard the power amp works with everything at no
 
 | | American Clean | British Crunch | British Chime | British Lead |
 | --- | --- | --- | --- | --- |
-| `drive_db` | +14 dB | +22 dB | −26 dB | −4 dB |
+| `drive_db` | +17 dB | +19 dB | −26 dB | −4 dB |
 | `level_db` | +14.8 dB | −6.3 dB | −4.8 dB | −1.5 dB |
 | At noon (Wright DI) | clean, 9–10 dB of headroom | the power amp compresses | breaks up | distorts in the preamp |
 
@@ -925,7 +964,8 @@ and 5 dB less in the preamp. With +22 dB the NAM's sound arrives at Master 9 (In
 −1.6 dB, Gain 8, Bass 0, Mid 8, Treble 8, Presence 0); Master 10 leaves 6 dB of margin
 beyond. The distance in dynamics falls from 3.8 to 1.2 dB, the tone distance rises from
 0.67 to 1.0 dB for about 1.5 dB more treble, which does not come from the feedback (the fit
-leaves it at 8 dB). The bloat measurements below predate this fit.
+left it at 8 dB). The bloat measurements below predate this fit. It is +19 dB since the feedback is the drawing's 5 dB:
+the closed loop gains 3 dB more, and the tubes are pushed as before.
 
 **Lead, why −4 dB** (−2.5 since the inverter with its own values gains 1.5 dB less): the saturated preamp already gives its full swing. With +4 dB, like
 the Crunch, the power amp saturated already at Master 5 and the bass bloated more than on

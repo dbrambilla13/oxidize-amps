@@ -1,6 +1,7 @@
 * The whole power amp of PowerValues::AMERICAN_CLEAN in one circuit: phase inverter with its capacitors and
 * its feedback network, coupling, power tubes, transformer, supply and loudspeaker. The numbers
-* with many digits (bias, feedback factor, idle currents) are the engine's own. The input is two
+* with many digits (bias, idle currents) are the engine's own, and the feedback's source is the volts
+* on the output transformer's 4 ohm tap for each one of the half primary. The input is two
 * palm-muted low E's, made up, loud enough to clip: the same as in the test.
 * Run: ngspice -b spice/power_amp_6l6.cir
 * power_amp_6l6.txt holds v(h), the half-primary voltage, every 0.125 ms: read by
@@ -19,7 +20,7 @@
 .func hit(t) {t > 0 ? 12*(1-exp(-t/0.5m))*exp(-t/30m)*(sin(w*t)+sin(2*w*t)/2+sin(3*w*t)/3+sin(4*w*t)/4+sin(5*w*t)/5+sin(6*w*t)/6) : 0}
 .param w=517.8
 bin in 0 v = hit(time-5m)+hit(time-55m)
-ebk n0 0 h 0 0.48288793638777827
+ebk n0 0 h 0 0.08944271909999159
 rser n0 f 820.0
 rret f 0 100.0
 cff f 0 100p
@@ -50,7 +51,7 @@ rba ya vb 220000.0
 ccb pinv yb 1e-07
 rsb_ yb gb 1500.0
 rbb yb vb 220000.0
-vb vb 0 -57.33499389004375
+vb vb 0 -51.62913750714297
 vkk kk 0 0
 biga ga 0 i = sp(10*v(ga,kk))/15000
 cgga ga 0 50p
@@ -77,15 +78,15 @@ rrm n2 0 1528.4975187282155
 llm n2 0 0.455984883991176
 ccm n2 0 5.9040000000000006e-06
 gfl 0 flx h 0 1
-cflx flx 0 1 ic=0.057812422248207936
+cflx flx 0 1 ic=0.0937491281520181
 rflx flx 0 1e9
 bmag h 0 i = v(flx)/6.25*(1+pwr(abs(v(flx))/1.6976527263135504,4))
-bch 0 bp i = max((462.7193799393757-v(bp))/40.0,0)
+bch 0 bp i = max((464.4098053070957-v(bp))/40.0,0)
 cres bp 0 7e-05 ic=460.0
 bpl bp 0 i = 0.02*(v(ipa)+v(ipb))
 bsx scx 0 v = v(bp)-10.0
 bsl bp 0 i = 0.02*(v(isa)+v(isb))
-.nodeset v(bp)=460.0 v(scx)=450.0 v(sa)=430.0 v(sb)=430.0 v(kp)=40 v(gi)=38 v(gn)=38 v(uu)=38 v(tt)=39 v(pinv)=292.5 v(pnon)=292.5 v(ga)=-57.33499389004375 v(gb)=-57.33499389004375 v(ya)=-57.33499389004375 v(yb)=-57.33499389004375 v(flx)=0.057812422248207936 v(h)=0 v(kk)=0.0
+.nodeset v(bp)=460.0 v(scx)=450.0 v(sa)=430.0 v(sb)=430.0 v(kp)=40 v(gi)=38 v(gn)=38 v(uu)=38 v(tt)=39 v(pinv)=292.5 v(pnon)=292.5 v(ga)=-51.62913750714297 v(gb)=-51.62913750714297 v(ya)=-51.62913750714297 v(yb)=-51.62913750714297 v(flx)=0.0937491281520181 v(h)=0 v(kk)=0.0
 .options reltol=0.001 abstol=1e-10 vntol=1e-4 itl4=500 gmin=1e-13 method=trap
 .control
 set wr_singlescale

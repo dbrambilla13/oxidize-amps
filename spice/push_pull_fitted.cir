@@ -16,7 +16,7 @@
 .func ipe(vg,vp,vs) {offe(vg,max(vp,0),vs)*pwr(1+pwr(offe(vg,max(vp,0),vs)/lime(max(vp,0)),8),-0.125)}
 
 
-.param bl=-57.33499389004375 be=-10.61185794701952 k=10.61185794701952
+.param bl=-51.62913750714297 be=-10.61185794701952 k=10.61185794701952
 va a 0 dc 0
 bl 0 l i = 2*(ipl(bl+v(a), 460-v(l), 450) - 0.75*ipl(bl-v(a), 460+v(l), 450))
 rl l 0 500

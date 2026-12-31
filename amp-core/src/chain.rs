@@ -193,8 +193,8 @@ impl Chain {
         power: PowerValues::AMERICAN_CLEAN,
         // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10, whose power amp is driven
         // hard into its clipping.
-        drive_db: 31.0,
-        level_db: -0.50,
+        drive_db: 17.0,
+        level_db: 2.33,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -249,8 +249,8 @@ impl Chain {
         eq: false,
         fast: [POWER, POWER],
         power: PowerValues::BRITISH_CRUNCH,
-        drive_db: 22.0,
-        level_db: -16.64,
+        drive_db: 19.0,
+        level_db: -16.78,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -372,7 +372,7 @@ impl Chain {
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
         drive_db: -2.5,
-        level_db: -8.77,
+        level_db: -11.70,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -528,8 +528,8 @@ impl Chain {
         eq: false,
         fast: [4, 5],
         power: PowerValues::MODERN_HIGH_GAIN,
-        drive_db: -39.5,
-        level_db: 10.11,
+        drive_db: -42.5,
+        level_db: 9.45,
     };
 
     /// Reference: Soldano SLO-100, overdrive channel, after Rob Robinette's annotated schematic.
@@ -597,8 +597,8 @@ impl Chain {
         eq: false,
         fast: [3, TONE],
         power: PowerValues::AMERICAN_LEAD,
-        drive_db: 0.5,
-        level_db: 1.37,
+        drive_db: -14.5,
+        level_db: -0.75,
     };
 
     /// Reference: Friedman Small Box, channel 2. No published schematic: the topology is the
@@ -647,8 +647,8 @@ impl Chain {
         eq: false,
         fast: [3, TONE],
         power: PowerValues::BOUTIQUE_LEAD,
-        drive_db: -2.5,
-        level_db: 3.17,
+        drive_db: -13.0,
+        level_db: 1.63,
     };
 
     /// Reference: Mesa/Boogie Mark IIC+, lead channel, from a published SPICE netlist that other
@@ -830,7 +830,7 @@ impl Chain {
     pub const RECTIFIED_ORANGE: Self = Self {
         stack: ToneStackValues::RECTIFIED_ORANGE,
         feedback: Some(1.0),
-        level_db: 0.93,
+        level_db: 0.23,
         ..Self::RECTIFIED_LEAD
     };
 
@@ -864,7 +864,7 @@ impl Chain {
         feedback: Some(2.0),
         master_bypass: Some(82e3),
         volume_coupling: None,
-        level_db: -10.42,
+        level_db: -11.26,
         ..Self::RECTIFIED_ORANGE
     };
 
@@ -907,7 +907,7 @@ impl Chain {
         }),
         volume: Some(NORMAL_VOLUME),
         bright: Some([470.0, 470.0]),
-        level_db: 5.39,
+        level_db: 3.35,
         ..Self::AMERICAN_LEAD
     };
 
@@ -918,7 +918,7 @@ impl Chain {
             r_shunt: 39e3,
             ..NORMAL_VOLUME
         }),
-        level_db: 23.05,
+        level_db: 21.26,
         ..Self::AMERICAN_NORMAL
     };
 
@@ -946,7 +946,7 @@ impl Chain {
             ..VolumeValues::LEAD
         }),
         bright: Some([100.0, 500.0]),
-        level_db: 11.78,
+        level_db: 10.32,
         ..Self::BOUTIQUE_LEAD
     };
 
@@ -1000,7 +1000,7 @@ impl Chain {
         }),
         volume: Some(MODERN_RHYTHM_VOLUME),
         bright: Some([470.0, 470.0]),
-        level_db: 11.82,
+        level_db: 11.18,
         double_v5: false,
         ..Self::MODERN_HIGH_GAIN
     };
@@ -1013,7 +1013,7 @@ impl Chain {
             r_shunt: 39e3,
             ..MODERN_RHYTHM_VOLUME
         }),
-        level_db: 17.01,
+        level_db: 16.52,
         ..Self::MODERN_RHYTHM
     };
 
@@ -1126,7 +1126,7 @@ impl Chain {
         power: PowerValues::BAVARIAN_LEAD,
         // The Brit 800's: the same stack, volume pot and phase inverter follow each other.
         drive_db: -2.5,
-        level_db: 4.80,
+        level_db: 3.11,
     };
 
     /// The same amp's red channel: one more stage before the last, biased cold (10k), behind 499k
@@ -1155,7 +1155,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         v4: Some(BAVARIAN_LAST),
-        level_db: -1.39,
+        level_db: -3.10,
         ..Self::BAVARIAN_BLUE
     };
 
@@ -1191,7 +1191,7 @@ impl Chain {
         fast: [POWER, POWER],
         // The Lead's pot is 10 dB lower at noon than the original's; 220k into 390k after it.
         drive_db: 7.5,
-        level_db: 9.79,
+        level_db: 8.13,
         // 10 nF from the plate (38k) into the 50k pot and its 220k mixer (about 47k).
         volume_coupling: Some(187.0),
         ..Self::BAVARIAN_BLUE
