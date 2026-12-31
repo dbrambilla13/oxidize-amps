@@ -1,6 +1,7 @@
 * The whole power amp of PowerValues::BOUTIQUE_CRUNCH in one circuit: phase inverter with its capacitors and
 * its feedback network, coupling, power tubes, transformer, supply and loudspeaker, Presence at 8. The numbers
-* with many digits (bias, feedback factor, idle currents) are the engine's own. The input is two
+* with many digits (bias, idle currents) are the engine's own, and the feedback's source is the volts
+* on the output transformer's 4 ohm tap for each one of the half primary. The input is two
 * palm-muted low E's, made up, loud enough to clip: the same as in the test.
 * Run: ngspice -b spice/power_amp_presence.cir
 * power_amp_presence.txt holds v(h), the half-primary voltage, every 0.125 ms: read by
@@ -27,7 +28,7 @@
 .func hit(t) {t > 0 ? 5*(1-exp(-t/0.5m))*exp(-t/30m)*(sin(w*t)+sin(2*w*t)/2+sin(3*w*t)/3+sin(4*w*t)/4+sin(5*w*t)/5+sin(6*w*t)/6) : 0}
 .param w=517.8
 bin in 0 v = hit(time-5m)+hit(time-55m)
-ebk n0 0 h 0 0.0665176589867582
+ebk n0 0 h 0 0.06859943405700353
 rser n0 f 100000.0
 rta f nw 1000.0999999999998
 rtb nw 0 4000.1

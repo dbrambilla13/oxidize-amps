@@ -65,7 +65,7 @@ amp-cli fit --archetype crunch \
   --start gain=8 --start master=9
 ```
 
-It moves the free parameters (knobs, Input and also circuit values: `drive`, `feedback`,
+It moves the free parameters (knobs, Input and also circuit values: `drive`, `feedback` (the transformer tap it comes from, Ω),
 `depth` (the Resonance knob), `resonance` (the speaker's peak), `coil`, `taper` (Gain pot curve), `mismatch` (weaker second output pair), `idle`
 (idle mA, fixed bias), `screen` (screen grid resistor, Ω), `pi-leak` (inverter grid leak,
 kΩ), `sag` (supply resistance, Ω)) with a coordinate search, in parallel on the cores. The
@@ -224,7 +224,10 @@ December 2026, American Lead and Boutique Lead (`americanlead.set`, `boutiquelea
 calibrated captures of an SLO-100 (estimated gain 5.25 and 5.5) and five of a Small Box's
 channel 2 (Gain 2–10, estimated Input). With `free drive feedback idle sag` both want more
 feedback, 22 dB (14 and 8 from the schematic); the rest hardly matters. Score 22.5 → 21.2
-and 27.2 → 23.8; `level_db` realigned.
+and 27.2 → 23.8; `level_db` realigned. **Undone on 31 December**: nobody had published the tone knobs of these
+captures, they were left at 5, and feedback flattens the response as the right knobs would. With the knobs fitted
+the same way on both sides the drawing's amount is as near or nearer (DESIGN.md, "Presence and Resonance").
+Fit the unknown knobs before a circuit value.
 
 December 2026, California Lead (`californialead.set`): three calibrated lead captures of a 1984
 Mark IIC+ head (13 dBu → Input +13.79 dB; knobs unknown). With the schematic's values and

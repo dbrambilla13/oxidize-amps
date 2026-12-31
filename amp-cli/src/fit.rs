@@ -119,7 +119,7 @@ impl Param {
         let p = &chain.power;
         match self {
             Param::Drive => Some(chain.drive_db),
-            Param::Feedback => Some(p.feedback_db),
+            Param::Feedback => Some(p.feedback.tap_ohms),
             Param::Resonance => Some(p.speaker.rm),
             Param::Coil => Some(p.speaker.inductance() * 1e3),
             Param::Taper => {
@@ -152,7 +152,7 @@ impl Param {
         let p = &mut chain.power;
         match self {
             Param::Drive => chain.drive_db = v,
-            Param::Feedback => p.feedback_db = v,
+            Param::Feedback => p.feedback.tap_ohms = v,
             Param::Resonance => p.speaker = p.speaker.with_peak(v),
             Param::Coil => p.speaker = p.speaker.with_inductance(v * 1e-3),
             Param::Taper => {
@@ -206,7 +206,7 @@ impl Param {
             Param::Input => (-24.0, 24.0),
             Param::Eq(_) => (-12.0, 12.0),
             Param::Drive => (-40.0, 40.0),
-            Param::Feedback => (0.0, 24.0),
+            Param::Feedback => (0.0, 64.0),
             Param::Resonance => (0.5, 60.0),
             Param::Coil => (0.0, 2.0),
             Param::Taper => (1.0, 200.0),

@@ -368,9 +368,7 @@ pub struct PowerValues {
     /// and from one plate to the other. Zero for none.
     pub plate_c: f64,
     pub bridge_c: f64,
-    /// Global negative feedback at idle, in dB of gain reduction.
-    pub feedback_db: f64,
-    /// The way back: what the two knobs in the feedback do.
+    /// The way back to the inverter: how much feedback there is and what its two knobs do.
     pub feedback: FeedbackValues,
     /// The Cut: a capacitor and a pot (as a rheostat, full with Presence at 10) in series between
     /// the two power grids, where they short what the two sides do apart. Presence is this knob in reverse.
@@ -389,7 +387,7 @@ pub struct PowerValues {
 }
 
 impl PowerValues {
-    /// Reference: 1959 Super Lead. Four EL34s in fixed bias, about 8 dB of feedback.
+    /// Reference: 1959 Super Lead. Four EL34s in fixed bias, about 5 dB of feedback.
     pub const BRITISH_CRUNCH: Self = Self {
         tube: Pentode::EL34,
         tubes_per_side: 2.0,
@@ -408,7 +406,6 @@ impl PowerValues {
         source_r: 5.6e3,
         plate_c: 0.0,
         bridge_c: 47e-12,
-        feedback_db: 8.0,
         feedback: FeedbackValues::MARSHALL,
         cut: None,
         // Solid-state rectifier, then a choke into the screens' 50 µF, then 10k-ish dropping
@@ -435,7 +432,7 @@ impl PowerValues {
         speaker: Speaker::GREEN_4X12,
     };
 
-    /// Reference: Twin Reverb AB763. Four 6L6GCs in fixed bias, more feedback: lots of clean
+    /// Reference: Twin Reverb AB763. Four 6L6GCs in fixed bias, lots of clean
     /// headroom.
     pub const AMERICAN_CLEAN: Self = Self {
         tube: Pentode::L6GC,
@@ -444,18 +441,17 @@ impl PowerValues {
         screen: 450.0,
         screen_r: 0.0,
         // Fitted to NAM captures of a 1971 Twin: its tubes are far from matched (the second
-        // pair 25% weaker, so the output carries H2) and it idles cold, about 18 mA a pair,
-        // with some crossover distortion at low levels.
+        // pair 25% weaker, so the output carries H2).
         mismatch: 0.25,
         raa: 2_000.0,
-        bias: Bias::Fixed { idle: 0.0185 },
+        // The drawing's -52 V on the grids.
+        bias: Bias::Fixed { idle: 0.030 },
         inverter: InverterValues::AB763,
         coupling_c: 100e-9,
         bias_r: 220e3,
         source_r: 1.5e3,
         plate_c: 0.0,
         bridge_c: 0.0,
-        feedback_db: 12.0,
         feedback: FeedbackValues::AB763,
         cut: None,
         // Solid-state rectifier and a big reservoir: the stiffest supply.
@@ -476,7 +472,8 @@ impl PowerValues {
     };
 
     /// Reference: Peavey 5150 (1992), from the factory drawing. Not on it: B+ (496 V measured on
-    /// one), the output transformer's impedance, the idle current and the supply's resistance.
+    /// one), the output transformer's impedance, the idle current (18.5 and 25 mA a tube measured on two)
+    /// and the supply's resistance.
     pub const MODERN_HIGH_GAIN: Self = Self {
         tube: Pentode::L6GC,
         b_plus: 496.0,
@@ -485,13 +482,12 @@ impl PowerValues {
         screen_r: 50.0,
         mismatch: 0.0,
         raa: 2_000.0,
-        bias: Bias::Fixed { idle: 0.0185 },
+        bias: Bias::Fixed { idle: 0.022 },
         inverter: InverterValues::MODERN_HIGH_GAIN,
         coupling_c: 47e-9,
         source_r: 2.2e3,
         plate_c: 100e-12,
         bridge_c: 0.0,
-        feedback_db: 8.6,
         feedback: FeedbackValues::PEAVEY,
         supply: Supply {
             source_r: 45.0,
@@ -512,21 +508,17 @@ impl PowerValues {
     };
 
     /// Reference: Trainwreck Express. A pair of EL34s into a 3.4k load, with little global
-    /// feedback. Fitted against captures of the real amp, the feedback wanted 0–4 dB; 4 dB keeps
-    /// the presence control working.
+    /// feedback: 4 dB, and captures of the real amp wanted 0 to 4.
     pub const BOUTIQUE_CRUNCH: Self = Self {
         tubes_per_side: 1.0,
         mismatch: 0.0,
         raa: 3_400.0,
-        feedback_db: 4.0,
         feedback: FeedbackValues::EXPRESS,
         ..Self::BRITISH_CRUNCH
     };
 
     /// Reference: Soldano SLO-100. Four 6L6s into 2.2k, fixed bias, the JCM800's phase inverter,
-    /// solid-state rectifier and choke. The 39k feedback resistor from the 4 Ω tap gives about
-    /// 2.6 times the 2203's feedback: 14 dB against the Crunch's 8 by the schematic. Fitted to
-    /// two calibrated NAM captures of a real SLO-100 (docs/CALIBRATION.md), it wants 22 dB.
+    /// solid-state rectifier and choke.
     pub const AMERICAN_LEAD: Self = Self {
         tube: Pentode::L6GC,
         b_plus: 480.0,
@@ -535,18 +527,15 @@ impl PowerValues {
         inverter: InverterValues::AMERICAN_LEAD,
         coupling_c: 47e-9,
         source_r: 2.2e3,
-        feedback_db: 22.0,
         feedback: FeedbackValues::SOLDANO,
         speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
     /// Reference: Friedman Small Box. A pair of EL34s on a 50 W transformer (3.4k), the 2203's
-    /// phase inverter. Fitted to NAM captures of a real Small Box (channel 2, Gain 2 to 10), it
-    /// wants 22 dB of feedback, as the American Lead does, against the 2203's 8.
+    /// phase inverter.
     pub const BOUTIQUE_LEAD: Self = Self {
         tubes_per_side: 1.0,
-        feedback_db: 22.0,
         feedback: FeedbackValues::SMALL_BOX,
         mismatch: 0.0,
         raa: 3_400.0,
@@ -567,9 +556,6 @@ impl PowerValues {
         coupling_c: 100e-9,
         source_r: 2.2e3,
         bridge_c: 0.0,
-        // From the resistors, off the 8 ohm tap, and our open-loop gain. The network leaves 7 dB of
-        // it in the lows.
-        feedback_db: 20.5,
         feedback: FeedbackValues::MARK_II,
         // A 1x12 combo.
         speaker: Speaker::OPEN_BACK,
@@ -590,7 +576,6 @@ impl PowerValues {
         source_r: 1.5e3,
         plate_c: 120e-12,
         bridge_c: 75e-12,
-        feedback_db: 8.0,
         feedback: FeedbackValues::RECTIFIER,
         supply: Supply {
             source_r: 45.0,
@@ -614,8 +599,7 @@ impl PowerValues {
 
     /// Reference: Bogner Ecstasy 101B: four EL34s, 1k on each screen, 100k of feedback into 4.75k.
     /// Owners measure 525 to 540 V on the plates and about 33 mA a tube. Not known: the output
-    /// transformer's impedance (a typical 100 W one here) and its feedback tap (8 ohms here: the
-    /// 2203's feedback from a tap 3 dB higher).
+    /// transformer's impedance (a typical 100 W one here) and its feedback tap.
     pub const BAVARIAN_LEAD: Self = Self {
         b_plus: 530.0,
         screen: 525.0,
@@ -627,7 +611,6 @@ impl PowerValues {
         inverter: InverterValues::LEAD,
         coupling_c: 100e-9,
         source_r: 4.7e3,
-        feedback_db: 10.0,
         feedback: FeedbackValues::ECSTASY,
         supply: Supply {
             source_r: 45.0,
@@ -666,8 +649,7 @@ impl PowerValues {
         source_r: 1.5e3,
         plate_c: 0.0,
         bridge_c: 0.0,
-        feedback_db: 0.0,
-        feedback: FeedbackValues::AB763,
+        feedback: FeedbackValues::NONE,
         cut: Some((4.7e-9, (250e3, Taper::Log))),
         // GZ34 valve rectifier: the most sag.
         supply: Supply {
@@ -726,6 +708,7 @@ struct TubeState {
 }
 
 impl TubeState {
+    #[cfg(test)]
     const OFF: Self = Self {
         ip: 0.0,
         dip: 0.0,
@@ -867,8 +850,6 @@ pub struct PowerAmp {
     dt: f64,
     grid_supply: f64,
     cathode_idle: f64,
-    /// Feedback factor from the output to the phase inverter's input.
-    beta: f64,
     /// The supply's source resistance, with the rectifier in use.
     supply_r: f64,
     /// The Presence knob the Cut is set for.
@@ -936,7 +917,6 @@ impl PowerAmp {
             dt: 1.0 / sample_rate,
             grid_supply,
             cathode_idle,
-            beta: 0.0,
             supply_r: values.supply.source_r,
             presence: f64::NAN,
             bridge: (0.0, values.bridge_c),
@@ -958,7 +938,7 @@ impl PowerAmp {
             half_prev2: 0.0,
             flux: 0.0,
             cathode: 0.0,
-            network: FeedbackNetwork::new(values.feedback, 0.0, 0.0, 0.0, sample_rate),
+            network: FeedbackNetwork::new(values.feedback, 0.0, 0.0, sample_rate),
             b_plus: values.b_plus,
             screen: values.screen,
             screen_v: [values.screen; 2],
@@ -983,20 +963,10 @@ impl PowerAmp {
         self.choke_i = screens;
         self.flux_idle = self.idle_flux();
         self.flux = self.flux_idle;
-        // β from the open-loop small-signal gain at idle (coupling capacitors as shorts).
-        let g0 = (self.static_output(1e-3) - self.static_output(-1e-3)) / 2e-3;
-        self.beta = if g0 > 0.0 {
-            (10f64.powf(self.v.feedback_db / 20.0) - 1.0) / g0
-        } else {
-            0.0
-        };
-        self.network = FeedbackNetwork::new(
-            self.v.feedback,
-            self.v.feedback_db,
-            self.beta,
-            self.v.inverter.r_return,
-            sample_rate,
-        );
+        // Volts on the feedback's tap for each one of the half primary, through an ideal transformer.
+        let turns = 2.0 * (self.v.feedback.tap_ohms / self.v.raa).sqrt();
+        let r_return = self.v.inverter.r_return;
+        self.network = FeedbackNetwork::new(self.v.feedback, turns, r_return, sample_rate);
     }
 
     /// How much of the feedback is in: 0 opens the loop, 1 is all of it, more where a channel
@@ -1135,23 +1105,6 @@ impl PowerAmp {
         self.speaker.reset();
     }
 
-    /// Half-primary voltage for a phase inverter input held at `u`, without memory.
-    fn static_output(&self, u: f64) -> f64 {
-        let swing = self.pi.process(u, 0.0);
-        let rest = Hung {
-            b: 1.0 / self.v.bias_r,
-            to: [self.grid_supply; 2],
-            x: 0.0,
-            held: 0.0,
-        };
-        let g = self
-            .linear_grids(&swing, [-self.grid_supply; 2], 0.0, rest)
-            .0;
-        let load = (4.0 / self.v.raa, 0.0);
-        self.solve_output(g, self.cathode_idle, 0.0, self.screen_v, load)
-            .0
-    }
-
     /// Solve the half-primary voltage for grid voltages `g` and cathode `k`, from `guess`, into
     /// a load drawing `current = load.0 · voltage − load.1`. The screens start from `vs`; also
     /// returns both sides' tubes at the solution.
@@ -1160,7 +1113,7 @@ impl PowerAmp {
     /// rises), so the root is unique and lies between the bounds set by each side's largest
     /// current. Newton steps that leave the bracket are replaced by bisection: it always
     /// converges, in a bounded number of steps.
-    #[inline]
+    #[cfg(test)]
     fn solve_output(
         &self,
         g: [f64; 2],
@@ -1439,7 +1392,7 @@ impl PowerAmp {
         (self.load_g, self.load_j) = (g + g_m, j - i_m - g_m * self.half);
         // The feedback signal is linear in this sample's output h: fb = alpha·h + gamma.
         self.set_presence(presence);
-        let (alpha, gamma) = if self.beta > 0.0 {
+        let (alpha, gamma) = if self.v.feedback.tap_ohms > 0.0 {
             self.network.linear()
         } else {
             (0.0, 0.0)
@@ -1520,7 +1473,7 @@ impl PowerAmp {
         if self.speaker_on {
             self.speaker.update(half);
         }
-        if self.beta > 0.0 {
+        if self.v.feedback.tap_ohms > 0.0 {
             self.network.update(half, tail_i);
         }
         if !(half.is_finite()
@@ -1642,8 +1595,8 @@ mod tests {
         for (values, bias, points) in [
             (
                 PowerValues::AMERICAN_CLEAN,
-                -57.33499389004375,
-                [4.4529, 7.2093, 18.7004, 34.8053, 203.1887],
+                -51.62913750714297,
+                [7.0897, 11.1381, 27.8292, 50.3890, 248.7485],
             ),
             (
                 PowerValues::BRITISH_CHIME,
@@ -1664,26 +1617,25 @@ mod tests {
     }
 
     #[test]
-    fn feedback_lowers_the_gain_by_its_design_value() {
-        for values in [PowerValues::BRITISH_CRUNCH, PowerValues::AMERICAN_CLEAN] {
-            // The Presence's branch takes some even at 0: without it.
-            let values = PowerValues {
-                feedback: FeedbackValues {
-                    presence: crate::Presence::None,
-                    ..values.feedback
-                },
-                ..values
+    fn the_drawings_resistors_set_the_feedback() {
+        // On 8 ohms, Presence's branch and the lows' left out: worked out by hand from the resistors,
+        // the tap, the plate load and the open-loop gain.
+        for (values, want) in [
+            (PowerValues::BRITISH_CRUNCH, 4.9),
+            (PowerValues::AMERICAN_CLEAN, 5.1),
+            (PowerValues::AMERICAN_LEAD, 6.5),
+        ] {
+            let feedback = FeedbackValues {
+                presence: crate::Presence::None,
+                lows: None,
+                ..values.feedback
             };
-            let mut with = PowerAmp::new(values, SR);
-            let open = PowerValues {
-                feedback_db: 0.0,
-                ..values
+            let level = |feedback| {
+                let mut amp = PowerAmp::new(PowerValues { feedback, ..values }, SR);
+                peak(&sine(&mut amp, 0.01, 500.0, 0.2, 0.0)[19_200..])
             };
-            let mut without = PowerAmp::new(open, SR);
-            let g_with = peak(&sine(&mut with, 0.01, 500.0, 0.2, 0.0)[19_200..]);
-            let g_without = peak(&sine(&mut without, 0.01, 500.0, 0.2, 0.0)[19_200..]);
-            let db = 20.0 * (g_without / g_with).log10();
-            assert!((db - values.feedback_db).abs() < 1.0, "{db} dB");
+            let db = 20.0 * (level(FeedbackValues::NONE) / level(feedback)).log10();
+            assert!((db - want).abs() < 0.5, "{db} dB, want {want}");
         }
     }
 
@@ -1784,22 +1736,26 @@ mod tests {
         assert!(low < 1.0 && (3.0..12.0).contains(&high), "{low} {high} dB");
     }
 
-    /// The low-end control lifts the lows as the original's loop does (feedback 7 dB down),
-    /// though ours has far more feedback.
+    /// The low-end control lifts the lows as the drawing's network does with the loop's own gain.
     #[test]
     fn depth_lifts_the_lows_as_the_originals_loop_does() {
-        let level = |knob: f64, hz: f64| {
-            let mut amp = PowerAmp::new(PowerValues::AMERICAN_LEAD, SR);
+        let run = |feedback, knob: f64, hz: f64| {
+            let values = PowerValues {
+                feedback,
+                ..PowerValues::AMERICAN_LEAD
+            };
+            let mut amp = PowerAmp::new(values, SR);
             amp.set_resonance(knob);
             // Presence at 0: it takes feedback away too.
             peak(&sine(&mut amp, 0.01, hz, 0.2, 0.0)[9_600..])
         };
+        let level = |knob, hz| run(FeedbackValues::SOLDANO, knob, hz);
         for knob in [0.5, 1.0] {
             for hz in [100.0, 600.0, 3_000.0] {
                 let got = 20.0 * (level(knob, hz) / level(0.0, hz)).log10();
-                // |1 + T| / |1 + T R / (R + Rp ∥ C)|, T = 7 dB - 1, R = 39k + 4.7k. The 25k and 0.1 µF of
-                // the Presence at 0 are left out: they take a fraction of a dB.
-                let t = 10f64.powf(7.0 / 20.0) - 1.0;
+                // |1 + T| / |1 + T R / (R + Rp ∥ C)|, T the loop's gain, R = 39k + 4.7k. The 25k and
+                // 0.1 µF of the Presence at 0 are left out: they take a fraction of a dB.
+                let t = run(FeedbackValues::NONE, 0.0, hz) / level(0.0, hz) - 1.0;
                 let (own, rp) = (43.7e3, 1e6 * Taper::Log.fraction(knob));
                 let x = TAU * hz * rp * 4.7e-9;
                 let (re, im) = (rp / (1.0 + x * x), -rp * x / (1.0 + x * x));

@@ -41,13 +41,13 @@ pub struct Lows {
 /// Component values, in ohms and farads.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FeedbackValues {
+    /// The output transformer's tap the feedback comes from, in ohms (0: no feedback). With the
+    /// resistors below it sets how much there is.
+    pub tap_ohms: f64,
     pub r_series: f64,
     pub r_ground: f64,
     pub lows: Option<Lows>,
     pub presence: Presence,
-    /// The original's own feedback, in dB, where [`crate::PowerValues::feedback_db`] is fitted far above
-    /// it: the knobs then lift the output by as much as in the original's loop. `None`: the same.
-    pub original_db: Option<f64>,
 }
 
 impl FeedbackValues {
@@ -56,8 +56,16 @@ impl FeedbackValues {
         self.lows.is_some_and(|l| l.knob.is_some())
     }
 
-    /// Marshall 1959 and 2203 (drawings of 1988): 100k from the 4 ohm tap, 22k linear.
+    /// No way back.
+    pub const NONE: Self = Self {
+        tap_ohms: 0.0,
+        presence: Presence::None,
+        ..Self::MARSHALL
+    };
+
+    /// Marshall 1959 and 2203 (drawings of 1988): 100k from the 4 ohm tap, 22k linear Presence.
     pub const MARSHALL: Self = Self {
+        tap_ohms: 4.0,
         r_series: 100e3,
         r_ground: 4.7e3,
         lows: None,
@@ -65,7 +73,6 @@ impl FeedbackValues {
             c: 100e-9,
             pot: (22e3, Taper::Linear),
         },
-        original_db: None,
     };
 
     /// Fender Twin Reverb AB763: 820 ohms into 100, and no Presence.
@@ -89,6 +96,7 @@ impl FeedbackValues {
 
     /// Peavey 5150 (1992): Resonance is VR8, 1M "5%A"; Presence VR9, 10k audio behind 0.1 and 0.033 µF.
     pub const PEAVEY: Self = Self {
+        tap_ohms: 8.0,
         r_series: 39e3,
         lows: Some(Lows {
             c: 6.8e-9,
@@ -115,13 +123,13 @@ impl FeedbackValues {
             c: 100e-9,
             pot: (25e3, Taper::Linear),
         },
-        original_db: Some(7.0),
         ..Self::MARSHALL
     };
 
-    /// Friedman Small Box: no public drawing. The SLO's Depth for Thump, as forum posts have it, and the
-    /// 2203's Presence, the amp it comes from.
+    /// Friedman Small Box: no public drawing. The SLO's resistor and its Depth for Thump, as forum posts
+    /// have it, and the 2203's Presence, the amp it comes from. The tap is the one captures are nearest with.
     pub const SMALL_BOX: Self = Self {
+        tap_ohms: 16.0,
         presence: Self::MARSHALL.presence,
         ..Self::SOLDANO
     };
@@ -131,6 +139,7 @@ impl FeedbackValues {
     /// The capacitor across the 56k cannot be read on the drawing: the Mark III's 5 nF. The pot's
     /// taper is assumed.
     pub const MARK_II: Self = Self {
+        tap_ohms: 8.0,
         r_series: 3.3e3,
         r_ground: 4.8e3,
         lows: Some(Lows {
@@ -143,11 +152,11 @@ impl FeedbackValues {
             c: 22.2e-9,
             r: 2.18e3,
         },
-        original_db: None,
     };
 
     /// Mesa/Boogie Dual Rectifier Rev F (RF-1F, 1993): 0.1 µF and 47k. The knob is the orange channel's.
     pub const RECTIFIER: Self = Self {
+        tap_ohms: 8.0,
         r_series: 47e3,
         lows: Some(Lows {
             c: 100e-9,
@@ -162,8 +171,10 @@ impl FeedbackValues {
     };
 
     /// Bogner Ecstasy (hand-traced): Excursion is 470 pF with nothing across it but a short (Tight), 220k and
-    /// 1M (Medium) or the 1M alone (Loose); the curve puts 180k in the middle. The Presence's taper is assumed.
+    /// 1M (Medium) or the 1M alone (Loose); the curve puts 180k in the middle. The Presence's taper is assumed,
+    /// and the tap is the one captures are nearest with.
     pub const ECSTASY: Self = Self {
+        tap_ohms: 16.0,
         r_ground: 4.75e3,
         lows: Some(Lows {
             c: 470e-12,
@@ -178,8 +189,9 @@ impl FeedbackValues {
     };
 
     /// The JVM's Resonance at the setting that fits the recordings (unknown on the panel): half the
-    /// feedback below 150 Hz.
+    /// feedback below 150 Hz. So is the tap.
     pub const JVM: Self = Self {
+        tap_ohms: 16.0,
         lows: Some(Lows {
             c: 21e-9,
             r: 105e3,
@@ -227,10 +239,8 @@ pub(crate) struct FeedbackNetwork {
     tap: f64,
     /// One over all the conductances that meet at N.
     node_r: f64,
-    /// What the output is worth before Rs, and what of it skips the network
-    /// ([`FeedbackValues::original_db`]).
+    /// Volts before Rs for each one of output.
     source: f64,
-    flat: f64,
     /// How much of the feedback is in ([`crate::PowerAmp::set_feedback`]).
     amount: f64,
     /// The resistor the inverter's table has at N, and the current out of the tail, from its rest.
@@ -239,22 +249,8 @@ pub(crate) struct FeedbackNetwork {
 }
 
 impl FeedbackNetwork {
-    /// `feedback_db`: the loop's own feedback, with nothing taken away; `beta` is the part of the output
-    /// that N gets then. `r_return` as in [`crate::InverterValues`].
-    pub fn new(
-        v: FeedbackValues,
-        feedback_db: f64,
-        beta: f64,
-        r_return: f64,
-        sample_rate: f64,
-    ) -> Self {
-        let gain = |db: f64| 10f64.powf(db / 20.0);
-        // A network that lets the part n through lifts the closed loop by (1 + T) / (1 + T·n). To lift
-        // it with our T by as much as with the original's, n becomes (1 - mix) + mix·n.
-        let mix = v.original_db.map_or(1.0, |db| {
-            let (ours, original) = (gain(feedback_db), gain(db));
-            ours * (original - 1.0) / (original * (ours - 1.0))
-        });
+    /// `turns`: volts on the tap for each one of output. `r_return` as in [`crate::InverterValues`].
+    pub fn new(v: FeedbackValues, turns: f64, r_return: f64, sample_rate: f64) -> Self {
         let c = match v.presence {
             Presence::None => 0.0,
             Presence::Shunt { c, .. } | Presence::Tail { c, .. } | Presence::Series { c, .. } => c,
@@ -270,8 +266,7 @@ impl FeedbackNetwork {
             shunt_g: 0.0,
             tap: 1.0,
             node_r: 0.0,
-            source: mix * beta * (v.r_series + v.r_ground) / v.r_ground,
-            flat: (1.0 - mix) * beta,
+            source: turns,
             amount: 1.0,
             r_return,
             tail: 0.0,
@@ -371,7 +366,7 @@ impl FeedbackNetwork {
     #[inline]
     pub fn linear(&self) -> (f64, f64) {
         (
-            self.flat * self.amount + self.source * self.node_r * self.series_g,
+            self.source * self.node_r * self.series_g,
             self.rest() - self.r_return * self.tail,
         )
     }
@@ -453,11 +448,11 @@ mod tests {
     #[test]
     fn follows_the_drawn_circuit() {
         for v in ALL {
-            // Our own feedback equal to the original's: the network as it is.
-            let db = v.original_db.unwrap_or(10.0);
+            // One volt under the tail for one of output, with nothing taken away.
+            let turns = (v.r_series + v.r_ground) / v.r_ground;
             for (presence, resonance) in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (0.9, 0.2)] {
                 for hz in [40.0, 125.0, 500.0, 2_000.0, 8_000.0] {
-                    let mut n = FeedbackNetwork::new(v, db, 1.0, 0.0, SR);
+                    let mut n = FeedbackNetwork::new(v, turns, 0.0, SR);
                     n.set_presence(presence);
                     n.set_resonance(resonance);
                     let (mut re, mut im) = (0.0, 0.0);
@@ -486,7 +481,8 @@ mod tests {
     #[test]
     fn moving_the_knobs_never_rings() {
         for v in ALL {
-            let mut n = FeedbackNetwork::new(v, 10.0, 1.0, 0.0, 88_200.0);
+            let turns = (v.r_series + v.r_ground) / v.r_ground;
+            let mut n = FeedbackNetwork::new(v, turns, 0.0, 88_200.0);
             for i in 0..200_000 {
                 let knob = 0.5 - 0.5 * (i as f64 * 1e-3).cos();
                 n.set_presence(knob);
