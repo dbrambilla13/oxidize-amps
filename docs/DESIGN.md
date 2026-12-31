@@ -1200,9 +1200,9 @@ problem as the cabinet.
 | Type | Model | Decay (RT60, from 0 to 10) |
 | --- | --- | --- |
 | Spring | the Fender AB763 / 6G15 tank circuit around two dispersive springs | 0.8–5 s |
-| Room | 8-line FDN, small, little modulation, 4 ms pre-delay | 0.3–2.5 s |
-| Plate | denser and brighter FDN, 1 ms pre-delay | 0.7–6 s |
-| Hall | large, modulated FDN, 22 ms pre-delay | 1.2–10 s |
+| Room | first echoes of a 6 m room, then a 16-line FDN, small, little modulation, 4 ms pre-delay | 0.3–2.5 s |
+| Plate | dispersion of a steel plate, then a denser and brighter FDN, 1 ms pre-delay | 0.7–6 s |
+| Hall | first echoes of a 27 m hall, then a large, modulated FDN, 22 ms pre-delay | 1.2–10 s |
 
 - **Spring**: the driver is a 12AT7 with both halves in parallel on the tank's transformer,
   and before it the 500 pF capacitor into 1M, so only mids and treble reach the tank. On
@@ -1213,9 +1213,15 @@ problem as the cabinet.
   JAES 2010) that delay the bass more than the treble: every echo is a falling chirp, the
   "drip". The loop is filtered below 4.3 kHz. The two stages' small-signal gains are divided
   out, so the circuit adds colour and saturation but does not change the level.
-- **Room, Plate, Hall**: four allpasses in series to diffuse, then an 8-line network with a
+- **Room, Plate, Hall**: four allpasses in series to diffuse, then a 16-line network with a
   Householder matrix, gains computed for the RT60 and a low-pass in each line (Tone). The
-  line lengths are modulated slightly, so the tail does not sound metallic.
+  line lengths are modulated slightly, so the tail does not sound metallic: at Decay 10 its spectrum
+  varies by 6.1, 6.1 and 5.7 dB, against the 5.57 of a tail with no audible resonance (with eight lines: 9.3, 7.9 and
+  6.2).
+  Room and Hall start with eight **echoes of the walls** per side, by the image method in a shoebox
+  (sizes ours). The Plate's input crosses its **steel**: bending waves run faster the higher they are, so
+  1 kHz arrives 9 ms before 200 Hz, as over a metre of an EMT 140's 0.5 mm. 52 first-order allpasses
+  make it, once and before the network; in a plate every reflection disperses again.
 - **Common**: Tone goes from dark to bright (treble damping in the tail); the types are set
   to sound equally loud at the same Mix (within 6 dB, test `kinds_sound_about_as_loud`).
   Changing type fades the reverb in 10 ms and restarts empty. Off, the tail fades in 10 ms
