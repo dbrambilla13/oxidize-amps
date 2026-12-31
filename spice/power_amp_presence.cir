@@ -1,0 +1,121 @@
+* The whole power amp of PowerValues::BOUTIQUE_CRUNCH in one circuit: phase inverter with its capacitors and
+* its feedback network, coupling, power tubes, transformer, supply and loudspeaker, Presence at 8. The numbers
+* with many digits (bias, feedback factor, idle currents) are the engine's own. The input is two
+* palm-muted low E's, made up, loud enough to clip: the same as in the test.
+* Run: ngspice -b spice/power_amp_presence.cir
+* power_amp_presence.txt holds v(h), the half-primary voltage, every 0.125 ms: read by
+* `whole_power_amp_matches_ngspice` in amp-core/src/power.rs.
+.param gg=6.06e-4 cg=13.9 xi=1.354
+.param mu=100
+.param ex=1.4
+.param kg1=1060
+.param kp=600
+.param kvb=300
+.func sp(x) {max(x,0)+ln(1+exp(-abs(x)))}
+.func e1(vgk,vpk) {vpk/kp*sp(kp*(1/mu+vgk/sqrt(kvb+vpk*vpk)))}
+.func smin(a,b) {(a+b-sqrt((a-b)*(a-b)+1e-6))/2}
+.func ikr(vg,vs) {vg+0.29360503 > 0 ? 0.0033402929*pwr(max(vg+0.29360503+vs/12.216969,0),1.5) :
++ 0.0019762451*pwr(0.040003405*vs,-0.73308055)*pwr(0.67171782*max(vg+0.29360503+vs/8.2063559,0),2.2330806)}
+.func ik(vg,vs) {ikr(vg,max(vs,1))}
+.func ik2(vg,va,vs) {ik(vg,vs)*(1-0.4*(exp(-va/max(vs,1)*15)-exp(-15)))}
+.func ig2t(vg,va,vs) {ik2(vg,va,vs)*(0.87617414*pwr(10/(va+10),1.5)+0.12382586)}
+.func ik4(vg,va,vs) {smin(ik2(vg,va,vs)*(va+1250)/(vs+1250), 0.0020885491*pwr(max(va,vs),1.5))}
+.func ipl(vg,va,vs) {max(smin(ik4(vg,va,vs)-ig2t(vg,va,vs), 0.0020885491*pwr(va,1.5)),0)}
+.func ip(vg,vp,vs) {ipl(vg,max(vp,0),vs)}
+.func is(vg,vp,vs) {max(ik4(vg,max(vp,0),vs)-ipl(vg,max(vp,0),vs),0)}
+
+.func hit(t) {t > 0 ? 5*(1-exp(-t/0.5m))*exp(-t/30m)*(sin(w*t)+sin(2*w*t)/2+sin(3*w*t)/3+sin(4*w*t)/4+sin(5*w*t)/5+sin(6*w*t)/6) : 0}
+.param w=517.8
+bin in 0 v = hit(time-5m)+hit(time-55m)
+ebk n0 0 h 0 0.0665176589867582
+rser n0 f 100000.0
+rta f nw 1000.0999999999998
+rtb nw 0 4000.1
+cpr nw 0 1e-07
+cff f 0 100p
+cpi in uu 2.2e-08
+rlk uu tt 100000.0
+rsp uu gi 82000.0
+rbias kp tt 470.0
+rt tt f 10000.0
+rg2 gn tt 100000.0
+cg2 gn f 1e-07
+b_bi bi 0 v = 340.0+v(dr)
+rinv bi pinv 82000.0
+rnon bi pnon 100000.0
+bpi pinv kp i = 2/kg1*pwr(max(e1(v(gi,kp),max(v(pinv,kp),0)),0),ex)
+bgi gi kp i = gg*pwr(sp(cg*v(gi,kp))/cg,xi)
+cgpi gi pinv 1.7p
+cgki gi kp 1.6p
+cpki pinv kp 0.46p
+bpn pnon kp i = 2/kg1*pwr(max(e1(v(gn,kp),max(v(pnon,kp),0)),0),ex)
+bgn gn kp i = gg*pwr(sp(cg*v(gn,kp))/cg,xi)
+cgpn gn pnon 1.7p
+cgkn gn kp 1.6p
+cpkn pnon kp 0.46p
+cs1 kp 0 5p
+cca pnon ya 2.2e-08
+rsa_ ya ga 5600.0
+rba ya vb 220000.0
+ccb pinv yb 2.2e-08
+rsb_ yb gb 5600.0
+rbb yb vb 220000.0
+vb vb 0 -42.286177933624714
+cbr ya yx 4.7e-11
+rbr yx yb 1
+vkk kk 0 0
+biga ga 0 i = sp(10*v(ga,kk))/15000
+cgga ga 0 50p
+bigb gb 0 i = sp(10*v(gb,kk))/15000
+cggb gb 0 50p
+bvaa vaa 0 v = max(v(bp)-v(h)-v(kk),0)
+bi2a i2a 0 v = 100*ik2(v(ga,kk),v(vaa),v(sa))
+bi4a i4a 0 v = 100*smin(v(i2a)/100*(v(vaa)+1250)/(v(sa)+1250),0.0020885491*pwr(max(v(vaa),v(sa)),1.5))
+bipa ipa 0 v = 1.0*100*max(smin(v(i4a)/100-v(i2a)/100*(0.87617414*pwr(10/(v(vaa)+10),1.5)+0.12382586),0.0020885491*pwr(v(vaa),1.5)),0)
+bisa isa 0 v = max(1.0*v(i4a)-v(ipa),0)
+rsac scr sa 500.0
+bsa sa 0 i = 0.01*v(isa)
+cs_a sa 0 20p
+bvab vab 0 v = max(v(bp)+v(h)-v(kk),0)
+bi2b i2b 0 v = 100*ik2(v(gb,kk),v(vab),v(sb))
+bi4b i4b 0 v = 100*smin(v(i2b)/100*(v(vab)+1250)/(v(sb)+1250),0.0020885491*pwr(max(v(vab),v(sb)),1.5))
+bipb ipb 0 v = 1.0*100*max(smin(v(i4b)/100-v(i2b)/100*(0.87617414*pwr(10/(v(vab)+10),1.5)+0.12382586),0.0020885491*pwr(v(vab),1.5)),0)
+bisb isb 0 v = max(1.0*v(i4b)-v(ipb),0)
+rsbc scr sb 500.0
+bsb sb 0 i = 0.01*v(isb)
+cs_b sb 0 20p
+cs7 h 0 20p
+gh 0 h ipa ipb 0.01
+rre h n1 715.0625
+lle n1 nx1 0.068
+rr1 n1 nx1 3825.0
+lls nx1 n2 0.1243125
+rr2 nx1 n2 499.375
+rrm n2 0 1851.0970953596307
+llm n2 0 1.2870740623396015
+ccm n2 0 1.656470588235294e-06
+gfl 0 flx h 0 1
+cflx flx 0 1 ic=0.0
+rflx flx 0 1e9
+bmag h 0 i = v(flx)/8.75*(1+pwr(abs(v(flx))/1.0610329539459689,4))
+bch 0 bp i = max((473.60525304108637-v(bp))/45.0,0)
+cres bp 0 5e-05 ic=470.0
+bpl bp 0 i = 0.01*(v(ipa)+v(ipb))
+vid ch1 bp 0.7081713972457505
+lch ch1 ch2 5.0 ic=0.010116734246367864
+rch ch2 scr 70.0
+csc scr 0 5e-05 ic=470.0
+bdr dr1 0 v = min(v(scr)-470.0,0)
+rdr dr1 dr 1k
+cdr dr 0 0.0004
+.nodeset v(bp)=470.0 v(scr)=470.0 v(sa)=450.0 v(sb)=450.0 v(kp)=40 v(gi)=38 v(gn)=38 v(uu)=38 v(tt)=39 v(pinv)=221.0 v(pnon)=221.0 v(ga)=-42.286177933624714 v(gb)=-42.286177933624714 v(ya)=-42.286177933624714 v(yb)=-42.286177933624714 v(flx)=0.0 v(h)=0 v(kk)=0.0
+.options reltol=0.001 abstol=1e-10 vntol=1e-4 itl4=500 gmin=1e-13 method=trap
+.control
+set wr_singlescale
+set numdgt=9
+save h
+tran 5.2e-06 0.1 0 5.2e-06
+wrdata power_amp_presence_run.txt v(h)
+quit
+.endc
+.end

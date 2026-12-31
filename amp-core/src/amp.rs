@@ -1434,8 +1434,12 @@ mod tests {
     }
 
     #[test]
-    fn presence_brightens_every_archetype() {
-        for archetype in Archetype::ALL {
+    fn presence_brightens_every_archetype_that_has_it() {
+        // The American Clean's original has none.
+        for archetype in Archetype::ALL
+            .into_iter()
+            .filter(|&a| a != Archetype::AmericanClean)
+        {
             let at = |presence: f32, hz: f32| {
                 let controls = Controls {
                     archetype,

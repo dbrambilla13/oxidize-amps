@@ -113,11 +113,12 @@ impl ToneStackValues {
         c_treble: 250e-12,
         c_bass: 100e-9,
         c_mid: 47e-9,
-        treble: (250e3, Taper::Log),
-        bass: (250e3, Taper::Log),
-        mid: (10e3, Taper::Log),
+        // Audio pots as they are made. The curve is fitted to the level of NAM captures of a reissue at
+        // Volume 4, 6, 8 and 10.
+        treble: (250e3, Taper::Curve(20.0)),
+        bass: (250e3, Taper::Curve(20.0)),
+        mid: (10e3, Taper::Curve(20.0)),
         load: 1e6,
-        // The curve is fitted to the level of NAM captures of a reissue at Volume 4, 6, 8 and 10.
         gain_pot: Some((1e6, Taper::Curve(20.0))),
         presence: None,
         mid_top: None,

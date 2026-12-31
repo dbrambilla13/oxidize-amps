@@ -56,7 +56,7 @@ configuration, plus an optional third stage in the chain and a variant of the Ga
 | Style | archetype | |
 | Gain | preamp saturation | |
 | Bass, Mid, Treble | the archetype's tone stack | the Top Boost has no Mid: in place of the fixed 10k there is a 20k linear pot, worth 10k at noon |
-| Presence | highs in the power amp | on the British Chime it replaces the Cut, inverted; on the Twin (which has no Presence) it acts on the feedback as on the others |
+| Presence | highs in the power amp | on the British Chime it replaces the Cut, inverted; the Twin has none, and it does nothing there |
 | Master | how hard the power amp is pushed | the Chime, Clean, Crunch and Boutique Crunch have none: held at noon, the sound they were voiced at (10 would be the original's full power amp; tried and dropped by ear) |
 | Output | output level | does not change the sound |
 | Speaker load | simulated speaker load | on by default |
@@ -587,7 +587,7 @@ steeper than the Gain: about −30 dB at noon).
   | Bavarian Lead (hand-traced) | 340 V* | as the 1959 | | | 100 nF, 4.7k | 47 pF across |
 
   \* Estimates: not on the drawing. The Boutique Crunch and the Boutique Lead have no reliable public
-  drawing and keep the 1959's values. On the California Lead the 47 nF across part of the return is left out.
+  drawing and keep the 1959's values.
   Both grids' leaks are 1M as drawn (100k and 150k on the California Lead), **except on the four amps without a
   Master**: 100k there (the Clean's first one stays 1M, or its 1 nF would lose the lows). With 1M their captures go 30
   to 120% further away, while on the American Lead and the Boutique Lead it is a smaller leak that costs 28 to 118%. The
@@ -687,13 +687,10 @@ steeper than the Gain: about −30 dB at noon).
   in the output's own Newton ("Real time"). One sample of delay makes the loop unstable: I tried. β is
   computed from the open-loop gain at rest, so the gain reduction is the design's. The last
   step's tolerance is 0.1 mV plus 10⁻³ of the output, and the error left is about its square.
-- **Presence**: with feedback it reduces the feedback above 2 kHz (by up to 90%). On the
+- **Presence**: a pot in the feedback's network, below. On the
   Chime, which has no feedback, it is the Cut in reverse: 4.7 nF and a 250k audio pot in series between
   the two power grids, solved with them. Wired so that the Cut's travel starts slowly: the captures of
   both channels are 5 to 11% nearer than the other way round.
-  The 5150's is the drawing's network (`Presence::Shunt`): 0.133 µF and a 10k audio pot from the
-  feedback's return point to ground, so the frequency moves with the knob (84 to 285 Hz) and most of
-  the effect is above 5.
 - **Modern High Gain**: 4× 6L6GC, 496 V (measured on one, not on the drawing), 400 Ω and 50 µF to the
   screens, 100 Ω on each, 47 nF coupling, 165 µF reservoir. Feedback 8.6 dB, worked out from 39k
   into 4.7k off the 8 Ω tap and our open-loop gain. Not on the drawing: Raa (2k), idle (18.5 mA, cold
@@ -707,7 +704,7 @@ steeper than the Gain: about −30 dB at noon).
 | Bias | fixed, 18.5 mA per tube | fixed, 35 mA per tube | cathode, 50 Ω and 500 µF |
 | Coupling | 100 nF, 220k | 22 nF, 220k | 100 nF, 220k |
 | Feedback | 12 dB | 8 dB | none |
-| Presence | on the feedback | on the feedback | opens the Cut |
+| Presence | none | on the feedback | opens the Cut |
 
 The Chime's cathode capacitor (500 µF) is chosen for a recovery of about 25 ms, not copied.
 
@@ -722,27 +719,47 @@ CPU: 23 s of audio on the Crunch in 6.4 s, about 3.6 times faster than real time
 core of this machine. The power amp costs about as much as the preamp. With sag and
 speaker: 21 s in 6.7 s.
 
-### Resonance, Depth, Thump, Excursion
+### Presence and Resonance
 
-One circuit under four names (`power::Depth`): a 1M audio pot with 4.7 nF across it, in series
-with the feedback resistor. The capacitor keeps the highs' feedback; below its corner the pot
-takes the lows' away, so they come up. At 0 the control is not there (the default: nothing
-changes for older projects).
+`amp-core/src/feedback.rs`: each amp's own feedback network, solved as a circuit (two trapezoidal
+capacitors), linear within the sample, so it enters the output's Newton at no extra cost. From the output a
+resistor, and on some amps a second one with a capacitor across it, lead to N, under the inverter's tail; from
+there one resistor goes to ground, and beside it the Presence's capacitor and pot. The knobs change
+frequencies as well as amounts, and act on each other. Before, all amps but one had one filter at 2 kHz.
 
-- **Values.** SLO-100: 39k, 4.7 nF, 1M, 10% of it at half travel, loop closed 7 dB below the open
-  one ([ampbooks](https://www.ampbooks.com/mobile/amp-technology/slo-feedback/)). The 5150's drawing
-  has the same 39k and 1M with 6.8 nF, and its loop comes out 8.6 dB. The Small Box has no public schematic:
-  forum posts give 4.7 nF and a 1M pot for Thump, the resistor is assumed.
-- **Excursion** (Bavarian Lead) is a three-position switch on the same knob: 100k from the transformer, then a
-  short (Tight), 220k ∥ 1M (Medium) or 1M (Loose) with 470 pF across. Its corner is high, 3.7 kHz, so it lifts
-  lows and mids together and leaves only the top held.
-- **Range.** Our feedback is fitted to captures (22 dB on two of the three amps), far above the
-  schematic's: taking it away as the network says would lift the lows by up to 19 dB. The depth is
-  scaled so they come up as much as in the original's loop, 6.6 dB at most.
-- **Against captures.** The 1993 5150 published at Resonance 6 has far less low end than the drawing's
-  network gives there (about 9 dB less at 125–160 Hz; Resonance 2–3 fits best). Its speaker load is
-  unknown, and the peak where the loop gain is highest depends on it, so the drawing's values stay. The two SLO captures (Depth 0 and 5) also differ in
-  their low-cut switch, Gain and Master, which hide it.
+| | To N | N to ground | Presence | Lows |
+| --- | --- | --- | --- | --- |
+| British Crunch, Lead (1959, 2203, 1988) | 100k | 4.7k | 0.1 µF, 22k linear | |
+| American Clean (AB763) | 820 | 100 | none | |
+| Boutique Crunch | 100k* | the Presence pot | 5k linear, 0.1 µF from its wiper to ground | |
+| Modern High Gain (5150, 1992) | 39k | 4.7k | 0.133 µF, 10k audio | Resonance: 1M, 5% at noon, 6.8 nF |
+| American Lead (SLO-100, 1996) | 39k | 4.7k | 0.1 µF, 25k linear | Depth: 1M audio, 4.7 nF |
+| Boutique Lead* | 39k | 4.7k | the 2203's | Thump: the SLO's Depth |
+| California Lead (Mark IIC+) | 250k audio* pot + 3.3k + (56k, 5 nF* across) | (3.3k, 47 nF across) + 1.5k | that 250k pot | |
+| Rectified Lead (RF-1F) | 0.1 µF + 47k | 4.7k | 0.1 µF, 25k linear* | |
+| Bavarian Lead (hand-traced) | 100k | 4.75k | 0.1 µF, 25k linear* | Excursion: short, 180k or 1M, 470 pF |
+
+\* Assumed. The Boutique Crunch's pot is on builders' drawings, none of them official; the Boutique Lead has no public
+drawing (forum posts give 4.7 nF and 1M for Thump); the Mark IIC+'s 5 nF is the Mark III's, unreadable on the older
+sheet; tapers with an asterisk are not on the drawings.
+
+- **The inverter's own current** runs through N as well. Its table has a plain resistor there; what the capacitors
+  change is added from the tail's current, one sample late. Without it the Boutique Crunch was 8% off with Presence at 10.
+- **Rectified Lead**: Modern lifts the 47k and leaves the Presence's branch on N; the orange Clean puts a second 47k
+  beside the first. The red channel's own Presence is on its tone stack.
+- **California Lead**: the drawing's resistors, off the 8 Ω tap, and our open-loop gain give 20.5 dB with everything
+  shorted, but the network lets through only 7 dB in the lows, and at noon about 5 in the highs. It replaces a typical 10 dB.
+- **Range.** Two amps have a feedback fitted to captures (22 dB), far above the original's (7 dB): the knobs would
+  lift the output by up to 19 dB. There the network is mixed with a flat path so that the closed loop moves exactly as much as
+  the original's (`FeedbackValues::original_db`). To take out when the amounts are redone.
+
+Against the whole power amp in ngspice with the network as drawn (a DI at Gain and Master 5; Presence 0, 5 and 10,
+Resonance 0 and 6), every octave from 80 Hz to 10 kHz is within 0.2 dB, but a few at Presence 10 or under
+heavy clipping (0.7 dB at worst). The waveforms are 0.2 to 3% off; 6% on the Modern High Gain at Presence 10, all of it
+above 20 kHz, and 6 to 17% on the British Crunch, whose output is a square wave there with edges a few microseconds apart.
+`spice/power_amp_presence.cir` is one of these as a test.
+
+RESULTS
 
 ## Power supply and speaker
 

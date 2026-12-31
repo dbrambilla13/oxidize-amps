@@ -1,7 +1,7 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
 use crate::{
-    Archetype, Channel, Controls, FollowerValues, InverterValues, NormalChannel, PowerValues,
+    Archetype, Channel, Controls, FeedbackValues, FollowerValues, InverterValues, NormalChannel, PowerValues,
     StageValues, Taper, ToneStackValues, Tube, VolumeValues,
 };
 
@@ -189,7 +189,7 @@ impl Chain {
         power: PowerValues::AMERICAN_CLEAN,
         // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10, whose power amp is driven
         // hard into its clipping.
-        drive_db: 34.0,
+        drive_db: 31.0,
         level_db: -1.50,
     };
 
@@ -1311,7 +1311,7 @@ impl Chain {
         fast: [3, TONE],
         power: PowerValues {
             inverter: InverterValues::LEAD,
-            resonance: (0.5, 150.0),
+            feedback: FeedbackValues::JVM,
             ..PowerValues::BRITISH_CRUNCH
         },
         drive_db: -4.0,
