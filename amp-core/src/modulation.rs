@@ -141,23 +141,16 @@ impl ModulationControls {
         match self.kind {
             ModulationKind::Chorus => Self {
                 tone: d.tone,
-                mix: 0.5,
-                volume,
-                ..self
-            },
-            ModulationKind::Flanger => Self {
-                mix: 0.5,
                 volume,
                 ..self
             },
             ModulationKind::Phaser => Self {
                 depth: 1.0,
                 tone: if self.switch { 0.0 } else { d.tone },
-                mix: 0.5,
                 volume,
                 ..self
             },
-            ModulationKind::Detune => Self { volume, ..self },
+            ModulationKind::Flanger | ModulationKind::Detune => Self { volume, ..self },
             ModulationKind::Tremolo => Self {
                 tone: d.tone,
                 mix: 1.0,
@@ -712,9 +705,9 @@ mod tests {
         use ModulationKind::*;
         // Rate, depth, color, mix, switch, volume: which ones each type has.
         let has = |kind| match kind {
-            Chorus => [true, true, false, false, false, false],
-            Flanger => [true, true, true, false, true, false],
-            Phaser => [true, false, false, false, true, false],
+            Chorus => [true, true, false, true, false, false],
+            Flanger => [true, true, true, true, true, false],
+            Phaser => [true, false, false, true, true, false],
             Detune => [false, true, true, true, false, false],
             Tremolo => [true, true, false, false, false, false],
             Vibe => [true, true, false, false, true, true],

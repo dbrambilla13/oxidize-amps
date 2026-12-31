@@ -917,9 +917,19 @@ everything at noon the three styles come out at about −20 dBFS RMS, within 6 d
 other (test `archetypes_match_in_level_at_noon`). Calibration by ear with the user's DIs is
 still to do (step 8).
 
-**Input**: `Controls::input_db` (0 dB in the core: 1.0 = 1 V). The plugin has the Input
-parameter at +12 dB: with hard picks at −12 dBFS in the audio interface, about 1 V reaches
-the amp.
+**Input**: `Controls::input_db` (0 dB: 1.0 = 1 V). The plugin and the app start at 0 dB
+(`DEFAULT_INPUT_DB`): the player sets the interface's gain so that the hardest picks just miss
+clipping, for the least noise, and they reach the amp at about 1 V. Up to 0.5.0-beta.2 it started at
++12 dB, for picks at −12 dBFS; projects and settings keep the value they saved, also
+above +24 dB, today's maximum (it was −12 to +30). Hosts write automation as a
+share of the range, so an older Input automation plays other dB and must be drawn again.
+
+Input and Output live in the amps (and in an amp's NAM capture). With none in the chain the rig
+applies them itself after the Out block's filters (`Rig::trim_gain`): Input as a volume, so that at
+0 dB the chain passes the guitar as it came in, and the first amp's Output. The volts the pedals see
+do not change. An amp that is off passes the guitar at the level it came in, whatever Input is, and
+keeps its Output. In projects from before, where the two did nothing without an amp, Output becomes
+the opposite of Input (`upgrade_levels`): the same sound.
 
 ## Overdrive pedal
 
@@ -1090,14 +1100,22 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
 - **Common**: Feedback sends the repeat back to the input through Tone (a low-pass from 1.2
   to 16 kHz; the analog originals have none, at 10 only their circuit remains) and a 90 Hz
   high-pass, so the repeats darken and thin out; the type's saturation keeps them bounded
-  even with Feedback at maximum. Mix is the level of the repeats over the dry signal, which
-  always passes whole (at 10 the first repeat is as loud as the note).
+  even with Feedback at maximum. Mix is described below.
 - **Off**: the block stops sending signal into the line and the repeats already on their
   way die away by themselves (trails). If it has never been on, the output equals the input,
   sample for sample. Changing type while it plays fades the block in 10 ms and restarts with
   empty lines.
 - **Host parameters**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
-  `dly_fb`, `dly_tone`, `dly_mix`. There is one Time for the three types: each limits it to
+  `dly_fb`, `dly_tone`, `dly_mix`.
+- **Mix** (delay and reverb, `mix::effect_gains`; decided by Daniele on 29/12/2026) is the effect's share of the
+  sum, in percent: at 0 the signal is dry, at 50 both are at unity (the first repeat is as loud as the note), at 100
+  only the effect passes, for a branch of effect alone (wet/dry/wet). The larger of the two stays at
+  unity, so up to 50 the dry signal passes whole. Before, Mix was only the gain of the effect over
+  the whole dry signal (squared on the reverb): every old value `g` has its place at `g / (1 + g)`
+  (`mix::mix_for_gain`), so saved sounds are converted when they are read and play the same. The plugin does it in
+  `filter_state` (field `mix-law`), presets by `version` 2, the app's settings by `mix_is_share`. A
+  host's automation of Mix cannot be converted. The parameters keep their ids and 0–10 range and read in %.
+  Switching the block off brings the dry signal back whole. There is one Time for the three types: each limits it to
   its range.
 - **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`.
 
@@ -1111,13 +1129,13 @@ fixed, read by each type its own way. Off by default.
 
 | Pedal | Controls (host parameter) | Held |
 | --- | --- | --- |
-| Chorus | Rate, Depth | Mix 5 |
-| Flanger | Rate, Range (depth), Color, Filter Matrix (switch: the sweep stops, Range places the comb) | Mix 5 |
-| Phaser | Speed (rate), Script (switch: no regeneration, from the Phase 95) | full depth, Mix 5 |
+| Chorus | Rate, Depth, Mix | |
+| Flanger | Rate, Range (depth), Color, Filter Matrix (switch: the sweep stops, Range places the comb), Mix | |
+| Phaser | Speed (rate), Script (switch: no regeneration, from the Phase 95), Mix | full depth |
 | Detune | Pitch (depth: one knob for both voices, where the original has two), Delay (color), Mix | |
-| Tremolo | Speed (rate), Intensity (depth) | Mix 10 |
-| Vibe | Speed (rate), Intensity (depth), Volume, Vibrato (switch: down is Chorus) | Mix 5, or 10 on Vibrato |
-| Rotary | Fast (switch: 0.8 or 6.7 Hz), Balance (color: horn against drum, the mics' job) | full depth, Mix 10 |
+| Tremolo | Speed (rate), Intensity (depth) | Mix 100% |
+| Vibe | Speed (rate), Intensity (depth), Volume, Vibrato (switch: down is Chorus) | Mix 50%, or 100% on Vibrato |
+| Rotary | Fast (switch: 0.8 or 6.7 Hz), Balance (color: horn against drum, the mics' job) | full depth, Mix 100% |
 
 `ModulationControls::as_built` holds what a pedal lacks: Color at its default, the rest as above.
 
@@ -1131,10 +1149,11 @@ fixed, read by each type its own way. Off by default.
 | Vibe | Uni-Vibe | four all-pass stages with the pedal's capacitors (15 nF, 220 nF, 470 pF, 4.7 nF) on photocells from 250k to 10k, each stage with the gains measured on a unit (DAFx 2019, paper 31) | how long the lamp lingers dark before it flashes |
 | Rotary | Leslie 122/147 | split at 800 Hz (6 dB per octave) into horn and drum; path, level and the horn's brightness peak together as the rotor faces the mic. The drum runs at 85% of the horn; they settle in about 1.2 s and 5.5 s. Mono, no cabinet reflections | horn against drum |
 
-- **Mix** goes from the dry signal to the effect alone; at 5 they are equal, as in the pedals. For
+- **Mix** is on the pedals that add to the signal, whose originals fix it at half (the detune apart): asked by Daniele on
+  29/12/2026 for branches of effect alone. It goes from the dry signal to the effect alone; at 50% they are equal, as in the pedals. For
   the types that sum a second voice the crossfade has equal power, so switching the block on does
-  not change the loudness; at 10 the chorus and the vibe are a vibrato. The tremolo and the rotary
-  are the signal itself, moved: a straight crossfade, complete at 10.
+  not change the loudness; at 100% the chorus and the vibe are a vibrato. The tremolo and the rotary
+  are the signal itself, moved: a straight crossfade, always complete.
 - **Regeneration** (flanger, phaser): only the fed-back signal is soft-clipped, so the input stays
   clean; a 100 Hz high-pass in the loop keeps the lows from piling up; the level follows
   `sqrt(1 − feedback²)`. The dry side of the sum takes the fed-back signal too, so the notches
@@ -1154,8 +1173,8 @@ fixed, read by each type its own way. Off by default.
 
 The reverb block (`amp-core/src/reverb.rs`) sits wherever it is placed in the grid, before
 the Out filters. In stereo (see "Mono and stereo") each
-side reads the reverb from its own decorrelated taps, fed by the average of the two inputs. The dry signal always passes whole; Mix
-adds the reverb (squared curve: at noon the reverb is at −12 dB). Off by default; in the grid
+side reads the reverb from its own decorrelated taps, fed by the average of the two inputs. Mix is the
+reverb's share of the sum, as on the delay. Off by default; in the grid
 it is a pedal 1 wide, up to 4 copies, in any row and column. In mono it is like a
 reverb pedal in front of the amp or in a branch.
 
@@ -1189,7 +1208,7 @@ problem as the cabinet.
   and the block computes nothing more (no trails, unlike the delay).
 - **Host parameters**: `rev_on`, `rev_type` (spring, room, plate, hall), `rev_decay`,
   `rev_tone`, `rev_mix`.
-- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --reverb spring --rev-mix 5` (stereo
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --reverb spring --rev-mix 2` (stereo
   WAV, with the tail).
 
 ## Settings per style
@@ -1224,7 +1243,7 @@ Modern): there the loudness changes, and Output Auto puts it right.
 
 - **Input Auto**: the window asks for a calibration; the audio listens to the raw signal
   (before Input) for 6 s and takes the highest peak. Input becomes the gain that brings that
-  peak to 1 V (`CALIBRATION_TARGET_VOLTS`), within the parameter's limits (−12…+30 dB).
+  peak to 1 V (`CALIBRATION_TARGET_VOLTS`), within the parameter's limits (−24…+24 dB).
   Below −60 dBFS it answers "no signal". The window writes the result into the parameter,
   like a user gesture: the host records and saves it. A calibration and not continuous
   adaptation, because the input level is part of the sound: a continuous adjustment would
@@ -1548,7 +1567,8 @@ stereo path balances its two sides. On a mono output the two sides are averaged.
 **Mono and stereo** (DBR-287; decisions by Daniele, 24/12/2026). Pedals and amps are mono. Delay,
 modulation, reverb, the EQs, Cab and IR are mono or stereo, chosen above the block's panel; a
 new one starts mono, even after a stereo one. A stereo block runs the same processing on each
-side with the same settings (only the reverb has two sides of its own): what each effect should
+side with the same settings (only the reverb has two sides of its own, and the Cab pans its
+microphones): what each effect should
 do in stereo is still open (DBR-292). An IR file with two channels is still averaged.
 
 - **Wires**: a stereo one is drawn double, in amber. Stereo into a mono block is averaged
@@ -1613,7 +1633,7 @@ scenes 2 to 8 are `scenes` (`{"1": …, "7": …}`, files without it are valid).
 the grid or an IR name, so recalling one only changes values (and, through the fade, a style).
 There is no "save scene": `PresetBar` keeps a working copy of the preset in use and writes the
 sound into the current scene every frame (`Preset::track`), so edits survive switching scenes
-and one SAVE stores the preset with all its scenes. A chain or cabinet change made in any scene
+and one Save stores the preset with all its scenes. A chain or cabinet change made in any scene
 belongs to the whole preset. Choosing an empty pad starts it as a copy of the sound (it exists
 once the sound differs). After a preset or scene is applied the working copy waits until the sound
 shows it (at most a second), because hosts echo old parameter values later. The name turns amber with a dot when
@@ -1637,6 +1657,8 @@ talks to Supabase on a thread of its own, `mod` ties both to the files and the s
   edit wins over a delete. No free slot: nothing is overwritten, and the dialog says so.
 - A bank that does not read stops the sync, and one whose file is gone comes back from the cloud: neither
   counts as a delete. The first sync copies the banks to `Before sync`.
+- Presets from the cloud and from `sync.json` go through `Preset::upgrade` before they are compared, as files
+  do: a new preset version is not an edit.
 - It looks at the cloud at start, every 3 minutes and a few seconds after a save. Offline or with the project
   paused, everything stays local and is sent later.
 - On this branch the presets live in `Presets sync test`, a copy made at the first start
@@ -1645,11 +1667,14 @@ talks to Supabase on a thread of its own, `mod` ties both to the files and the s
 The window: the bottom bar's strip (`PresetBar::quick`): previous and next preset across the
 banks, the name (click opens the browser: banks A to H, 4x2 slots, a right-click menu per slot with
 Save current sound here, Rename, Copy, Paste, Clear; replacing or clearing a filled slot asks
-inside the slot; double-click renames), SAVE (also Ctrl/Cmd+S; with no slot yet it opens the
+inside the slot; an empty slot clicked once says New, clicked again gets `Preset::empty`, only In and
+Out, after asking to save or discard a sound that is in no file; double-click renames), Save (a square
+button with a disk, amber with unsaved edits; also Ctrl/Cmd+S; with no slot yet it opens the
 browser to choose one) and the 8 scene pads (right-click: Copy, Paste, Reset). Loading a preset
 over unsaved edits is instant and offers "Undo" for 6 seconds. One **Settings** button in the
-top bar opens a modal (`Dialog`) with the audio options only (the app's device settings; in the
-plugin only the guitar's input channel, the host owns the rest). The plugin's style set from
+top bar opens a modal (`Dialog`) with the audio options only (the app's device settings, under what
+the audio is running on; in the plugin the guitar's input channel and the output protection, the
+host owns the rest; in both, Oversampling and Speaker load). The plugin's style set from
 the window is remembered for a second (`Gui::style`), because a preset sets the style and then
 the knobs that belong to it.
 
@@ -1662,7 +1687,8 @@ the delays and `rev2_…`…`rev4_…` for the reverbs (the first keeps `dly_on`
 The faces do not know which copy they show: before drawing a tile or a face the renderer
 calls `Host::select` with the block, and the bindings, the amp model and the IR refer to that
 copy. Between frames the first copy of each type stays selected, or the block open in the
-module view: the bottom bar's Output belongs to that amp. Input, gate, cone load and filters
+module view: the bottom bar's Output belongs to that amp (`Grid::output_amp`: the first in the chain if the
+selected copy is not there). Input, gate, cone load and filters
 remain one for all. The + adds the first free copy; the tiles of copies
 after the first have the number in their name ("OVERDRIVE 2", "BRITISH LEAD 2").
 
@@ -1702,7 +1728,7 @@ that is not there.
 | `FAINT` | textures (grille cloth) and the empty part of the meters |
 | `ACCENT` (amber) | lights, value being changed, selection, meter level |
 | `ALERT` (red) | something is wrong: meter at full scale, audio error |
-| `OK` (green) | something works, in the status bar: audio running |
+| `OK` (green) | something works, in Settings: audio running |
 
 Lines: 1.5 points for outlines (`line::NORMAL`), 1 for details (`line::FINE`), scaled with
 the face. The **meters** are flat rectangles: empty in `FAINT`, filled in `ACCENT` from
@@ -1712,8 +1738,21 @@ the **CPU** meter (`amp_ui_egui::load_meter`) shows how much of each buffer's ti
 callback spends computing (the maximum between one frame and the next, which then falls by
 1% per frame); from 80% it is in `ALERT`, because at 100% the sound drops out.
 
-**Icon.** A head in white lines on black, with four knobs and the amber light, on a rounded
-square. It is drawn in code (`amp_ui::icon::rgba`), so there are no images in git: the app
+**Bars** (`amp_ui_egui::bar`, the same in the app and the plugin). The logo is the website's
+(`site/logo.svg`): the triode of the schematics in place of the O, its leads leaving the glass and
+the grid, where the guitar goes in, in amber; then the capitals of Archivo, semi-bold and expanded.
+The mark's geometry is `amp_ui::icon::mark` (thicker lines below 40 pixels); the letters are a
+font of only those capitals (`amp-ui-egui/assets/lettering.ttf`, OFL, notice in
+`packaging/notices/archivo.txt`). A change to the mark goes in `site/logo.svg`, `site/icon.svg` and
+`site/og.png` too. Input
+and Output are the same `fader`: a track that shows the whole range, a mark at the default, and the
+value to type or drag. Metronome, Tuner, Settings and Save are square buttons with an icon drawn in
+lines; the name is in the tooltip and for screen readers. Every
+button, field and meter in the bars is 28 points tall (`BUTTON`), and the small ones are square. The app has no status line: Settings gets a
+red dot when the audio has an error and an amber one after a dropout, and the dialog says which. At
+the app's smallest width (1036 points, with the account's picture) the faders shorten and nothing overlaps.
+
+**Icon.** The logo's mark on a black rounded square. It is drawn in code (`amp_ui::icon::rgba`), so there are no icon images in git: the app
 uses it for the window (title bar and the taskbar on Windows), and for the Mac package
 `packaging/macos/icon.sh` writes it at every size (`cargo run -p amp-ui --example icon -- DIR`)
 and packs it with `iconutil` into `AppIcon.icns`. On Windows `amp-app/build.rs` writes an
@@ -1733,12 +1772,12 @@ the drawing, so changing toolkit means writing a renderer and nothing more:
   `lib.rs`: the faces and the controls). `cargo run -p amp-ui-egui --example preview` opens
   it in its own window, with values in memory, to work on the look without a host.
 - `amp-plugin`: implements `Host` on the host parameters and adds the two bars (Input with
-  Auto and channel; Speaker load and Output).
+  Auto; Output and the presets).
   `cargo run -p amp-plugin --features standalone --example window -- --backend dummy` opens
   the plugin's real window without a host, to look at it (to play there is the app).
 - `amp-app`: implements `Host` on the settings saved in `settings.json` and uses the same
-  grid and bars as the plugin, plus the input and output meters, the audio status bar and
-  the Audio options in the Settings dialog.
+  grid and bars as the plugin, plus the input and output meters and the Audio options
+  in the Settings dialog.
 
 Commercial simulation plugins are mostly C++ with JUCE and bitmap graphics (photographs or
 3D renders, filmstrip knobs). Should that look be needed, a renderer drawing images instead
@@ -1798,6 +1837,12 @@ were fitted to and are compared with.
   minimum phase, without the delay of its distance, as two aligned tracks, so they do not comb.
   Each is at unity gain before the blend, and the sum after it. Checked on the eight Fredman pairs of
   a measured 4x12: such a sum is within 0.8 dB (third octaves) of the two recordings added up aligned.
+- **Pan** (`SimCab::sides`): in a stereo block each microphone has its place between left and right,
+  both in the middle by default. Each side of the signal goes through what the microphones send to that
+  side, so a mono amp comes out stereo, a stereo signal keeps its sides, and it costs what any
+  stereo Cab does. Constant power: the two sides together are as powerful wherever the microphones are.
+  In phase as they are, they fold back to mono without a comb. A mono block ignores the pans and its
+  panel hides them.
 - **Speaker drive** (`amp_core::cone`, on by default): the speaker being pushed, in front of the linear
   part. The excursion (a low-pass at the resonance) weakens the force on the coil, so the lows flatten
   and squeeze what plays on top; the band in breakup (1 to 5 kHz) is rounded; the coil heats up (0.7 s,
@@ -1844,7 +1889,7 @@ were fitted to and are compared with.
 Changes happen off the audio thread (the plugin's background task, the app's window); the
 convolver fades from the old cabinet to the new one in 30 ms. Host ids `sim_on`, `sim_box`,
 `sim_vol`, `sim_back`, `sim_spk`, `sim_mic`, `sim_dist`, `sim_pos`, `sim_ang`, `sim_mic2`, `sim_dist2`, `sim_pos2`,
-`sim_ang2`, `sim_blend`, `sim_drive_on`, `sim_drive`, `sim_body_on`, `sim_wood`, `sim_floor` and the filters
+`sim_ang2`, `sim_blend`, `sim_drive_on`, `sim_drive`, `sim_body_on`, `sim_wood`, `sim_floor`, `sim_pan`, `sim_pan2` and the filters
 `sim_cab_hpf_on`… (`sim2_…` for the second); preset kind `sim_cab`, with menus stored by number.
 
 The five menus have 16 fixed places in the host parameters (`SIM_MENU_SLOTS`), taken or not, so a new
@@ -2034,8 +2079,8 @@ macOS or Windows workflows by hand on a branch and download the artifacts.
 
 **Packages.** Mac: the `Oxidize Amps` folder with `Oxidize Amps.vst3`, `Oxidize Amps.app`
 (universal, ad hoc signature), `install.sh` and `Install Oxidize Amps.command`, which runs
-`install.sh --bundles` on the folder: it installs, removes the quarantine, re-signs if needed
-and downloads the IRs. Windows: the `Oxidize Amps` folder with `Oxidize Amps.vst3` (x86_64),
+`install.sh --bundles` on the folder: it installs, removes the quarantine and re-signs if
+needed. Windows: the `Oxidize Amps` folder with `Oxidize Amps.vst3` (x86_64),
 `Oxidize Amps.exe` (no console) and the instructions. Both have `README.txt`, `LICENSE.txt`,
 `THIRD-PARTY-NOTICES.txt` and `VERSION`. IRs never go into the packages (licence).
 
@@ -2055,9 +2100,9 @@ in the Windows workflow, because nice-plug's allocation check refuses that targe
 `.github/workflows/pages.yml` publishes there only pages that lead to the new one. It reads
 the latest release's version, date and notes from the GitHub API, so a release does not
 require touching it. The screenshot `site/rack.png` comes from the
-`amp-ui-egui --example preview` example, with `AMP_UI_GRID='g1;5;io;o0,a0,c0,d0,r0'` and
+`amp-ui-egui --example preview` example, with `AMP_UI_GRID='g1;5;io;o0,a0,s0,d0,r0'` and
 `WINIT_X11_SCALE_FACTOR=1.45` (under Xvfb `import -window root` is enough), cropped to the
-chain. `site/guide.html` is the guide for players (how the chain works, the levels, what each
+chain (the pointer away from it). `site/guide.html` is the guide for players (how the chain works, the levels, what each
 style emulates, in generic terms without brands): it is updated in the same PR as every
 change you can see or hear. The two pages share `style.css`.
 For search engines: titles and texts target "free guitar amp sim" and its long-tail variants;
@@ -2065,6 +2110,16 @@ For search engines: titles and texts target "free guitar amp sim" and its long-t
 `stats.html` stays out with its `noindex` tag, not in `robots.txt`, which would hide the tag.
 The site's address is written in the pages' heads, the sitemap, `robots.txt` and
 `vercel.json`: a new domain changes them all.
+
+**Update notice.** The window (`amp-ir/src/update.rs`, polled by the settings dialog) asks
+`https://oxidizeamps.app/releases.json` at most once a day; it only says that a version is out, and
+installing stays with the player. The address is a redirect in `site/vercel.json` to the GitHub
+releases API: installed versions cannot be changed, so if the repository moves or closes, only the
+redirect changes (the answer needs `tag_name`, `prerelease`, `html_url` and `body`). The system's
+`curl` runs as a child process: a thread of ours could outlive the plugin's unloading and crash the
+host, and an HTTP crate would bring TLS into the build. The answer, the time and the two choices (check
+at all, include pre-releases; on and off by default) are in `Music/Oxidize Amps/updates.json`, shared
+by the plugin and the app. The dot on the gear is white; red and amber stay for the audio and win over it.
 
 ## Plan
 

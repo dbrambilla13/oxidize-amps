@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Amp sim user guide: ten tube amps explained | Oxidize Amps</title>
-<meta name="description" content="How Oxidize Amps works: the ten tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M16 16 L16 8' stroke='%23f2b33d' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>Amp sim user guide: eleven tube amps explained | Oxidize Amps</title>
+<meta name="description" content="How Oxidize Amps works: the eleven tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <link rel="canonical" href="https://oxidizeamps.app/guide.html">
 <meta name="theme-color" content="#000000">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Oxidize Amps">
-<meta property="og:title" content="Amp sim user guide: ten tube amps explained | Oxidize Amps">
-<meta property="og:description" content="How Oxidize Amps works: the ten tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
+<meta property="og:title" content="Amp sim user guide: eleven tube amps explained | Oxidize Amps">
+<meta property="og:description" content="How Oxidize Amps works: the eleven tube amp styles and what each is modelled on, overdrive pedals, cabinet impulse responses, delay, reverb, presets and scenes.">
 <meta property="og:url" content="https://oxidizeamps.app/guide.html">
 <meta property="og:image" content="https://oxidizeamps.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -23,7 +23,7 @@
 <div class="wrap">
 
 <header class="top">
-  <div class="brand"><a href="./" style="text-decoration:none"><b>OXIDIZE AMPS</b></a> · <span>GUIDE</span></div>
+  <a class="brand" href="./"><img src="logo.svg" width="287" height="25" alt="Oxidize Amps"></a>
   <nav class="links"><a href="./">Download</a></nav>
 </header>
 
@@ -44,6 +44,7 @@
     <h2><span class="n">01</span><span>Getting started</span></h2>
     <ol>
       <li>Install it (see <a href="./#install">Install</a>) and open the app, or add <b>VST3: Oxidize Amps</b> to a track with your guitar as its input.</li>
+      <li>Plug the guitar into your interface's instrument (Hi-Z) input and turn its gain up until your hardest strums almost clip. <b>Input</b> starts at 0 dB for a guitar set this way.</li>
       <li>Press <b>Auto</b> next to <b>Input</b> and strum as hard as you play for six seconds: the input is now set for your guitar and interface.</li>
       <li>Pick an amp with the <b>Model</b> selector on the head. The chain starts with a Cab block, which simulates a cabinet; without a cabinet the sound is harsh. If you own impulse responses, use an IR block instead.</li>
       <li>Every knob starts at noon, which sounds typical of that amp, and all amps play at the same loudness there, so you can switch between them freely.</li>
@@ -60,7 +61,7 @@
       <li><b>Right-click</b> a block to swap it: pick a category (overdrive, amp, NAM, cab, IR, delay, modulation, reverb, split) and a model inside it, and it takes the block's place. A category is greyed out when all its copies are already in the chain.</li>
       <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
       <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own volume and pan. Rest the pointer on the small knob drawn on its wire (the main row's is before Out) and two open, <b>VOL</b> above and <b>PAN</b> below: drag them up or down. The mark is amber once you have changed one. The <b>+</b> under a block adds one in parallel with it, on a new row right below. Drag a branch's amber dots to change where it leaves and comes back.</li>
-      <li><b>Mono or stereo</b>: delay, modulation, reverb, EQ, cab and IR blocks can be either; choose above the block's panel. A new block starts mono. Pedals and amps are always mono. For now a stereo block treats both sides alike; only the reverb spreads out by itself.</li>
+      <li><b>Mono or stereo</b>: delay, modulation, reverb, EQ, cab and IR blocks can be either; choose above the block's panel. A new block starts mono. Pedals and amps are always mono. For now a stereo block treats both sides alike; only the reverb spreads out by itself, and the cab with its two microphones panned.</li>
       <li><b>Stereo wires</b> are drawn double. When one enters a mono block, left and right are blended into one: the wire closes on a <b>Σ</b>.</li>
       <li><b>L and R</b>: a stereo block has two dots at each end, left above and right below. Click one to disconnect that side, click again to bring it back.</li>
       <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 NAMs, 2 cabs, 2 IRs, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
@@ -73,7 +74,7 @@
     <h2><span class="n">03</span><span>Levels</span></h2>
     <ul>
       <li><b>Input</b> brings your interface's level to the level of a real guitar at a real amp's input. It decides how hard the amp is driven, like your picking hand: set it once with <b>Auto</b> and leave it.</li>
-      <li><b>Output</b> only changes the volume, never the sound. Its <b>Auto</b> listens for a few seconds and brings the result to a common level.</li>
+      <li><b>Output</b> only changes the volume, never the sound. Both work with any chain: with no amp in it, <b>Input</b> is a volume too. Output's <b>Auto</b> listens for a few seconds and brings the result to a common level.</li>
       <li>In the app, the <b>OUT</b> meter shows the left (L) and right (R) channels. They match while the chain is mono.</li>
       <li>The <b>IN</b> meter turns red when the signal clips; <b>LIMIT</b>, at the top right, lights up when the output is being held down (see <b>Out</b> below).</li>
       <li><b>Gain</b> (or Volume, Pre-amp, Preamp, depending on the amp) sets the preamp's distortion; <b>Master</b>, on the amps that have one, drives the power amp, where compression and supply sag come from.</li>
@@ -82,7 +83,7 @@
   </section>
 
   <section id="amps">
-    <h2><span class="n">04</span><span>The ten tube amps</span></h2>
+    <h2><span class="n">04</span><span>The eleven tube amps</span></h2>
     <p>Each style is built from the circuit of a well-known kind of amp: the same stages, the same tone stack, the same power tubes. They are inspired by those amps, not copies of a product.</p>
     <div class="card">
       <h3>Top Boost 30 <small>EL84</small></h3>
@@ -147,7 +148,7 @@
       <p>The switches do a lot here. <b>Boost</b> is the big one: with it off, Blue stays close to clean with Gain at noon; turn it on for a full lead sound. <b>Pre EQ</b> adds bite before the distortion, <b>1</b> on the highs and <b>2</b> down into the mids, strongest at low Gain. <b>Structure H</b> gives more gain and more body than <b>L</b>. <b>Excursion</b> sets how the power amp holds the speaker: <b>Tight</b> is firm and controlled, <b>Loose</b> is bigger and louder.</p>
       <p class="knobs">Clean / Lead · Blue / Red (Lead) · Pre EQ off / 1 / 2 · Structure L / H (Lead) · Excursion Tight / Medium / Loose · Boost · Gain · Treble · Middle · Bass · Volume · Presence</p>
     </div>
-    <p>Each amp shows only the controls its original has. <b>Hi</b> and <b>Lo</b>, over the jack of some amps, are the two inputs: <b>Lo</b> halves the guitar, for hot pickups or more clean room. All amps run into a simulated speaker load, so the power amp reacts to the speaker as it would in a real cabinet. It follows the Cab block after the amp: each speaker, box and <b>Back</b> loads the amp in its own way and changes how its lows and highs respond, most on the amps with little or no negative feedback. Leave <b>Speaker load</b> on (in the app it is in the bottom bar, in the plugin among the host parameters); switch it off only when a real cabinet follows the amp.</p>
+    <p>Each amp shows only the controls its original has. <b>Hi</b> and <b>Lo</b>, over the jack of some amps, are the two inputs: <b>Lo</b> halves the guitar, for hot pickups or more clean room. All amps run into a simulated speaker load, so the power amp reacts to the speaker as it would in a real cabinet. It follows the Cab block after the amp: each speaker, box and <b>Back</b> loads the amp in its own way and changes how its lows and highs respond, most on the amps with little or no negative feedback. Leave <b>Speaker load</b> on (it is in <b>Settings</b>); switch it off only when a real cabinet follows the amp.</p>
 
   </section>
 
@@ -173,7 +174,7 @@
     </div>
     <div class="card">
       <h3>Cab</h3>
-      <p>A simulated cabinet, with no file to load. Choose the <b>box</b> (from 1x8 to 4x12, plus <b>4x12 OS</b>, the taller American oversize, with slightly deeper lows), its <b>back</b> (closed is tight, open is airier with less low end), the <b>speaker</b> and the <b>microphone</b>. To start: a closed <b>4x12 OS</b> with <b>Vintage 30</b> for the Double Recto, an open <b>1x12</b> with <b>Black 200</b> or <b>Shadow 90</b> for the Landmark 2C+. Drag the microphone in the two pictures, or use the knobs: the cone's centre is bright and its edge dark, close up there is more low end, and turning it with <b>Angle</b> softens the highs. A second microphone is off until you choose one: it goes on the speaker next to the first (or on the same one, in a box with only one), it has its own place, <b>Mic 1 / 2</b> blends the two, and they are always in phase, so moving one never hollows out the sound. <b>Speaker drive</b> is the speaker working hard: turn it up and the lows compress, the sound gets rounder and a little dirtier; switch it off for a cabinet that sounds the same soft and loud, as an IR does. <b>Wood and floor</b>, off by default, lets the box ring a little (<b>Wood</b>) and the sound bounce off the floor (<b>Floor</b>, more audible with the microphone further away). <b>Box volume</b> makes the box smaller or bigger than usual for its speakers. Use it in place of an IR, not together with one. It has its own high-pass and low-pass, off by default.</p>
+      <p>A simulated cabinet, with no file to load. Choose the <b>box</b> (from 1x8 to 4x12, plus <b>4x12 OS</b>, the taller American oversize, with slightly deeper lows), its <b>back</b> (closed is tight, open is airier with less low end), the <b>speaker</b> and the <b>microphone</b>. To start: a closed <b>4x12 OS</b> with <b>Vintage 30</b> for the Double Recto, an open <b>1x12</b> with <b>Black 200</b> or <b>Shadow 90</b> for the Landmark 2C+. Drag the microphone in the two pictures, or use the knobs: the cone's centre is bright and its edge dark, close up there is more low end, and turning it with <b>Angle</b> softens the highs. A second microphone is off until you choose one: it goes on the speaker next to the first (or on the same one, in a box with only one), it has its own place, <b>Mic 1 / 2</b> blends the two, and they are always in phase, so moving one never hollows out the sound. With the block in <b>Stereo</b>, <b>Pan 1</b> and <b>Pan 2</b> place each microphone between left and right: two different microphones, one per side, make one amp wide. <b>Speaker drive</b> is the speaker working hard: turn it up and the lows compress, the sound gets rounder and a little dirtier; switch it off for a cabinet that sounds the same soft and loud, as an IR does. <b>Wood and floor</b>, off by default, lets the box ring a little (<b>Wood</b>) and the sound bounce off the floor (<b>Floor</b>, more audible with the microphone further away). <b>Box volume</b> makes the box smaller or bigger than usual for its speakers. Use it in place of an IR, not together with one. It has its own high-pass and low-pass, off by default.</p>
     </div>
     <div class="card">
       <h3>NAM</h3>
@@ -186,16 +187,16 @@
     </div>
     <div class="card">
       <h3>Delay</h3>
-      <p>After the cabinet, so the repeats stay clean of the amp's distortion. Three types: <b>Analog</b> (a bucket-brigade pedal, 20–600 ms: darker repeats as the time gets longer), <b>Tape</b> (a tape echo, 50–1000 ms: saturation, wow and flutter, pitch that slides when you turn Time), <b>Digital</b> (clean, up to 2 s). <b>Time</b>, <b>Feedback</b> (how many repeats), <b>Tone</b>, <b>Mix</b>. Switching it off lets the last repeats fade out.</p>
+      <p>After the cabinet, so the repeats stay clean of the amp's distortion. Three types: <b>Analog</b> (a bucket-brigade pedal, 20–600 ms: darker repeats as the time gets longer), <b>Tape</b> (a tape echo, 50–1000 ms: saturation, wow and flutter, pitch that slides when you turn Time), <b>Digital</b> (clean, up to 2 s). <b>Time</b>, <b>Feedback</b> (how many repeats), <b>Tone</b>, <b>Mix</b> (how much of the sound is repeats: at 50% they are as loud as your dry sound, at 100% you hear only the repeats). Switching it off lets the last repeats fade out.</p>
     </div>
     <div class="card">
       <h3>Modulation</h3>
-      <p>After the cabinet, like the delay. Seven pedals, each with the controls of the original it follows. Up to four in the chain.</p>
+      <p>After the cabinet, like the delay. Seven pedals, each with the controls of the original it follows. Up to four in the chain. Chorus, flanger, phaser and detune also have a <b>Mix</b>: 0% is your dry sound, 50% the classic pedal, 100% the effect alone.</p>
       <ul>
         <li><b>Chorus</b>: a short delay swept by a slow wave and darkened like an old analog chip. <b>Rate</b> is the speed, <b>Depth</b> how far the pitch moves.</li>
         <li><b>Flanger</b>: a much shorter delay, for the classic jet sweep. <b>Rate</b> is the speed, <b>Range</b> how low the sweep goes, <b>Color</b> how sharp and metallic it sounds. <b>Filter Matrix</b> stops the sweep: <b>Range</b> then sets a fixed, bell-like tone.</li>
         <li><b>Phaser</b>: a four-stage phase pedal, softer and more swirling than the flanger, with one knob, <b>Speed</b>. <b>Script</b> switches to the smoother sound of the first version.</li>
-        <li><b>Detune</b>: two extra voices, one a few cents above your note and one below. <b>Pitch</b> sets how far (up to 50 cents, half a semitone), <b>Delay</b> how late they come: none for a thick shimmer, some for a doubled guitar. <b>Mix</b> goes from your dry sound to the two voices alone.</li>
+        <li><b>Detune</b>: two extra voices, one a few cents above your note and one below. <b>Pitch</b> sets how far (up to 50 cents, half a semitone), <b>Delay</b> how late they come: none for a thick shimmer, some for a doubled guitar.</li>
         <li><b>Tremolo</b>: the level pulses like the tremolo of an old amp. <b>Speed</b> and <b>Intensity</b>.</li>
         <li><b>Vibe</b>: the throbbing, uneven swirl of the 1960s lamp-and-photocell pedals. <b>Speed</b>, <b>Intensity</b>, <b>Volume</b>, and a switch: down for the usual swirl, up for <b>Vibrato</b>, the effect without your dry sound.</li>
         <li><b>Rotary</b>: a rotating-speaker cabinet in mono, with a horn for the highs and a drum for the lows. <b>Fast</b> switches between the two speeds; both take a moment to get there, the drum much longer. <b>Balance</b> goes from drum to horn.</li>
@@ -203,7 +204,7 @@
     </div>
     <div class="card">
       <h3>Reverb</h3>
-      <p>Four types: <b>Spring</b> (the tube-driven spring tank of a 1960s American amp, with its drip and splash), <b>Room</b>, <b>Plate</b> and <b>Hall</b>. <b>Decay</b>, <b>Tone</b>, <b>Mix</b>. Set it to <b>Stereo</b> for a wide reverb, at the end of the chain; in <b>Mono</b> it works like a reverb pedal.</p>
+      <p>Four types: <b>Spring</b> (the tube-driven spring tank of a 1960s American amp, with its drip and splash), <b>Room</b>, <b>Plate</b> and <b>Hall</b>. <b>Decay</b>, <b>Tone</b>, <b>Mix</b> (how much of the sound is reverb: at 100% you hear only the reverb). For a dry amp in the centre and effects at the sides, put the effects in two branches after the cabinet at 100%, one panned left and one right. Set it to <b>Stereo</b> for a wide reverb, at the end of the chain; in <b>Mono</b> it works like a reverb pedal.</p>
     </div>
     <div class="card">
       <h3>Split</h3>
@@ -231,11 +232,11 @@
   <section id="presets">
     <h2><span class="n">06</span><span>Presets and scenes</span></h2>
     <ul>
-      <li>The bottom bar has everything for presets: arrows to step through your presets, the preset's name, <b>SAVE</b> and eight <b>scene</b> pads. Click a preset or a scene and the sound changes at once, with a short fade so there is no click.</li>
-      <li>When you change something, the name turns amber with a dot. <b>SAVE</b> (or Ctrl/Cmd+S) writes it over the preset; if that preset was changed elsewhere in the meantime (another window, for example), it asks you for a slot instead. Double-click the name to rename it.</li>
-      <li>Click the name to open the browser: eight banks (A to H) of eight presets. Click a preset to load it, or an empty slot to save the current sound there. Right-click a slot for Save here, Rename, Copy, Paste and Clear; replacing or clearing a preset asks you right in the slot. A preset keeps the chain, every knob and switch, the amp style and the names of the IR and NAM files. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
+      <li>The bottom bar has everything for presets: arrows to step through your presets, the preset's name, <b>Save</b> (the disk) and eight <b>scene</b> pads. Click a preset or a scene and the sound changes at once, with a short fade so there is no click.</li>
+      <li>When you change something, the name turns amber with a dot, and the disk turns amber too. <b>Save</b> (or Ctrl/Cmd+S) writes it over the preset; if that preset was changed elsewhere in the meantime (another window, for example), it asks you for a slot instead. Double-click the name to rename it.</li>
+      <li>Click the name to open the browser: eight banks (A to H) of eight presets. Click a preset to load it, or an empty slot and then <b>New</b> to start a preset there with only In and Out. If the sound you have is not saved, it asks first whether to save or discard it. Right-click a slot for Save here, Rename, Copy, Paste and Clear; replacing or clearing a preset asks you right in the slot. A preset keeps the chain, every knob and switch, the amp style and the names of the IR and NAM files. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
       <li>If you load another preset with unsaved changes, the change is instant and for six seconds an <b>Undo</b> brings your edits back.</li>
-      <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Click a pad to switch; an empty pad starts as a copy of what you hear, and your next change makes it a scene. One <b>SAVE</b> stores the preset with all its scenes. Right-click a pad for Copy, Paste and Reset. A scene never moves blocks or changes the IR and NAM files.</li>
+      <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Click a pad to switch; an empty pad starts as a copy of what you hear, and your next change makes it a scene. One <b>Save</b> stores the preset with all its scenes. Right-click a pad for Copy, Paste and Reset. A scene never moves blocks or changes the IR and NAM files.</li>
       <li>The plugin and the app share the same presets, saved as text files in <code>Music/Oxidize Amps/Presets</code>, one file per bank. Copy them to share or back them up. The plugin's own state still travels with your DAW project as before.</li>
       <li>A preset made with a newer version can hold a block yours does not have. It shows as <b>Missing</b>, makes no sound and is kept when you save. Swap it with a right-click, or update to hear it.</li>
       <li>Presets name the IR and NAM files but do not include them. If a file is not on your computer its block says <b>IR missing</b> or <b>NAM missing</b>: put the file in that block's folder and press <b>Rescan</b>.</li>
@@ -247,10 +248,11 @@
   <section id="app">
     <h2><span class="n">07</span><span>Standalone app</span></h2>
     <ul>
-      <li><b>Settings &gt; Audio</b> (top right) chooses the input and output devices, which input carries the guitar, the outputs, sample rate and buffer size. A smaller buffer means less latency but more CPU.</li>
+      <li><b>Settings</b> (the gear, top right) shows what the audio is running on and chooses the input and output devices, which input carries the guitar, the outputs, sample rate and buffer size. A smaller buffer means less latency but more CPU. A dot on the gear means there is something to read there: red when the audio has stopped, amber after a dropout, white when a newer version is out.</li>
+      <li><b>Updates</b> (app and plugin): once a day the window checks whether a newer version is out. If there is one, a white dot shows on the gear, and <b>Settings</b> has what is new and a <b>Download</b> button that opens the page in your browser. Nothing is downloaded or installed by itself, and nothing pops up while you play. Tick <b>Include test versions</b> to hear about those too, or untick <b>Check for updates once a day</b> to turn it off.</li>
       <li><b>Settings &gt; Oversampling</b> (app and plugin) is how fast the amps and pedals run inside. <b>192 kHz</b> is the normal choice. <b>96 kHz</b> takes about half the CPU: clean sounds hardly change, but high notes with a lot of gain can turn harsh. <b>384 kHz</b> is the cleanest and takes about twice the CPU. <b>Hybrid</b> runs only the parts of each amp that need it at 192 kHz: close to <b>192 kHz</b> for less CPU, except with a high-gain amp's Master near 10. You can change it while you play; the sound dips for an instant. It is not part of a preset.</li>
-      <li><b>Metronome</b> (top right, in the plugin as well) opens a wind-up metronome with a click you hear over your playing. Slide the weight along the pendulum to set the tempo, as on a real one: up is slower, down is faster, from 30 to 300 bpm. You can also drag or type the number, step it with − and +, or tap the beat. Choose the beats per bar (the first one is higher, and its lamp has a ring) and the volume, then press Start: the pendulum passes the middle on each click. Drag the window out of the way to keep it open while you play; closing it stops the click.</li>
-      <li><b>Tuner</b> (top right, in the plugin as well) opens a tuner for the guitar on your input and <b>mutes the output</b> while it is open. Pluck one string: the tuner finds the nearest string of the tuning and shows how many cents it is off; the dot goes green when it is in tune. Choose standard, half or whole step down, drop D, drop C or a custom tuning (drag each string's note; it is remembered), and set A4 between 430 and 450 Hz. Close it to hear the amp again.</li>
+      <li><b>Metronome</b> (its icon is at the top right, in the plugin as well) opens a wind-up metronome with a click you hear over your playing. Slide the weight along the pendulum to set the tempo, as on a real one: up is slower, down is faster, from 30 to 300 bpm. You can also drag or type the number, step it with − and +, or tap the beat. Choose the beats per bar (the first one is higher, and its lamp has a ring) and the volume, then press Start: the pendulum passes the middle on each click. Drag the window out of the way to keep it open while you play; closing it stops the click.</li>
+      <li><b>Tuner</b> (the tuning fork, top right, in the plugin as well) opens a tuner for the guitar on your input and <b>mutes the output</b> while it is open. Pluck one string: the tuner finds the nearest string of the tuning and shows how many cents it is off; the dot goes green when it is in tune. Choose standard, half or whole step down, drop D, drop C or a custom tuning (drag each string's note; it is remembered), and set A4 between 430 and 450 Hz. Close it to hear the amp again.</li>
       <li>The <b>CPU</b> meter shows how much of each buffer's time the processing takes; above 80% it turns red, close to dropouts: raise the buffer size.</li>
       <li>Your settings are saved and come back the next time you open the app.</li>
     </ul>

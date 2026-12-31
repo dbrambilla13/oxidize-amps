@@ -9,8 +9,11 @@ pub const CALIBRATION_SECONDS: f32 = 6.0;
 /// The strongest peak of the calibration lands here at the amp's input, in volts: a hard strum
 /// on humbuckers.
 pub const CALIBRATION_TARGET_VOLTS: f64 = 1.0;
+/// Input as the plugin and the app start: with the interface's gain set so that the hardest picks
+/// just miss clipping, they reach the amp at about 1 V.
+pub const DEFAULT_INPUT_DB: f32 = 0.0;
 /// Range of the Input gain the calibration may choose, in dB (the plugin's parameter range).
-pub const INPUT_DB_RANGE: (f32, f32) = (-12.0, 30.0);
+pub const INPUT_DB_RANGE: (f32, f32) = (-24.0, 24.0);
 /// Below this peak (about −60 dBFS) the calibration heard nothing.
 const SILENT_PEAK: f32 = 1e-3;
 
@@ -323,7 +326,7 @@ mod tests {
     #[test]
     fn calibration_reports_silence_and_clamps() {
         assert_eq!(calibration_for_peak(1e-5), Calibration::Silent);
-        assert_eq!(calibration_for_peak(0.002), Calibration::InputDb(30.0));
+        assert_eq!(calibration_for_peak(0.002), Calibration::InputDb(24.0));
         assert_eq!(calibration_for_peak(1.0), Calibration::InputDb(0.0));
     }
 

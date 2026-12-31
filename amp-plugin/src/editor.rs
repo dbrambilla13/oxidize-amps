@@ -1,5 +1,5 @@
 //! The plugin window: a bar with the input (level, Auto, channel), the rack of modules drawn by
-//! `amp-ui-egui`, and a bar with the speaker load and the chosen amp's Output. Every control is a
+//! `amp-ui-egui`, and a bar with the chosen amp's Output and the presets. Every control is a
 //! host parameter, so automation, undo and the host's generic view stay in step with it; the IR
 //! choice and the rack are saved with the project instead. Auto listens to the guitar and sets
 //! Input.
@@ -14,7 +14,7 @@ use nice_plug::prelude::*;
 use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{
     EguiEditor, EguiEditorState, EguiNiceSettings, Frame, NiceEguiApp, RepaintNotifier,
-    create_egui_editor, widgets::ParamSlider,
+    create_egui_editor,
 };
 
 use crate::{
@@ -26,12 +26,14 @@ use amp_ir::{
     self as cab, CAB_STAGES, CABS, CabShared, CalibrationState, LevelShared, NAMS, NamShared,
 };
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
-use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
-use amp_ui_egui::{Dialog, MetronomeWindow, OVERSAMPLING_HINT, PresetBar, TunerWindow};
+use amp_ui_egui::theme::{GREY, WHITE};
+use amp_ui_egui::{
+    Dialog, Icon, MetronomeWindow, OVERSAMPLING_HINT, PresetBar, SPEAKER_LOAD_HINT, TunerWindow,
+    icon_button,
+};
 
 const BAR_H: f32 = 48.0;
 const MARGIN: f32 = 16.0;
-const SLIDER_WIDTH: f32 = 180.0;
 /// How long the calibration's result stays on screen.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
 
@@ -509,6 +511,24 @@ fn caption(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).small().color(GREY));
 }
 
+/// A dB parameter on a bar's fader, with the host's gestures around each move.
+fn db_fader(ui: &mut egui::Ui, setter: &ParamSetter, param: &FloatParam, name: &str) {
+    let mut db = param.value();
+    let range = param.preview_plain(0.0)..=param.preview_plain(1.0);
+    let width = amp_ui_egui::fader_width(ui.ctx());
+    let default = param.default_plain_value();
+    let edit = amp_ui_egui::fader(ui, name, &mut db, range, default, width);
+    if edit.started {
+        setter.begin_set_parameter(param);
+    }
+    if edit.changed {
+        setter.set_parameter(param, db);
+    }
+    if edit.ended {
+        setter.end_set_parameter(param);
+    }
+}
+
 /// A row of buttons for an enum parameter, one per choice.
 fn choices<T: Enum + PartialEq + Copy + Send + Sync + 'static>(
     ui: &mut egui::Ui,
@@ -622,6 +642,7 @@ impl NiceEguiApp for App {
         for nam in nams {
             nam.collect();
         }
+        let output_amp = params.grid().output_amp(gui.selected.amp);
         if let Some(result) = levels.take_calibration() {
             match result {
                 Calibration::InputDb(db) => {
@@ -630,7 +651,7 @@ impl NiceEguiApp for App {
                     setter.end_set_parameter(&params.input_db);
                 }
                 Calibration::OutputChangeDb(db) => {
-                    let output = &params.amp(gui.selected.amp).chosen().output_db;
+                    let output = &params.amp(output_amp).chosen().output_db;
                     let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
                     setter.begin_set_parameter(output);
                     setter.set_parameter(output, (output.value() + db).clamp(lo, hi));
@@ -640,15 +661,10 @@ impl NiceEguiApp for App {
             }
             gui.message = Some((calibration_message(result), Instant::now()));
         }
-        let listening = match levels.state() {
-            CalibrationState::Listening(progress) => Some(progress),
-            _ => None,
-        };
-        let listening_out = match levels.output_state() {
-            CalibrationState::Listening(progress) => Some(progress),
-            _ => None,
-        };
-        if listening.is_some() || listening_out.is_some() {
+        let (in_state, out_state) = (levels.state(), levels.output_state());
+        if matches!(in_state, CalibrationState::Listening(_))
+            || matches!(out_state, CalibrationState::Listening(_))
+        {
             ctx.request_repaint();
         }
         let frame = egui::Frame::new()
@@ -660,73 +676,39 @@ impl NiceEguiApp for App {
             .frame(frame)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.label(
-                        RichText::new("OXIDIZE AMPS")
-                            .strong()
-                            .size(17.0)
-                            .color(WHITE),
+                    amp_ui_egui::logo(ui);
+                    ui.add_space(12.0);
+                    db_fader(ui, setter, &params.input_db, "INPUT");
+                    let auto = amp_ui_egui::auto_button(
+                        ui,
+                        in_state,
+                        "Listen for a few seconds and set Input: strum as hard as you play",
                     );
-                    ui.add_space(24.0);
-                    caption(ui, "INPUT");
-                    ui.add(
-                        ParamSlider::for_param(&params.input_db, setter).with_width(SLIDER_WIDTH),
-                    );
-                    match listening {
-                        Some(progress) => {
-                            let left = amp_core::CALIBRATION_SECONDS * (1.0 - progress);
-                            if ui
-                                .button(RichText::new(format!("Play! {left:.0} s")).color(ACCENT))
-                                .on_hover_text("Strum as hard as you play")
-                                .clicked()
-                            {
-                                levels.start_calibration();
-                            }
-                        }
-                        None => {
-                            if ui
-                                .button(RichText::new("AUTO").color(ACCENT))
-                                .on_hover_text(
-                                    "Listen for a few seconds and set Input: \
-                                     strum as hard as you play",
-                                )
-                                .clicked()
-                            {
-                                gui.message = None;
-                                levels.start_calibration();
-                            }
-                        }
+                    if auto.clicked() {
+                        gui.message = None;
+                        levels.start_calibration();
                     }
-                    let note = match &gui.message {
-                        Some((text, at)) if at.elapsed() < MESSAGE_TIME => Some(text.clone()),
-                        _ => None,
-                    };
-                    if let Some(note) = note {
-                        ui.label(RichText::new(note).small().color(ACCENT));
+                    if let Some((text, at)) = &gui.message
+                        && at.elapsed() < MESSAGE_TIME
+                    {
+                        amp_ui_egui::note_under(ui, &auto, text);
                     }
                     // Right to left: added from the window's edge inwards.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = RichText::new("Settings").color(if dialog.open {
-                            ACCENT
-                        } else {
-                            WHITE
-                        });
-                        if ui.button(label).clicked() {
+                        let settings = icon_button(ui, Icon::Settings, "Settings", dialog.open);
+                        if settings.clicked() {
                             dialog.open = !dialog.open;
                         }
-                        let label = RichText::new("Tuner").color(if self.tuner.open {
-                            ACCENT
-                        } else {
-                            WHITE
-                        });
-                        if ui.button(label).clicked() {
+                        if let Some(news) = dialog.news() {
+                            amp_ui_egui::badge(ui, &settings, WHITE);
+                            settings.on_hover_text(news);
+                        }
+                        if icon_button(ui, Icon::Tuner, "Tuner", self.tuner.open).clicked() {
                             self.tuner.open = !self.tuner.open;
                         }
-                        let label = RichText::new("Metronome").color(if self.metronome.open {
-                            ACCENT
-                        } else {
-                            WHITE
-                        });
-                        if ui.button(label).clicked() {
+                        if icon_button(ui, Icon::Metronome, "Metronome", self.metronome.open)
+                            .clicked()
+                        {
                             self.metronome.open = !self.metronome.open;
                         }
                         ui.add_space(12.0);
@@ -740,63 +722,30 @@ impl NiceEguiApp for App {
             .frame(frame)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    caption(ui, "SPEAKER LOAD");
-                    let mut load = params.speaker_load.value();
-                    if ui
-                        .checkbox(&mut load, "")
-                        .on_hover_text("Off when a real cabinet follows the amp")
-                        .changed()
-                    {
-                        setter.begin_set_parameter(&params.speaker_load);
-                        setter.set_parameter(&params.speaker_load, load);
-                        setter.end_set_parameter(&params.speaker_load);
-                    }
-                    ui.add_space(24.0);
-                    caption(ui, "OUTPUT");
-                    let k = params.amp(gui.selected.amp).chosen();
-                    ui.add(ParamSlider::for_param(&k.output_db, setter).with_width(SLIDER_WIDTH));
-                    let label = match listening_out {
-                        Some(progress) => RichText::new(format!(
-                            "Play! {:.0} s",
-                            amp_core::CALIBRATION_SECONDS * (1.0 - progress)
-                        )),
-                        None => RichText::new("AUTO"),
-                    };
-                    if ui
-                        .button(label.color(ACCENT))
-                        .on_hover_text(
-                            "Listen for a few seconds and set Output to the common level: \
-                             play as you will play",
-                        )
-                        .clicked()
-                    {
+                    let k = params.amp(output_amp).chosen();
+                    db_fader(ui, setter, &k.output_db, "OUTPUT");
+                    let auto = amp_ui_egui::auto_button(
+                        ui,
+                        out_state,
+                        "Listen for a few seconds and set Output to the common level: \
+                         play as you will play",
+                    );
+                    if auto.clicked() {
                         gui.message = None;
                         levels.start_output_calibration();
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let left_to_right = egui::Layout::left_to_right(egui::Align::Center);
-                        let selected = gui.selected;
-                        let folder = ui.with_layout(left_to_right, |ui| {
-                            let mut host = PluginHost {
-                                params,
-                                setter,
-                                shared,
-                                nams,
-                                gui,
-                            };
-                            presets.quick(ui, &mut host)
-                        });
-                        if let Some(dir) = folder.inner {
-                            amp_ir::reveal(&dir);
-                        }
-                        gui.selected = selected;
-                        if ui.available_width() > 360.0 {
-                            caption(
-                                ui,
-                                "Knobs: drag up or down, Shift for finer, double-click to reset",
-                            );
-                        }
-                    });
+                    let selected = gui.selected;
+                    let mut host = PluginHost {
+                        params,
+                        setter,
+                        shared,
+                        nams,
+                        gui,
+                    };
+                    if let Some(dir) = presets.quick(ui, &mut host) {
+                        amp_ir::reveal(&dir);
+                    }
+                    gui.selected = selected;
                 });
             });
 
@@ -862,6 +811,17 @@ impl NiceEguiApp for App {
                 }
             });
             ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                caption(ui, "SPEAKER LOAD");
+                let mut on = params.speaker_load.value();
+                if ui.checkbox(&mut on, "").changed() {
+                    setter.begin_set_parameter(&params.speaker_load);
+                    setter.set_parameter(&params.speaker_load, on);
+                    setter.end_set_parameter(&params.speaker_load);
+                }
+                caption(ui, SPEAKER_LOAD_HINT);
+            });
+            ui.add_space(6.0);
             caption(
                 ui,
                 "The sample rate, buffer size and devices are set by your host.",
@@ -872,5 +832,113 @@ impl NiceEguiApp for App {
         // baseview 0.4 drops the repaints egui asks for while it draws (they don't set
         // `redraw_requested`), so the frame after a click or drag never came and the window lagged.
         self.repaint.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use amp_ui::Scale;
+    use amp_ui::preset::{Preset, all_bindings};
+    use nice_plug::context::PluginApi;
+    use nice_plug::context::gui::GuiContextInner;
+
+    /// A host that takes every parameter at once.
+    struct Immediate;
+
+    impl GuiContextInner for Immediate {
+        fn plugin_api(&self) -> PluginApi {
+            PluginApi::Clap
+        }
+        unsafe fn raw_begin_set_parameter(&self, _: ParamPtr) {}
+        unsafe fn raw_set_parameter_normalized(&self, param: ParamPtr, normalized: f32) {
+            // SAFETY: the parameters outlive the test's `PluginHost`, the only caller.
+            unsafe { param._internal_set_normalized_value(normalized) };
+        }
+        unsafe fn raw_end_set_parameter(&self, _: ParamPtr) {}
+        fn get_state(&self) -> PluginState {
+            unimplemented!()
+        }
+        fn set_state(&self, _: PluginState) {}
+        fn request_restart(&self) {}
+    }
+
+    fn with_host(test: impl FnOnce(&mut PluginHost, &AmpParams)) {
+        let params = AmpParams::default();
+        let mut gui = Gui {
+            dir: PathBuf::new(),
+            irs: Vec::new(),
+            nam_dir: PathBuf::new(),
+            nams: Vec::new(),
+            selected: Selected::default(),
+            style: [None; amp_ir::AMPS],
+            message: None,
+        };
+        let mut host = PluginHost {
+            params: &params,
+            setter: &ParamSetter::new(&Immediate),
+            shared: &std::array::from_fn(|_| Arc::default()),
+            nams: &std::array::from_fn(|_| Arc::default()),
+            gui: &mut gui,
+        };
+        test(&mut host, &params);
+    }
+
+    #[test]
+    fn every_control_spans_its_parameters_range() {
+        with_host(|host, _| {
+            let mut wrong = Vec::new();
+            for style in Archetype::ALL {
+                host.set_archetype(style);
+                for b in all_bindings() {
+                    let Target::Float(p) = host.target(b) else {
+                        continue;
+                    };
+                    // By number, with room for more names in the parameter.
+                    if matches!(b.scale(), Scale::Steps(_)) {
+                        continue;
+                    }
+                    for end in [0.0, 1.0] {
+                        let (param, panel) = (p.preview_plain(end), b.scale().plain(end));
+                        if (param - panel).abs() > 1e-3 * param.abs().max(1.0) {
+                            wrong.push(format!("{style:?} {b:?}: {param}, panel {panel}"));
+                        }
+                    }
+                }
+            }
+            assert!(wrong.is_empty(), "{wrong:#?}");
+        });
+    }
+
+    #[test]
+    fn a_preset_from_the_app_has_the_same_mix_in_the_plugin() {
+        // What the app writes: 10 % in scene 1, 70 % in scene 2.
+        let blocks = |mix: f32| {
+            ["delay", "modulation", "reverb"]
+                .map(|b| format!(r#"{{"block":"{b}","copy":1,"values":{{"mix":{mix}}}}}"#))
+                .join(",")
+        };
+        let json = format!(
+            r#"{{"version":2,"name":"","grid":"g1;3;io;d1,m1,r1","blocks":[{}],
+            "scenes":{{"1":{{"blocks":[{}]}}}}}}"#,
+            blocks(0.1),
+            blocks(0.7),
+        );
+        let preset: Preset = serde_json::from_str(&json).unwrap();
+        with_host(|host, p| {
+            preset.apply(host);
+            for (scene, percent) in [(0, 10.0), (1, 70.0)] {
+                preset.apply_scene(scene, host);
+                for mix in [&p.delay(1).mix, &p.modulation(1).mix, &p.reverb(1).mix] {
+                    assert!((mix.value() * 10.0 - percent).abs() < 0.01, "{mix}");
+                }
+                // And back: what the plugin saves is what the app reads.
+                let saved = serde_json::to_value(Preset::capture(host, "")).unwrap();
+                for block in saved["blocks"].as_array().unwrap() {
+                    let mix = block["values"]["mix"].as_f64().unwrap() * 100.0;
+                    assert!((mix - f64::from(percent)).abs() < 0.01, "{block}");
+                }
+            }
+        });
     }
 }

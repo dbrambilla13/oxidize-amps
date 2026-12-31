@@ -1,9 +1,13 @@
-//! The app's icon, drawn in code in the rack's look: an amp head in white lines on black, with
-//! its knobs and the amber light. [`rgba`] rasterises it at any size, so the window, the Mac
+//! The logo's mark (a triode, white on black with an amber grid) and the app's icon made of it,
+//! drawn in code. [`rgba`] rasterises it at any size, so the window, the Mac
 //! bundle, the Windows `.exe` ([`ico`]) and any later target take it from one place, with no image files
 //! in git.
 
-use crate::theme::{ACCENT, BLACK, DIM, GREY, Rgb, WHITE};
+use crate::theme::{ACCENT, BLACK, DIM, Rgb, WHITE};
+
+/// The mark's side in the icon, larger when the icon has few pixels.
+const MARK_SIDE: f32 = 0.6;
+const SMALL_MARK_SIDE: f32 = 0.74;
 
 /// The icon as RGBA bytes, `size` × `size`, rows from the top.
 pub fn rgba(size: u32) -> Vec<u8> {
@@ -20,6 +24,71 @@ pub fn rgba(size: u32) -> Vec<u8> {
     out
 }
 
+/// The logo's mark: the triode of the schematics, its three leads leaving the glass. In a square
+/// of side 1, y down.
+pub struct Mark {
+    /// The glass: radius of the line's middle, and its width.
+    pub ring: (f32, f32),
+    pub bars: [Bar; 7],
+}
+
+/// A filled rectangle, corner to corner.
+pub struct Bar {
+    pub min: (f32, f32),
+    pub max: (f32, f32),
+    pub accent: bool,
+}
+
+const fn bar(x0: f32, y0: f32, x1: f32, y1: f32, accent: bool) -> Bar {
+    Bar {
+        min: (x0, y0),
+        max: (x1, y1),
+        accent,
+    }
+}
+
+/// The mark from [`SMALL_BELOW`] pixels up.
+const MARK: Mark = Mark {
+    ring: (0.395, 0.085),
+    bars: [
+        // Plate and its lead.
+        bar(0.46, 0.0, 0.54, 0.3, false),
+        bar(0.31, 0.255, 0.69, 0.345, false),
+        // Grid, where the guitar goes in.
+        bar(0.0, 0.4575, 0.31, 0.5425, true),
+        bar(0.4, 0.4575, 0.53, 0.5425, true),
+        bar(0.62, 0.4575, 0.75, 0.5425, true),
+        // Cathode and its lead.
+        bar(0.31, 0.6525, 0.69, 0.7375, false),
+        bar(0.31, 0.6525, 0.395, 1.0, false),
+    ],
+};
+
+/// The same with thicker lines, for the sizes where [`MARK`]'s would blur.
+const SMALL_MARK: Mark = Mark {
+    ring: (0.39, 0.09),
+    bars: [
+        bar(0.455, 0.0, 0.545, 0.3, false),
+        bar(0.3, 0.24, 0.7, 0.34, false),
+        bar(0.0, 0.45, 0.33, 0.55, true),
+        bar(0.44, 0.45, 0.57, 0.55, true),
+        bar(0.68, 0.45, 0.79, 0.55, true),
+        bar(0.29, 0.66, 0.7, 0.76, false),
+        bar(0.29, 0.66, 0.39, 1.0, false),
+    ],
+};
+
+const SMALL_BELOW: f32 = 40.0;
+
+/// The mark to draw at `side` pixels.
+pub fn mark(side: f32) -> &'static Mark {
+    if side < SMALL_BELOW {
+        &SMALL_MARK
+    } else {
+        &MARK
+    }
+}
+
 /// Colour (straight, not premultiplied) and coverage at `p`; `px` is one pixel in icon units.
 fn pixel(p: (f32, f32), px: f32) -> ([u8; 3], f32) {
     // Tile: a rounded square with a margin, as both macOS and Windows expect.
@@ -29,35 +98,29 @@ fn pixel(p: (f32, f32), px: f32) -> ([u8; 3], f32) {
         return ([0, 0, 0], 0.0);
     }
     let mut c = to_f(BLACK);
-    let line = 0.018_f32.max(px);
     let fine = 0.011_f32.max(px * 0.8);
 
     // The tile's edge.
     paint(&mut c, DIM, coverage(tile.abs() - fine * 0.5, px));
 
-    // The head: cabinet, handle, grille cloth over a control panel.
-    let head = rounded_box(p, (0.5, 0.53), (0.31, 0.19), 0.025);
-    paint(&mut c, WHITE, coverage(head.abs() - line * 0.5, px));
-    let handle = rounded_box(p, (0.5, 0.315), (0.09, 0.025), 0.02);
-    paint(&mut c, WHITE, coverage(handle.abs() - line * 0.5, px));
-
-    // Grille: diagonal weave inside its frame, then the frame.
-    let grille = rounded_box(p, (0.5, 0.47), (0.27, 0.095), 0.012);
-    if grille < 0.0 {
-        let period = 0.045;
-        let d = ((p.0 + p.1) / period).fract() - 0.5;
-        paint(&mut c, DIM, coverage(d.abs() * period - fine * 0.5, px));
+    // The mark, in its own units.
+    let side = if 1.0 / px < SMALL_BELOW {
+        SMALL_MARK_SIDE
+    } else {
+        MARK_SIDE
+    };
+    let mark = mark(side / px);
+    let q = ((p.0 - 0.5) / side + 0.5, (p.1 - 0.5) / side + 0.5);
+    let px = px / side;
+    let (r, w) = mark.ring;
+    let ring = (dist(q, (0.5, 0.5)) - r).abs() - w * 0.5;
+    paint(&mut c, WHITE, coverage(ring, px));
+    for b in &mark.bars {
+        let centre = ((b.min.0 + b.max.0) * 0.5, (b.min.1 + b.max.1) * 0.5);
+        let half = ((b.max.0 - b.min.0) * 0.5, (b.max.1 - b.min.1) * 0.5);
+        let ink = if b.accent { ACCENT } else { WHITE };
+        paint(&mut c, ink, coverage(rounded_box(q, centre, half, 0.0), px));
     }
-    paint(&mut c, GREY, coverage(grille.abs() - fine * 0.5, px));
-
-    // Panel: four knobs and the light.
-    for i in 0..4 {
-        let cx = 0.29 + i as f32 * 0.105;
-        let knob = dist(p, (cx, 0.645)) - 0.03;
-        paint(&mut c, WHITE, coverage(knob.abs() - fine * 0.6, px));
-    }
-    let light = dist(p, (0.71, 0.645)) - 0.026;
-    paint(&mut c, ACCENT, coverage(light, px));
 
     (to_u8(c), alpha)
 }
@@ -98,7 +161,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn corners_are_clear_and_the_light_is_amber() {
+    fn corners_are_clear_and_the_grid_is_amber() {
         let size = 256;
         let img = rgba(size);
         assert_eq!(img.len(), (size * size * 4) as usize);
@@ -109,9 +172,10 @@ mod tests {
         assert_eq!(at(0, 0)[3], 0);
         assert_eq!(at(size - 1, size - 1)[3], 0);
         // Inside the tile, away from every line: opaque black.
-        assert_eq!(at(size / 2, (0.78 * size as f32) as u32), [0, 0, 0, 255]);
-        let light = at((0.71 * size as f32) as u32, (0.645 * size as f32) as u32);
-        assert_eq!(light, [ACCENT.0, ACCENT.1, ACCENT.2, 255]);
+        assert_eq!(at(size / 2, (0.85 * size as f32) as u32), [0, 0, 0, 255]);
+        // The grid's lead, where the guitar goes in.
+        let grid = at((0.3 * size as f32) as u32, size / 2);
+        assert_eq!(grid, [ACCENT.0, ACCENT.1, ACCENT.2, 255]);
     }
 }
 

@@ -23,6 +23,7 @@ pub use rig::{
     AMPS, CAB_STAGES, CABS, DELAYS, EQS, FIVE_BANDS, MODULATIONS, NAMS, PEDALS, REVERBS, RIG_BLOCK,
     Rig, RigControls, SIM_CABS, SPLITS, TONES,
 };
+pub mod update;
 
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where `HOME` is usually unset.
 pub fn home_dir() -> PathBuf {
@@ -108,9 +109,9 @@ fn ir_dir_in(music: &Path) -> PathBuf {
     }
 }
 
-/// Open `dir` in the Finder, the Explorer or the desktop's file manager. Errors are ignored:
-/// the window shows the folder's path anyway.
-pub fn reveal(dir: &Path) {
+/// Open a folder in the Finder, the Explorer or the desktop's file manager, or a web page in the
+/// browser. Errors are ignored: the window shows the folder's path anyway.
+pub fn reveal(target: impl AsRef<std::ffi::OsStr>) {
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(windows) {
@@ -118,7 +119,7 @@ pub fn reveal(dir: &Path) {
     } else {
         "xdg-open"
     };
-    let _ = std::process::Command::new(opener).arg(dir).spawn();
+    let _ = std::process::Command::new(opener).arg(target).spawn();
 }
 
 /// The `.wav` files in `dir`, sorted by name. Creates the folder if it is missing, so that it is
@@ -364,6 +365,10 @@ impl<T: Unit> FileStage<T> {
         self.unit = unit;
     }
 
+    pub(crate) fn unit(&self) -> Option<&T> {
+        self.unit.as_deref()
+    }
+
     /// The units now playing: the current one and the one fading out.
     pub(crate) fn units(&mut self) -> impl Iterator<Item = &mut T> {
         [&mut self.unit, &mut self.old]
@@ -488,12 +493,14 @@ impl CabStage {
         self.filters[0].process(block);
     }
 
-    /// [`CabStage::process`] on both sides of a stereo signal, through the same cabinet.
+    /// [`CabStage::process`] on both sides of a stereo signal, through the same cabinet: each side
+    /// hears the microphones panned to it.
     pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32], on: bool) {
         // The right goes through the same fades as the left: both start from the same state.
         let f = &self.file;
         let fades = (f.swap, f.mix, f.stale);
-        self.process(left, on);
+        self.file.run(left, on, Cabinet::process_left);
+        self.filters[0].process(left);
         let f = &mut self.file;
         (f.swap, f.mix, f.stale) = fades;
         f.run(right, on, Cabinet::process_right);
@@ -543,6 +550,29 @@ mod tests {
         let expect = b.clone();
         stage.process(&mut b, false);
         assert_eq!(b, expect);
+    }
+
+    #[test]
+    fn microphones_panned_apart_make_a_mono_signal_stereo() {
+        use amp_core::SimControl;
+        let mut sim = SimCab::default();
+        for (control, value) in [
+            (SimControl::Mic2, 3.0),
+            (SimControl::Pan, -1.0),
+            (SimControl::Pan2, 1.0),
+        ] {
+            sim.set(control, value);
+        }
+        let mut stage = CabStage::new(48_000.0, 64);
+        stage.file.set(Some(Box::new(sim.cabinet(48_000))));
+        let mut click = [0.0; 64];
+        click[0] = 0.1;
+        let (mut left, mut right, mut mono) = (click, click, click);
+        stage.process_stereo(&mut left, &mut right, true);
+        assert_ne!(left, right);
+        stage.reset();
+        stage.process(&mut mono, true);
+        assert!(mono != left && mono != right);
     }
 
     #[test]

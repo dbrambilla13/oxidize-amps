@@ -1,19 +1,21 @@
 //! Presets in the window: one strip in the bottom bar (previous and next preset, the name that
-//! opens the browser, SAVE, the eight scenes) and the settings dialog. The same in the app and
+//! opens the browser, Save, the eight scenes) and the settings dialog. The same in the app and
 //! the plugin; the sound goes through [`Host`], the files through [`amp_ui::preset::Bank`].
 //!
 //! The preset in use is a working copy that follows the sound: knob moves are written into the
 //! current scene every frame, so scenes keep their edits while you switch between them and one
-//! SAVE stores the preset with all of them. The name turns amber when the copy differs from the
+//! Save stores the preset with all of them. The name turns amber when the copy differs from the
 //! file.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use amp_ir::update::Updates;
 use amp_ui::preset::{BANKS, Bank, Preset, SCENES, SLOTS, Snapshot, bank_name};
 use amp_ui::{BlockKind, Host};
 use egui::{Align2, Context, Key, Modifiers, Order, RichText, Sense, Ui, pos2, vec2};
 
+use crate::bar::{BUTTON, Icon, icon_button};
 use crate::theme::{ACCENT, BLACK, DIM, GREY, WHITE};
 
 const NOTE_TIME: Duration = Duration::from_secs(4);
@@ -28,6 +30,8 @@ enum Act {
     Save,
     Paste,
     Clear,
+    /// An empty slot, clicked once: it offers a new preset.
+    New,
 }
 
 /// Edits thrown away by loading another preset, kept for [`UNDO_TIME`].
@@ -60,9 +64,11 @@ pub struct PresetBar {
     /// lack values the sound has, and would show as edited right after it was loaded.
     rebase: bool,
     open: bool,
-    /// Opened by SAVE with no slot: the next slot clicked gets the sound.
+    /// Opened by Save with no slot: the next slot clicked gets the sound.
     choose: bool,
     confirm: Option<(usize, usize, Act)>,
+    /// The slot a new preset waits for, until the edits in use are saved or discarded.
+    new_at: Option<(usize, usize)>,
     rename_slot: Option<(usize, usize, String)>,
     rename_now: Option<String>,
     clip: Option<Preset>,
@@ -79,8 +85,8 @@ fn stripped(s: &Snapshot) -> Snapshot {
     s
 }
 
-/// A small framed line over the bottom bar.
-fn bubble(ui: &Ui, id: &str, pivot: Align2, at: egui::Pos2, add: impl FnOnce(&mut Ui)) {
+/// A small framed line over the chain, beside one of the bars.
+pub(crate) fn bubble(ui: &Ui, id: &str, pivot: Align2, at: egui::Pos2, add: impl FnOnce(&mut Ui)) {
     egui::Area::new(egui::Id::NULL.with(id))
         .order(Order::Foreground)
         .pivot(pivot)
@@ -114,6 +120,7 @@ impl PresetBar {
             open: false,
             choose: false,
             confirm: None,
+            new_at: None,
             rename_slot: None,
             rename_now: None,
             clip: None,
@@ -197,6 +204,25 @@ impl PresetBar {
         }
     }
 
+    /// Whether the sound in use is in no file.
+    fn unsaved(&self) -> bool {
+        self.dirty() || self.loaded.is_none()
+    }
+
+    /// Put a new preset, only In and Out, in an empty slot and load it.
+    fn create(&mut self, bank: usize, slot: usize, host: &mut dyn Host) {
+        self.close_browser();
+        // Another instance, or saving the edits, may have taken the slot.
+        if Bank::load(&self.dir, bank).slots[slot].is_some() {
+            self.say(format!("{} is not empty any more", label(bank, slot)));
+            return;
+        }
+        let new = Preset::empty(&format!("Preset {}", label(bank, slot)));
+        if self.write(bank, slot, Some(new)) {
+            self.load(bank, slot, host);
+        }
+    }
+
     /// Load the preset in a slot. Unsaved edits are kept for Undo.
     fn load(&mut self, bank: usize, slot: usize, host: &mut dyn Host) {
         let Some(p) = Bank::load(&self.dir, bank).slots[slot].clone() else {
@@ -207,7 +233,7 @@ impl PresetBar {
             return;
         }
         // A sound that was never saved is kept too.
-        self.undo = match (self.dirty() || self.loaded.is_none(), &self.work) {
+        self.undo = match (self.unsaved(), &self.work) {
             (true, Some(work)) => Some(Undo {
                 at: Instant::now(),
                 loc: self.loaded,
@@ -396,7 +422,7 @@ impl PresetBar {
                 DIM
             };
             let pad = egui::Button::new(RichText::new((n + 1).to_string()).color(color))
-                .min_size(vec2(24.0, 0.0));
+                .min_size(vec2(BUTTON, BUTTON));
             let r = ui.add(pad);
             if r.clicked() {
                 act = Some((n, 0));
@@ -447,8 +473,8 @@ impl PresetBar {
         }
     }
 
-    /// The strip in the bottom bar, in `ui`'s current (left to right) layout. Returns a folder
-    /// the user asked to open.
+    /// The strip at the right end of the bottom bar, in `ui`'s current (left to right) layout.
+    /// Returns a folder the user asked to open.
     pub fn quick(&mut self, ui: &mut Ui, host: &mut dyn Host) -> Option<PathBuf> {
         self.sync(host);
         let was_open = self.open;
@@ -456,8 +482,14 @@ impl PresetBar {
             self.save_clicked(host);
         }
         let dirty = self.dirty();
+        // As wide as it was in the last frame, it ends at the window's margin.
+        let id = ui.scope_id().with("preset strip");
+        let room = ui.available_width();
+        let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(room);
+        ui.add_space((room - last).max(8.0));
+        let left = ui.cursor().left();
 
-        if ui.small_button("<").clicked() {
+        if icon_button(ui, Icon::Previous, "Previous preset", false).clicked() {
             self.step(-1, host);
         }
         let shown = match (self.loaded, self.work.as_ref()) {
@@ -465,19 +497,21 @@ impl PresetBar {
             _ => "Not saved".to_string(),
         };
         let name_rect = self.name_box(ui, &shown, dirty);
-        if ui.small_button(">").clicked() {
+        if icon_button(ui, Icon::Next, "Next preset", false).clicked() {
             self.step(1, host);
         }
-        let save = RichText::new("SAVE").color(if dirty { ACCENT } else { WHITE });
-        let save = egui::Button::new(save)
-            .stroke(egui::Stroke::new(1.0, if dirty { ACCENT } else { DIM }));
         let can_save = dirty || self.loaded.is_none();
-        if ui.add_enabled(can_save, save).clicked() {
+        let save = ui.add_enabled_ui(can_save, |ui| {
+            icon_button(ui, Icon::Save, "Save the preset (Ctrl/Cmd+S)", dirty)
+        });
+        if save.inner.clicked() {
             self.save_clicked(host);
         }
         ui.add_space(10.0);
         ui.label(RichText::new("SCENE").small().color(GREY));
         self.scene_pads(ui, host);
+        let width = ui.min_rect().right() - left;
+        ui.data_mut(|d| d.insert_temp(id, width));
         self.show_note(ui, name_rect);
         self.undo_note(ui, name_rect, host);
         self.browser(ui.ctx(), name_rect, was_open, host);
@@ -493,6 +527,8 @@ impl PresetBar {
             let edit = ui.add(
                 egui::TextEdit::singleline(text)
                     .desired_width(220.0)
+                    .min_size(vec2(0.0, BUTTON))
+                    .align(Align2::LEFT_CENTER)
                     .char_limit(24),
             );
             if !edit.has_focus() && !edit.lost_focus() {
@@ -511,19 +547,20 @@ impl PresetBar {
         }
         let color = if dirty { ACCENT } else { WHITE };
         let text = format!("{shown}{}", if dirty { "  \u{2022}" } else { "" });
-        let r =
-            ui.add(egui::Button::new(RichText::new(text).color(color)).min_size(vec2(220.0, 0.0)));
+        let r = ui
+            .add(egui::Button::new(RichText::new(text).color(color)).min_size(vec2(220.0, BUTTON)));
         if r.double_clicked() {
-            self.open = false;
+            self.close_browser();
             self.rename_now = Some(
                 self.work
                     .as_ref()
                     .map_or_else(String::new, |w| w.name.clone()),
             );
         } else if r.clicked() {
-            self.open = !self.open;
-            self.choose = false;
             if self.open {
+                self.close_browser();
+            } else {
+                self.open = true;
                 self.slots = Bank::load(&self.dir, self.view);
             }
         }
@@ -626,6 +663,10 @@ impl PresetBar {
                                 }
                             });
                         ui.add_space(8.0);
+                        if let Some(at) = self.new_at.filter(|_| !self.choose) {
+                            self.ask_first(ui, at, host);
+                            return;
+                        }
                         let folder = egui::Label::new(
                             RichText::new("Open presets folder").small().color(GREY),
                         )
@@ -667,7 +708,32 @@ impl PresetBar {
         }
     }
 
+    /// Before a new preset takes the place of unsaved edits: save them, discard them or stay.
+    fn ask_first(&mut self, ui: &mut Ui, (bank, slot): (usize, usize), host: &mut dyn Host) {
+        ui.horizontal(|ui| {
+            let what = match (self.loaded, &self.work) {
+                (Some((b, s)), Some(w)) => format!("Save changes to {} {}?", label(b, s), w.name),
+                _ => "Save the current sound?".to_string(),
+            };
+            ui.label(RichText::new(what).small().color(ACCENT));
+            if ui.small_button("Save").clicked() {
+                // With no slot of its own, the sound gets the next one clicked.
+                self.save_clicked(host);
+                if !self.unsaved() {
+                    self.create(bank, slot, host);
+                }
+            }
+            if ui.small_button("Discard").clicked() {
+                self.create(bank, slot, host);
+            }
+            if ui.small_button("Cancel").clicked() {
+                self.new_at = None;
+            }
+        });
+    }
+
     fn close_browser(&mut self) {
+        self.new_at = None;
         self.open = false;
         self.confirm = None;
         self.rename_slot = None;
@@ -686,8 +752,10 @@ impl PresetBar {
         let tag = label(self.view, slot);
         let here = self.loaded == Some((self.view, slot));
         let preset = self.slots.slots[slot].clone();
+        let offer_new = self.confirm == Some((self.view, slot, Act::New));
         if let Some((b, s, act)) = self.confirm
             && (b, s) == (self.view, slot)
+            && !offer_new
         {
             ui.allocate_ui(size, |ui| {
                 let verb = if act == Act::Clear {
@@ -733,23 +801,30 @@ impl PresetBar {
                 format!("{tag}\n{}", p.name),
                 if here { ACCENT } else { WHITE },
             ),
+            None if offer_new || self.new_at == Some((self.view, slot)) => {
+                (format!("{tag}\nNew"), ACCENT)
+            }
             None => (tag.clone(), DIM),
         };
         let main = egui::Button::new(RichText::new(text).color(color)).min_size(size);
         let r = ui.add(main).on_hover_text(if preset.is_some() {
             "Right-click for more"
+        } else if self.choose {
+            "Save the sound here"
         } else {
-            "Save the sound here (right-click for more)"
+            "New preset (right-click for more)"
         });
         if r.clicked() {
-            *pick = Some((
-                slot,
-                if preset.is_some() && !self.choose {
-                    Slot::Open
-                } else {
-                    Slot::Save
-                },
-            ));
+            if offer_new {
+                *answer = Some(true);
+            } else {
+                let what = match (self.choose, &preset) {
+                    (true, _) => Slot::Save,
+                    (false, Some(_)) => Slot::Open,
+                    (false, None) => Slot::New,
+                };
+                *pick = Some((slot, what));
+            }
         }
         r.context_menu(|ui| {
             let filled = preset.is_some();
@@ -775,7 +850,12 @@ impl PresetBar {
         match what {
             Slot::Open => {
                 self.load(bank, slot, host);
-                self.open = false;
+                self.close_browser();
+            }
+            Slot::New if filled => {}
+            Slot::New => {
+                self.new_at = None;
+                self.confirm = Some((bank, slot, Act::New));
             }
             Slot::Save | Slot::Paste if filled => {
                 let act = if what == Slot::Save {
@@ -785,10 +865,7 @@ impl PresetBar {
                 };
                 self.confirm = Some((bank, slot, act));
             }
-            Slot::Save => {
-                self.do_act(bank, slot, Act::Save, host);
-                self.open = false;
-            }
+            Slot::Save => self.do_act(bank, slot, Act::Save, host),
             Slot::Paste => self.do_act(bank, slot, Act::Paste, host),
             Slot::Clear => self.confirm = Some((bank, slot, Act::Clear)),
             Slot::Rename => {
@@ -804,8 +881,12 @@ impl PresetBar {
     fn do_act(&mut self, bank: usize, slot: usize, act: Act, host: &mut dyn Host) {
         match act {
             Act::Save => {
+                let new_at = self.new_at;
                 self.save_to(bank, slot, host);
-                self.open = false;
+                self.close_browser();
+                if let Some((b, s)) = new_at.filter(|_| !self.unsaved()) {
+                    self.create(b, s, host);
+                }
             }
             Act::Paste => {
                 let clip = self.clip.clone();
@@ -816,6 +897,8 @@ impl PresetBar {
                 }
             }
             Act::Clear => self.clear(bank, slot),
+            Act::New if self.unsaved() => self.new_at = Some((bank, slot)),
+            Act::New => self.create(bank, slot, host),
         }
         self.choose = false;
     }
@@ -825,6 +908,7 @@ impl PresetBar {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Slot {
     Open,
+    New,
     Save,
     Rename,
     Copy,
@@ -836,14 +920,28 @@ enum Slot {
 pub const OVERSAMPLING_HINT: &str = "Lower: less CPU, but high notes with a lot of gain can sound \
      harsh. Higher: cleaner, about twice the CPU. Hybrid: near 192 kHz for less CPU.";
 
-/// The settings dialog: a modal with the audio options; `content` draws them.
+/// What the Speaker load switch in the settings is for.
+pub const SPEAKER_LOAD_HINT: &str = "Leave it on: the power amp then reacts to the speaker. Off \
+     only when a real cabinet follows the amp. Saved with the preset.";
+
+/// The settings dialog: a modal with the audio options, which `content` draws, and the check for
+/// updates.
 #[derive(Default)]
 pub struct Dialog {
     pub open: bool,
+    updates: Updates,
 }
 
 impl Dialog {
+    /// What the settings button says when a newer version is out.
+    pub fn news(&self) -> Option<String> {
+        let release = self.updates.available()?;
+        Some(format!("Version {} is out", release.version()))
+    }
+
+    /// Call at every frame, open or not: it also keeps the daily check for updates going.
     pub fn show(&mut self, ctx: &Context, content: impl FnOnce(&mut Ui)) {
+        self.updates.poll();
         if !self.open {
             return;
         }
@@ -856,7 +954,7 @@ impl Dialog {
             .show(ctx, |ui| {
                 ui.set_width(880.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Audio").color(ACCENT));
+                    ui.label(RichText::new("Settings").color(ACCENT));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("Close").clicked() {
                             self.open = false;
@@ -866,6 +964,10 @@ impl Dialog {
                 ui.separator();
                 ui.add_space(6.0);
                 content(ui);
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(6.0);
+                version(ui, &mut self.updates);
             });
         if response.should_close() {
             self.open = false;
@@ -873,16 +975,146 @@ impl Dialog {
     }
 }
 
+/// The settings' last lines: this version, the daily check, and the newer version if it is out.
+fn version(ui: &mut Ui, updates: &mut Updates) {
+    let (mut check, mut betas) = updates.choices();
+    ui.horizontal(|ui| {
+        let version = format!("VERSION {}", amp_ir::update::VERSION);
+        ui.label(RichText::new(version).small().color(GREY));
+        ui.add_space(12.0);
+        let mut changed = ui
+            .checkbox(&mut check, "Check for updates once a day")
+            .changed();
+        ui.add_enabled_ui(check, |ui| {
+            changed |= ui.checkbox(&mut betas, "Include test versions").changed();
+        });
+        if changed {
+            updates.set_choices((check, betas));
+        }
+    });
+    let Some(release) = updates.available() else {
+        return;
+    };
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label(format!("Version {} is out", release.version()));
+        let download = ui
+            .button(RichText::new("Download").color(ACCENT))
+            .on_hover_text("Opens the download page in your browser");
+        if download.clicked() {
+            amp_ir::reveal(release.page());
+        }
+    });
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical()
+        .max_height(120.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.label(RichText::new(release.notes()).small().color(GREY));
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use amp_core::Archetype;
+    use amp_ui::{Binding, Grid};
+    use std::collections::HashMap;
+
+    #[derive(Default)]
+    struct Mock {
+        values: HashMap<Binding, f32>,
+        grid: Grid,
+    }
+
+    impl Host for Mock {
+        fn value(&self, b: Binding) -> f32 {
+            let set = self.values.get(&b).copied();
+            set.unwrap_or_else(|| b.default_travel())
+        }
+        fn default_value(&self, b: Binding) -> f32 {
+            b.default_travel()
+        }
+        fn begin(&mut self, _: Binding) {}
+        fn set(&mut self, b: Binding, value: f32) {
+            self.values.insert(b, value);
+        }
+        fn end(&mut self, _: Binding) {}
+        fn archetype(&self) -> Archetype {
+            Archetype::default()
+        }
+        fn set_archetype(&mut self, _: Archetype) {}
+        fn grid(&self) -> Grid {
+            self.grid
+        }
+        fn set_grid(&mut self, grid: Grid) {
+            self.grid = grid;
+        }
+        fn files(&self, _: BlockKind) -> &[String] {
+            &[]
+        }
+        fn file(&self, _: BlockKind) -> String {
+            String::new()
+        }
+        fn select_file(&mut self, _: BlockKind, _: &str) {}
+        fn rescan_files(&mut self, _: BlockKind) {}
+        fn open_folder(&self, _: BlockKind) {}
+        fn file_status(&self, _: BlockKind) -> String {
+            String::new()
+        }
+    }
+
+    #[test]
+    fn a_new_preset_never_loses_the_sound_in_use() {
+        let dir = std::env::temp_dir().join(format!("oxidize-new-preset-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut host = Mock::default();
+        let mut bar = PresetBar::new(dir.clone());
+        let bare = Preset::empty("").grid;
+        bar.sync(&mut host);
+
+        // A sound in no slot: it asks, and Save lets the player choose one first.
+        bar.do_act(0, 1, Act::New, &mut host);
+        assert_eq!(bar.new_at, Some((0, 1)));
+        assert_ne!(host.grid.encode(), bare);
+        bar.save_clicked(&mut host);
+        assert!(bar.choose && bar.unsaved());
+        bar.slot_action(0, Slot::Save, &mut host);
+        assert_eq!(bar.loaded, Some((0, 1)));
+        assert_eq!(host.grid.encode(), bare);
+        let bank = Bank::load(&dir, 0);
+        assert_ne!(bank.slots[0].as_ref().unwrap().grid, bare);
+        assert_eq!(bank.slots[1].as_ref().unwrap().grid, bare);
+
+        // Just loaded, it is not edited: the next one does not ask.
+        bar.sync(&mut host);
+        assert!(!bar.unsaved());
+        bar.do_act(0, 2, Act::New, &mut host);
+        assert_eq!((bar.loaded, bar.new_at), (Some((0, 2)), None));
+
+        // Edited: it asks, and a discarded edit can be undone.
+        bar.sync(&mut host);
+        host.set(Binding::OutEqLevel, 1.0);
+        bar.sync(&mut host);
+        bar.do_act(0, 3, Act::New, &mut host);
+        assert_eq!((bar.loaded, bar.new_at), (Some((0, 2)), Some((0, 3))));
+        bar.create(0, 3, &mut host);
+        assert_eq!(host.value(Binding::OutEqLevel), 0.5);
+        bar.undo(&mut host);
+        assert_eq!(host.value(Binding::OutEqLevel), 1.0);
+
+        // A slot filled meanwhile is left alone.
+        bar.create(0, 0, &mut host);
+        assert_ne!(Bank::load(&dir, 0).slots[0].as_ref().unwrap().grid, bare);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn save_notices_a_slot_changed_elsewhere() {
         let dir = std::env::temp_dir().join(format!("oxidize-stale-{}", std::process::id()));
         let preset = |name: &str| -> Preset {
             serde_json::from_value(serde_json::json!({
-                "version": 1, "name": name, "grid": "g1;1;io;-", "globals": {"gate_threshold": 0.7}
+                "version": 2, "name": name, "grid": "g1;1;io;-", "globals": {"gate_threshold": 0.7}
             }))
             .unwrap()
         };

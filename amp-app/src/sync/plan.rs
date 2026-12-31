@@ -92,6 +92,13 @@ fn other_name(name: &str) -> String {
     format!("{} (other)", short.trim_end())
 }
 
+/// A preset from the cloud, as this version reads it from a file; `None` if it cannot.
+fn read(row: &Row) -> Option<Preset> {
+    let mut p: Preset = serde_json::from_value(row.content.clone()).ok()?;
+    p.upgrade();
+    Some(p)
+}
+
 pub fn plan(
     local: &BTreeMap<Place, Preset>,
     links: &[Link],
@@ -105,13 +112,16 @@ pub fn plan(
     let mut rows: BTreeMap<String, Row> = rows.into_iter().map(|r| (r.id.clone(), r)).collect();
     let mut arriving = Vec::new();
     let mut conflicts = Vec::new();
+    // Files are upgraded as they are read: without this every old preset would look edited here.
+    let mut links = links.to_vec();
+    links.iter_mut().for_each(|l| l.content.upgrade());
 
-    for link in links {
+    for link in &links {
         // Gone from the cloud altogether: this computer's preset is new to it.
         let Some(row) = rows.remove(&link.id) else {
             continue;
         };
-        let Ok(content) = serde_json::from_value::<Preset>(row.content.clone()) else {
+        let Some(content) = read(&row) else {
             out.unresolved += 1;
             out.links.push(link.clone());
             continue;
@@ -170,9 +180,9 @@ pub fn plan(
     }
 
     for row in rows.into_values().filter(|r| !r.deleted) {
-        match serde_json::from_value::<Preset>(row.content.clone()) {
-            Ok(content) => arriving.push((row, content)),
-            Err(_) => out.unresolved += 1,
+        match read(&row) {
+            Some(content) => arriving.push((row, content)),
+            None => out.unresolved += 1,
         }
     }
     let claimed: BTreeSet<Place> = arriving.iter().map(|(r, _)| (r.bank, r.slot)).collect();
@@ -246,7 +256,7 @@ mod tests {
 
     fn preset(name: &str) -> Preset {
         serde_json::from_value(serde_json::json!({
-            "version": 1, "name": name, "grid": "g1;1;io;-", "globals": {"gate_threshold": 0.7}
+            "version": 2, "name": name, "grid": "g1;1;io;-", "globals": {"gate_threshold": 0.7}
         }))
         .unwrap()
     }
@@ -343,6 +353,32 @@ mod tests {
                 .pushes
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_new_preset_version_is_no_edit() {
+        let old: Preset = serde_json::from_value(serde_json::json!({
+            "version": 1, "name": "Echo", "grid": "g1;1;io;d0",
+            "blocks": [{"block": "delay", "copy": 0, "values": {"mix": 1.0}}]
+        }))
+        .unwrap();
+        let mut new = old.clone();
+        new.upgrade();
+        assert_ne!(old, new);
+        let (mut a, mut b, mut cloud) = (Computer::new("a"), Computer::new("b"), Cloud::default());
+        a.local.insert((0, 0), new);
+        settle(&mut a, &mut b, &mut cloud);
+        // The last sync was with the app before the update: only the files are read upgraded.
+        cloud.0[0].content = serde_json::to_value(&old).unwrap();
+        a.links[0].content = old.clone();
+        b.links[0].content = old;
+        a.sync(&mut cloud);
+        assert_eq!(cloud.0[0].rev, 1);
+        // An edit on one side is no conflict on the other.
+        a.save((0, 0), "Edited");
+        a.sync(&mut cloud);
+        b.sync(&mut cloud);
+        assert_eq!(b.names(), [((0, 0), "Edited")]);
     }
 
     #[test]

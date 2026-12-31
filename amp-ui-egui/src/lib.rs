@@ -12,20 +12,25 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
+mod bar;
 mod cab;
 mod chain;
 mod metronome;
 mod presets;
 mod tuner;
+pub use bar::{
+    BUTTON, FaderEdit, Icon, auto_button, badge, fader, fader_width, icon_button, logo, note_under,
+};
 pub use chain::chain;
 pub use metronome::MetronomeWindow;
-pub use presets::{Dialog, OVERSAMPLING_HINT, PresetBar};
+pub use presets::{Dialog, OVERSAMPLING_HINT, PresetBar, SPEAKER_LOAD_HINT};
 pub use tuner::TunerWindow;
 
 /// `amp_ui::theme`'s tokens as egui colours, and egui's own widgets in the same look.
 pub mod theme {
     use amp_ui::theme::{self as t, Rgb};
-    use egui::{Color32, Stroke, Visuals};
+    use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+    use egui::{Color32, FontData, FontFamily, Stroke, Visuals};
 
     const fn c(rgb: Rgb) -> Color32 {
         Color32::from_rgb(rgb.0, rgb.1, rgb.2)
@@ -44,8 +49,20 @@ pub mod theme {
     pub const ALERT: Color32 = c(t::ALERT);
     pub const OK: Color32 = c(t::OK);
 
-    /// egui's own widgets (sliders, menus, buttons) in the same look.
+    /// The font of the logo: only the capitals of the name, from Archivo (OFL, in
+    /// `packaging/notices/archivo.txt`), semi-bold and expanded.
+    pub(crate) const LETTERING: &str = "lettering";
+
+    /// egui's own widgets (sliders, menus, buttons) in the same look, and the logo's font.
     pub fn apply(ctx: &egui::Context) {
+        ctx.add_font(FontInsert::new(
+            LETTERING,
+            FontData::from_static(include_bytes!("../assets/lettering.ttf")),
+            vec![InsertFontFamily {
+                family: FontFamily::Name(LETTERING.into()),
+                priority: FontPriority::Highest,
+            }],
+        ));
         let mut v = Visuals::dark();
         v.panel_fill = BLACK;
         v.window_fill = BLACK;
@@ -113,10 +130,12 @@ impl Xf {
     }
 }
 
-/// How a face is drawn: with which painter (its opacity and clip) and whether it takes input.
+/// How a face is drawn: with which painter (its opacity and clip), whether it takes input and
+/// whether its block is stereo.
 struct Draw {
     p: Painter,
     editable: bool,
+    stereo: bool,
 }
 
 /// An outlined button with a label. Returns whether it was clicked.
@@ -189,6 +208,9 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
     }
     for (i, control) in face.controls.iter().enumerate() {
         let id = id.with(("control", i));
+        if !d.stereo && control.binding.is_some_and(Binding::stereo_only) {
+            continue;
+        }
         match control.kind {
             ControlKind::Knob => knob(ui, host, d, xf, control, id),
             ControlKind::Slider => slider(ui, host, d, xf, control, id),

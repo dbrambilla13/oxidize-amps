@@ -142,7 +142,8 @@ the cabinet off): **Add › File**, **Wet** only, **ZL** on.
    hard as you usually do. Oxidize Amps sets Input so that the hardest picks reach the amp at
    about 1 V, like a humbucker played hard. If nothing arrives it says so and Input does not
    change.
-2. By hand: Input at +12 dB means hard picks at −12 dBFS on the track's meter. If the amp
+2. By hand: set the interface's gain so that your hardest picks just miss clipping, and leave
+   Input at 0 dB, where it starts. With picks at −12 dBFS on the track's meter, it is +12 dB. If the amp
    saturates too little raise Input; if it breaks up too early, lower it.
 
 Each style remembers its knobs and its Output: switching from one style to another you find

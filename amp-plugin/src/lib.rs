@@ -7,12 +7,13 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
     AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, Archetype, Bright, Chain, Channel, Controls,
-    DelayControls, DelayKind, EqControls, FilterControls, GateControls, ModulationControls,
-    ModulationKind, NamControls, OverdriveControls, OverdriveKind, Oversampling, PathControls,
-    ReverbControls, ReverbKind, SimCab, SimControl, SplitControls, SplitMode, ToneEqControls,
-    delay, eq, filters, gate, mix, modulation, split,
+    DEFAULT_INPUT_DB, DelayControls, DelayKind, EqControls, FilterControls, GateControls,
+    INPUT_DB_RANGE, ModulationControls, ModulationKind, NamControls, OverdriveControls,
+    OverdriveKind, Oversampling, PathControls, ReverbControls, ReverbKind, SimCab, SimControl,
+    SplitControls, SplitMode, ToneEqControls, delay, eq, filters, gate, mix, modulation, split,
 };
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
+use nice_plug::plugin::ParamValue;
 use nice_plug::prelude::*;
 
 mod editor;
@@ -844,7 +845,7 @@ impl DelayParams {
             .with_value_to_string(formatters::v2s_f32_rounded(0)),
             feedback: knob_at(&format!("{name} feedback"), d.feedback),
             tone: knob_at(&format!("{name} tone"), d.tone),
-            mix: knob_at(&format!("{name} mix"), d.mix),
+            mix: mix_at(&format!("{name} mix"), d.mix),
         }
     }
 }
@@ -964,6 +965,10 @@ struct SimCabParams {
     wood: FloatParam,
     #[id = "sim_floor"]
     floor: FloatParam,
+    #[id = "sim_pan"]
+    pan: FloatParam,
+    #[id = "sim_pan2"]
+    pan2: FloatParam,
     #[nested(id_prefix = "sim")]
     filters: CabFilterParams,
 }
@@ -1022,6 +1027,8 @@ impl SimCabParams {
             body_on: param("wood and floor on", SimControl::BodyOn),
             wood: param("wood", SimControl::Wood),
             floor: param("floor", SimControl::Floor),
+            pan: param("pan", SimControl::Pan),
+            pan2: param("pan 2", SimControl::Pan2),
             filters: CabFilterParams::new(name),
         }
     }
@@ -1046,6 +1053,8 @@ impl SimCabParams {
             SimControl::BodyOn => &self.body_on,
             SimControl::Wood => &self.wood,
             SimControl::Floor => &self.floor,
+            SimControl::Pan => &self.pan,
+            SimControl::Pan2 => &self.pan2,
         }
     }
 
@@ -1288,7 +1297,7 @@ impl ModParams {
             .with_value_to_string(formatters::v2s_f32_rounded(2)),
             depth: knob_at(&format!("{name} depth"), d.depth),
             tone: knob_at(&format!("{name} color"), d.tone),
-            mix: knob_at(&format!("{name} mix"), d.mix),
+            mix: mix_at(&format!("{name} mix"), d.mix),
             switch: BoolParam::new(format!("{name} switch"), d.switch),
             volume: knob_at(&format!("{name} volume"), d.volume),
         }
@@ -1318,16 +1327,7 @@ impl ReverbParams {
             kind: EnumParam::new(format!("{name} type"), ReverbType::Spring),
             decay: knob(&format!("{name} decay")),
             tone: knob(&format!("{name} tone")),
-            mix: FloatParam::new(
-                format!("{name} mix"),
-                ReverbControls::default().mix * 10.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 10.0,
-                },
-            )
-            .with_step_size(0.1)
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            mix: mix_at(&format!("{name} mix"), ReverbControls::default().mix),
         }
     }
 }
@@ -1502,6 +1502,9 @@ struct AmpParams {
     /// The five-slot rack of projects saved before the grid: read only to open them.
     #[persist = "rack"]
     rack: Arc<AtomicU64>,
+    /// 1 where Mix is the effect's share ([`upgrade_mix`]); missing in older projects.
+    #[persist = "mix-law"]
+    mix_law: Arc<AtomicU64>,
     /// The block grid ([`Grid::encode`]), saved with the project; empty in projects saved with
     /// the rack.
     #[persist = "grid"]
@@ -1548,8 +1551,6 @@ impl Blocks {
         bits
     }
 }
-
-const DEFAULT_INPUT_DB: f32 = 12.0;
 
 /// A path's level where it merges, in dB.
 fn path(level: &FloatParam, pan: &FloatParam) -> PathControls {
@@ -1601,6 +1602,73 @@ fn knob_at(name: &str, default: f32) -> FloatParam {
     .with_value_to_string(formatters::v2s_f32_rounded(1))
 }
 
+/// The effect's share, read in percent. Stored 0–10, as when it was a knob like the others.
+fn mix_at(name: &str, default: f32) -> FloatParam {
+    knob_at(name, default)
+        .with_step_size(0.01)
+        .with_value_to_string(Arc::new(|v| format!("{:.0} %", v * 10.0)))
+        .with_string_to_value(Arc::new(|s| {
+            let percent: f32 = s.trim().trim_end_matches('%').trim().parse().ok()?;
+            Some(percent / 10.0)
+        }))
+}
+
+/// A project from before 0.5.0, when Input started at +12 dB and, like Output, did nothing in a
+/// chain with no amp: there Output now makes up for Input, so that the project plays as it did.
+fn upgrade_levels(state: &mut PluginState) {
+    let input = state.params.entry("input".into());
+    let ParamValue::F32(input_db) = *input.or_insert(ParamValue::F32(12.0)) else {
+        return;
+    };
+    // Saved as a JSON string, with nothing in it to escape.
+    let grid = state.fields.get("grid");
+    let Some(grid) = grid.and_then(|json| Grid::decode(json.trim_matches('"'))) else {
+        return;
+    };
+    // A capture of an amp already followed both.
+    if grid.has(BlockKind::Amp) || grid.has(BlockKind::Nam) {
+        return;
+    }
+    let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
+    for (id, value) in &mut state.params {
+        if id == "output" || id.ends_with("_output") {
+            *value = ParamValue::F32((-input_db).clamp(lo, hi));
+        }
+    }
+}
+
+/// A project from when Mix was the gain of the effect over a whole dry signal (squared on the
+/// reverb) and only the detune read a modulation's: the same sound with Mix as a share. The host's
+/// automation of Mix is out of reach.
+fn upgrade_mix(state: &mut PluginState) {
+    if state.fields.contains_key("mix-law") {
+        return;
+    }
+    state.fields.insert("mix-law".into(), "1".into());
+    let detune = |id: &str| {
+        let kind = state.params.get(&id.replace("mod_mix", "mod_type"));
+        matches!(kind, Some(ParamValue::String(k)) if k == "detune")
+    };
+    let read: Vec<String> = state
+        .params
+        .keys()
+        .filter(|id| detune(id))
+        .cloned()
+        .collect();
+    for (id, value) in &mut state.params {
+        let ParamValue::F32(v) = value else {
+            continue;
+        };
+        if id.ends_with("dly_mix") {
+            *v = 10.0 * mix::mix_for_gain(*v / 10.0);
+        } else if id.ends_with("rev_mix") {
+            *v = 10.0 * mix::mix_for_gain((*v / 10.0).powi(2));
+        } else if id.ends_with("mod_mix") && !read.contains(id) {
+            *v = 5.0;
+        }
+    }
+}
+
 /// A 0–10 knob, as on the amp. `amp-core` smooths the changes, so no host smoother here.
 fn knob(name: &str) -> FloatParam {
     FloatParam::new(
@@ -1636,14 +1704,12 @@ impl Default for AmpParams {
             amp: AmpBlock::new(""),
             amp2: AmpBlock::new("Amp 2 "),
             input_channel: EnumParam::new("Input channel", InputChannel::One),
-            // An interface's instrument input reaches 0 dBFS at about 3-5 V: with the strongest
-            // strums peaking near -12 dBFS, +12 dB puts about 1 V into the amp, like a guitar.
             input_db: FloatParam::new(
                 "Input",
                 DEFAULT_INPUT_DB,
                 FloatRange::Linear {
-                    min: -12.0,
-                    max: 30.0,
+                    min: INPUT_DB_RANGE.0,
+                    max: INPUT_DB_RANGE.1,
                 },
             )
             .with_step_size(0.1)
@@ -1726,6 +1792,7 @@ impl Default for AmpParams {
             nam_file: Arc::new(RwLock::new(String::new())),
             nam2_file: Arc::new(RwLock::new(String::new())),
             rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
+            mix_law: Arc::new(AtomicU64::new(1)),
             grid: Arc::new(RwLock::new(String::new())),
             wiring: Arc::new(RwLock::new(String::new())),
             blocks: Arc::new(AtomicU64::new(Blocks::of(&Grid::default()))),
@@ -2205,6 +2272,13 @@ impl Plugin for AmpPlugin {
         self.params.clone()
     }
 
+    fn filter_state(state: &mut PluginState) {
+        if !state.fields.contains_key("mix-law") {
+            upgrade_levels(state);
+        }
+        upgrade_mix(state);
+    }
+
     fn task_executor(&mut self) -> TaskExecutor<Self> {
         let (params, shared) = (self.params.clone(), self.shared.clone());
         let busy = self.sim_busy.clone();
@@ -2385,6 +2459,97 @@ mod tests {
             (count(l.main_input_channels), count(l.main_output_channels))
         });
         assert_eq!(layouts.collect::<Vec<_>>(), [(2, 2), (1, 2), (1, 1)]);
+    }
+
+    #[test]
+    fn an_older_project_with_no_amp_keeps_its_volume() {
+        let load = |grid: &str, input: Option<f32>, new: bool| {
+            let p = AmpParams::default();
+            p.set_grid(Grid::decode(grid).unwrap());
+            let mut fields = p.serialize_fields();
+            if !new {
+                fields.remove("mix-law");
+            }
+            let params = p.param_map().into_iter().map(|(id, ..)| id);
+            let params = params.filter(|id| id.ends_with("output"));
+            let mut params: std::collections::BTreeMap<_, _> =
+                params.map(|id| (id, ParamValue::F32(3.0))).collect();
+            params.extend(input.map(|db| ("input".to_string(), ParamValue::F32(db))));
+            let mut state = PluginState {
+                version: "0.4.0".into(),
+                params,
+                fields,
+            };
+            AmpPlugin::filter_state(&mut state);
+            AmpPlugin::filter_state(&mut state);
+            ["input", "output", "crunch_output"].map(|id| match state.params.get(id) {
+                Some(ParamValue::F32(db)) => *db,
+                _ => f32::NAN,
+            })
+        };
+        // Input was at its old default, or where the player had put it.
+        assert_eq!(load("g1;1;io;e0", None, false), [12.0, -12.0, -12.0]);
+        assert_eq!(load("g1;1;io;o0", Some(3.0), false), [3.0, -3.0, -3.0]);
+        // Amps and captures always followed both; what this version saves is not converted.
+        assert_eq!(load("g1;1;io;a0", Some(12.0), false), [12.0, 3.0, 3.0]);
+        assert_eq!(load("g1;1;io;n0", Some(12.0), false), [12.0, 3.0, 3.0]);
+        assert_eq!(load("g1;1;io;e0", Some(12.0), true), [12.0, 3.0, 3.0]);
+    }
+
+    #[test]
+    fn a_saved_input_above_todays_maximum_still_plays() {
+        use nice_plug::params::InternalParamMut;
+        let p = AmpParams::default();
+        // SAFETY: `p` owns the parameter; this is how a saved state is loaded.
+        unsafe { p.input_db._internal_set_plain_value(30.0) };
+        assert_eq!(p.rig().input_db, 30.0);
+        assert_eq!(p.input_db.unmodulated_plain_value(), 30.0);
+    }
+
+    #[test]
+    fn an_older_projects_mix_plays_as_it_did() {
+        let f = ParamValue::F32;
+        let text = |s: &str| ParamValue::String(s.into());
+        let mut state = PluginState {
+            version: "0.5.0-beta.2".into(),
+            params: [
+                ("dly_mix", f(10.0)),
+                ("dly2_dly_mix", f(2.5)),
+                ("rev3_rev_mix", f(5.0)),
+                ("mod_type", text("chorus")),
+                ("mod_mix", f(9.0)),
+                ("mod2_mod_type", text("detune")),
+                ("mod2_mod_mix", f(9.0)),
+            ]
+            .map(|(id, v)| (id.to_string(), v))
+            .into(),
+            fields: Default::default(),
+        };
+        // Every id is one the plugin has.
+        let ids: Vec<String> = AmpParams::default()
+            .param_map()
+            .into_iter()
+            .map(|(id, ..)| id)
+            .collect();
+        assert!(state.params.keys().all(|id| ids.contains(id)));
+        // Loading it twice converts it once.
+        AmpPlugin::filter_state(&mut state);
+        AmpPlugin::filter_state(&mut state);
+        for (id, want) in [
+            ("dly_mix", 5.0),
+            ("dly2_dly_mix", 2.0),
+            ("rev3_rev_mix", 2.0),
+            ("mod_mix", 5.0),
+            ("mod2_mod_mix", 9.0),
+        ] {
+            assert!(
+                matches!(state.params[id], ParamValue::F32(v) if (v - want).abs() < 1e-5),
+                "{id}"
+            );
+        }
+        // And what this version saves is not converted.
+        let saved = AmpParams::default().serialize_fields();
+        assert_eq!(saved["mix-law"], "1");
     }
 
     #[test]
@@ -2583,6 +2748,8 @@ mod tests {
             "sim_body_on",
             "sim_wood",
             "sim_floor",
+            "sim_pan",
+            "sim2_sim_pan2",
             "sim_cab_hpf_on",
             "sim2_sim_on",
             "sim2_sim_cab_lpf_hz",

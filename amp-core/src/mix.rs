@@ -24,6 +24,19 @@ impl Default for PathControls {
     }
 }
 
+/// Effect and dry gains of a delay or a reverb for `mix`, the effect's share of the sum: 0 is dry, 0.5 both at
+/// unity, 1 the effect alone. The larger of the two always is at unity, so up to half the dry passes whole.
+pub fn effect_gains(mix: f32) -> (f32, f32) {
+    let m = mix.clamp(0.0, 1.0);
+    ((m / (1.0 - m)).min(1.0), ((1.0 - m) / m).min(1.0))
+}
+
+/// The Mix that gives an effect `gain` over a whole dry signal. For sounds saved when Mix only
+/// added the effect: they play as they did.
+pub fn mix_for_gain(gain: f32) -> f32 {
+    gain / (1.0 + gain)
+}
+
 /// Left and right gains for `pan`, at constant power: the centre is -3 dB each side, so a
 /// path keeps its loudness as it moves.
 pub fn pan_gains(pan: f32) -> (f32, f32) {
@@ -145,6 +158,20 @@ impl Fader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mix_is_the_effects_share_and_old_gains_keep_their_place() {
+        for (mix, want) in [(0.0, (0.0, 1.0)), (0.5, (1.0, 1.0)), (1.0, (1.0, 0.0))] {
+            assert_eq!(effect_gains(mix), want);
+        }
+        for i in 0..=20 {
+            let m = i as f32 / 20.0;
+            let (wet, dry) = effect_gains(m);
+            assert!((wet / (wet + dry) - m).abs() < 1e-6);
+            let (wet, dry) = effect_gains(mix_for_gain(m));
+            assert!((wet - m).abs() < 1e-6 && dry == 1.0);
+        }
+    }
 
     #[test]
     fn the_centre_is_unity_and_the_sides_are_one_channel() {

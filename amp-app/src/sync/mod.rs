@@ -15,6 +15,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, SystemTime};
 
 use amp_ui::preset::{BANKS, Bank, Preset, SLOTS, bank_file};
+use amp_ui_egui::BUTTON;
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
 use eframe::egui::{Button, ColorImage, Image, RichText, Sense, TextureHandle, Ui, vec2};
 use serde::{Deserialize, Serialize};
@@ -28,8 +29,6 @@ const EVERY: Duration = Duration::from_secs(180);
 const LOOK: Duration = Duration::from_secs(3);
 /// What the last sync left, next to the banks.
 const STATE_FILE: &str = "sync.json";
-/// Across the account's picture in the top bar.
-const AVATAR: f32 = 26.0;
 
 #[derive(Default, Serialize, Deserialize)]
 struct State {
@@ -239,8 +238,8 @@ impl Sync {
             let texture = ui.ctx().load_texture("account", image, Default::default());
             self.picture = Some(texture);
         }
-        let size = vec2(AVATAR, AVATAR);
-        let round = AVATAR as u8 / 2;
+        let size = vec2(BUTTON, BUTTON);
+        let round = BUTTON as u8 / 2;
         let response = match &self.picture {
             Some(texture) => ui.add(
                 Image::new(texture)
@@ -384,7 +383,7 @@ mod tests {
 
     fn preset(name: &str) -> Preset {
         serde_json::from_value(serde_json::json!({
-            "version": 1, "name": name, "grid": "g1;1;io;-"
+            "version": 2, "name": name, "grid": "g1;1;io;-"
         }))
         .unwrap()
     }

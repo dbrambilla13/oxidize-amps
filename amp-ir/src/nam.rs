@@ -175,6 +175,11 @@ impl Unit for Capture {
 }
 
 impl Capture {
+    /// Whether it stands in for an amp, so that Input drives it and Output is its volume.
+    pub(crate) fn is_amp(&self) -> bool {
+        !self.pedal
+    }
+
     /// `input_db` is the chain's Input, from the interface's level to volts; `output_db` is the
     /// amp's Output, which an amp's capture follows. Real-time safe.
     pub fn set_controls(&mut self, c: NamControls, input_db: f32, output_db: f32) {

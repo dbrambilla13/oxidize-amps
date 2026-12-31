@@ -6,10 +6,10 @@
 //! nothing stereo in it costs what it did when every block was mono.
 
 use amp_core::{
-    AMP_EQ_BANDS, Amp, Controls, Delay, DelayControls, EqControls, Factor, Fader, FilterControls,
-    GateControls, GraphicEq, Modulation, ModulationControls, NamControls, NoiseGate, OutFilters,
-    OverdriveControls, Oversampling, PathControls, Pedal, Reverb, ReverbControls, SimCab, Speaker,
-    SplitControls, Splitter, ToneEq, ToneEqControls,
+    AMP_EQ_BANDS, Amp, Controls, DEFAULT_INPUT_DB, Delay, DelayControls, EqControls, Factor, Fader,
+    FilterControls, GateControls, GraphicEq, Modulation, ModulationControls, NamControls,
+    NoiseGate, OutFilters, OverdriveControls, Oversampling, PathControls, Pedal, Reverb,
+    ReverbControls, SimCab, Smoothed, Speaker, SplitControls, Splitter, ToneEq, ToneEqControls,
 };
 use amp_ui::{BlockId, BlockKind, Grid, Side, Step, Wires, grid::MAX_ROWS};
 
@@ -22,6 +22,7 @@ pub const RIG_BLOCK: usize = 512;
 /// Fade out before a new grid and fade in after it, in ms.
 const DUCK_DOWN_MS: f32 = 5.0;
 const DUCK_UP_MS: f32 = 10.0;
+const TRIM_MS: f32 = 20.0;
 
 /// Copies of each kind of block the rig holds ([`BlockKind::copies`]).
 pub const PEDALS: usize = BlockKind::Overdrive.copies() as usize;
@@ -81,7 +82,7 @@ impl Default for RigControls {
     fn default() -> Self {
         Self {
             gate: GateControls::default(),
-            input_db: Controls::default().input_db,
+            input_db: DEFAULT_INPUT_DB,
             oversampling: Oversampling::default(),
             pedals: [OverdriveControls::default(); PEDALS],
             amps: [Controls::default(); AMPS],
@@ -127,6 +128,8 @@ pub struct Rig {
     /// The window's Input and Output, which the captures follow. Output is the first amp's: a
     /// capture stands in for it.
     nam_levels: (f32, f32),
+    /// Input and Output for a chain where no amp applies them ([`Self::trim_gain`]).
+    trim: Smoothed,
     /// The Out block's equalizer and filters, left and right.
     out_eq: [GraphicEq; 2],
     out_filters: [OutFilters; 2],
@@ -176,6 +179,7 @@ impl Rig {
             oversampling: Oversampling::default(),
             nam_controls: [NamControls::default(); NAMS],
             nam_levels: (0.0, 0.0),
+            trim: Smoothed::new(1.0, TRIM_MS, sample_rate),
             out_eq: std::array::from_fn(|_| GraphicEq::new(sample_rate)),
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
@@ -201,6 +205,7 @@ impl Rig {
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
         self.gate.set_sample_rate(sample_rate);
+        self.trim.set_time(TRIM_MS, sample_rate);
         for amp in &mut self.amps {
             amp.set_sample_rate(sample_rate);
         }
@@ -368,6 +373,39 @@ impl Rig {
         self.wires = grid.wires();
         self.set_faders();
         self.plug_cabs();
+        self.snap_trim();
+    }
+
+    /// What Input and Output are worth at the end of a chain where no amp applies them. An amp, or
+    /// an amp's capture, is driven by Input: without one Input is a volume. Turned off, they still
+    /// pass the guitar at the level it came in, the amp with its Output.
+    fn trim_gain(&self) -> f32 {
+        let (mut driven, mut has_output) = (false, false);
+        if let Some(grid) = &self.active {
+            grid.for_each_step(|step| {
+                let Step::Block { id, .. } = step else {
+                    return;
+                };
+                let copy = usize::from(id.copy);
+                match id.kind {
+                    BlockKind::Amp => (driven, has_output) = (true, true),
+                    BlockKind::Nam if self.nams[copy].unit().is_some_and(Capture::is_amp) => {
+                        driven = true;
+                        has_output |= self.nam_controls[copy].on;
+                    }
+                    _ => {}
+                }
+            });
+        }
+        let (input_db, output_db) = self.nam_levels;
+        let input = if driven { 0.0 } else { input_db };
+        let output = if has_output { 0.0 } else { output_db };
+        10f32.powf((input + output) / 20.0)
+    }
+
+    fn snap_trim(&mut self) {
+        self.trim.set_target(self.trim_gain());
+        self.trim.snap();
     }
 
     /// Load each amp with the simulated cabinet that follows it.
@@ -414,6 +452,7 @@ impl Rig {
     /// Clear all state. Real-time safe. The right side of a block that runs mono is left as it is:
     /// it is cleared when a grid that uses it comes in.
     pub fn reset(&mut self) {
+        self.snap_trim();
         let active = self.active.as_ref();
         self.gate.reset();
         for pedal in &mut self.pedals {
@@ -512,9 +551,10 @@ impl Rig {
         }
     }
 
-    fn process_chunk(&mut self, grid: &Grid, main: &mut [f32], right: Option<&mut [f32]>) {
+    fn process_chunk(&mut self, grid: &Grid, main: &mut [f32], mut right: Option<&mut [f32]>) {
         let n = main.len();
         self.gate.process(main);
+        self.trim.set_target(self.trim_gain());
         let Self {
             pedals,
             amps,
@@ -678,13 +718,20 @@ impl Rig {
             }
         }
         main.copy_from_slice(out_l);
-        if let Some(right) = right {
+        if let Some(right) = right.as_deref_mut() {
             right.copy_from_slice(out_r);
             self.out_eq[1].process(right);
             self.out_filters[1].process(right);
         }
         self.out_eq[0].process(main);
         self.out_filters[0].process(main);
+        for i in 0..n {
+            let gain = self.trim.next_value();
+            main[i] *= gain;
+            if let Some(r) = right.as_deref_mut() {
+                r[i] *= gain;
+            }
+        }
     }
 }
 
@@ -756,6 +803,61 @@ mod tests {
             amps: [amp; AMPS],
             ..RigControls::default()
         }
+    }
+
+    /// Input and Output act on the amp, or on the whole chain without one.
+    #[test]
+    fn input_and_output_act_in_every_chain() {
+        let level = |grid: &str, amp_on, input: f32, output_db| {
+            let mut c = controls();
+            c.input_db = input;
+            for amp in &mut c.amps {
+                *amp = Controls {
+                    amp_on,
+                    output_db,
+                    ..*amp
+                };
+            }
+            let mut rig = Rig::new(48_000.0);
+            rig.set_controls(&c);
+            let grid = Grid::decode(grid).unwrap();
+            let mut l: Vec<f32> = sine(48_000).iter().map(|v| v * 0.01).collect();
+            let mut r = vec![0.0; l.len()];
+            rig.process(&grid, &mut l, Some(&mut r));
+            // An amp that plays has both: the sound is what it was, to the bit.
+            if amp_on {
+                assert_eq!(rig.trim.current(), 1.0);
+            }
+            let rms = |y: &[f32]| y[24_000..].iter().map(|v| v * v).sum::<f32>().sqrt();
+            assert!((rms(&l) / rms(&r) - 1.0).abs() < 1e-3);
+            20.0 * rms(&l).log10()
+        };
+        // Nothing, an EQ, an amp that is on, a pedal, an empty NAM block.
+        for (grid, amp_on) in [
+            ("g1;1;io;-", false),
+            ("g1;1;io;e0", false),
+            ("g1;1;io;a0", true),
+            ("g1;1;io;a1", true),
+            ("g1;1;io;o0", false),
+            ("g1;1;io;n0", false),
+        ] {
+            let base = level(grid, amp_on, 0.0, 0.0);
+            for (input, output) in [(-6.0, 0.0), (0.0, -6.0)] {
+                let change = level(grid, amp_on, input, output) - base;
+                assert!(
+                    (change + 6.0).abs() < 0.3,
+                    "{grid} {amp_on}: {input} {output} gives {change}"
+                );
+            }
+        }
+        // An amp that is off passes the guitar as it came in, at its Output.
+        let off = |input, output| level("g1;1;io;a0", false, input, output);
+        assert!((off(-6.0, 0.0) - off(0.0, 0.0)).abs() < 0.01);
+        assert!((off(0.0, -6.0) - off(0.0, 0.0) + 6.0).abs() < 0.01);
+        // At the defaults a chain with no amp is a wire.
+        let x = sine(48_000);
+        let dry = 20.0 * (0.01 * x[24_000..].iter().map(|v| v * v).sum::<f32>().sqrt()).log10();
+        assert!((level("g1;1;io;-", false, 0.0, 0.0) - dry).abs() < 0.01);
     }
 
     #[test]

@@ -872,6 +872,7 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
             &Draw {
                 p: p.clone(),
                 editable,
+                stereo: matches!(item, Item::Block(b) if grid.ports(b).is_some()),
             },
             xf,
             &face,
@@ -2412,7 +2413,7 @@ fn missing_tile(
     }
     let body = ui
         .interact(rect, id.with("tile"), Sense::click_and_drag())
-        .on_hover_text("It makes no sound here, and SAVE keeps it in the preset");
+        .on_hover_text("It makes no sound here, and saving keeps it in the preset");
     let mut action = body.drag_started().then_some(Action::Lift);
     body.context_menu(|ui| {
         if let Some((kind, i)) = block_menu(ui, host, grid, None, main) {

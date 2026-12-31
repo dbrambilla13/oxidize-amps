@@ -282,6 +282,8 @@ const REVERB_NAMES: [&str; 4] = ["Spring", "Room", "Plate", "Hall"];
 pub enum Scale {
     /// An amp's 0–10.
     Knob,
+    /// A knob's 0–10, read as 0–100 %.
+    Percent,
     /// Off or on.
     Switch,
     /// `min..=max` evenly, in `unit`.
@@ -307,7 +309,7 @@ impl Scale {
     pub fn plain(self, travel: f32) -> f32 {
         let t = travel.clamp(0.0, 1.0);
         match self {
-            Scale::Knob => t * 10.0,
+            Scale::Knob | Scale::Percent => t * 10.0,
             Scale::Switch => f32::from(u8::from(t > 0.5)),
             Scale::Linear { min, max, .. } => min + t * (max - min),
             Scale::Log { min, max, .. } => min * (max / min).powf(t),
@@ -319,7 +321,7 @@ impl Scale {
     /// The travel for a value in its unit. The inverse of [`Scale::plain`].
     pub fn travel(self, plain: f32) -> f32 {
         let t = match self {
-            Scale::Knob => plain / 10.0,
+            Scale::Knob | Scale::Percent => plain / 10.0,
             Scale::Switch => f32::from(u8::from(plain > 0.5)),
             Scale::Linear { min, max, .. } => (plain - min) / (max - min),
             Scale::Log { min, max, .. } => (plain / min).ln() / (max / min).ln(),
@@ -334,6 +336,7 @@ impl Scale {
         let v = self.plain(travel);
         match self {
             Scale::Knob => format!("{v:.1}"),
+            Scale::Percent => format!("{:.0} %", v * 10.0),
             Scale::Switch => if v > 0.5 { "On" } else { "Off" }.to_string(),
             Scale::Steps(names) => names.get(v as usize).copied().unwrap_or("").to_string(),
             Scale::Pan => match (v * 100.0).round() as i32 {
@@ -355,6 +358,11 @@ impl Scale {
 }
 
 impl Binding {
+    /// Whether it does something only in a stereo block: a mono one's panel leaves it out.
+    pub fn stereo_only(self) -> bool {
+        matches!(self, Binding::SimCab(SimControl::Pan | SimControl::Pan2))
+    }
+
     /// Where a binding starts, and where a double click brings it back: knobs at noon, the
     /// amp and the cabinet on, everything else off, the gate and filters at their defaults.
     pub fn default_travel(self) -> f32 {
@@ -461,18 +469,16 @@ impl Binding {
             | Binding::PedalLevel
             | Binding::DelayFeedback
             | Binding::DelayTone
-            | Binding::DelayMix
             | Binding::ModDepth
             | Binding::ModTone
-            | Binding::ModMix
             | Binding::ModVolume
             | Binding::ToneBass
             | Binding::ToneMid
             | Binding::ToneTreble
             | Binding::ToneLevel
             | Binding::ReverbDecay
-            | Binding::ReverbTone
-            | Binding::ReverbMix => Scale::Knob,
+            | Binding::ReverbTone => Scale::Knob,
+            Binding::DelayMix | Binding::ModMix | Binding::ReverbMix => Scale::Percent,
             Binding::Bright => Scale::Steps(&["Off", "Mild", "Full"]),
             Binding::Channel => Scale::Steps(&["Main", "Second"]),
             Binding::SecondClean => Scale::Steps(&["Drive", "Clean"]),
@@ -502,6 +508,7 @@ impl Binding {
                         max,
                         unit: "°",
                     },
+                    (SimControl::Pan | SimControl::Pan2, _) => Scale::Pan,
                     _ => Scale::Knob,
                 }
             }

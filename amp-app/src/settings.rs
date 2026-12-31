@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use amp_core::mix::mix_for_gain;
 use amp_core::{
     Archetype, Bright, Channel, Controls, DelayControls, DelayKind, EqControls, FilterControls,
     GateControls, ModulationControls, ModulationKind, NamControls, OverdriveControls,
@@ -19,12 +20,12 @@ use amp_ui::grid::MAX_ROWS;
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 
 use crate::audio::Live;
+use amp_core::DEFAULT_INPUT_DB;
 use serde::{Deserialize, Serialize};
 
 /// Buffer sizes offered, in samples.
 pub const BUFFERS: [u32; 6] = [32, 64, 128, 256, 512, 1024];
 pub const DEFAULT_BUFFER: u32 = 128;
-pub const DEFAULT_INPUT_DB: f32 = 12.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -387,6 +388,9 @@ pub struct Amp {
     pub wiring: String,
     /// The In block's noise gate.
     pub gate: Gate,
+    /// Mix is the effect's share; false in settings saved when it only added the effect.
+    #[serde(default)]
+    pub mix_is_share: bool,
     /// The first delay.
     pub delay: Delay,
     /// The other delays: copies 1, 2 and 3.
@@ -897,12 +901,45 @@ impl Default for Filters {
     }
 }
 
+impl Amp {
+    /// Settings from before 0.5.0, when Input and Output did nothing in a chain with no amp: there
+    /// Output now makes up for Input, so that the chain plays as it did.
+    fn upgrade_levels(&mut self) {
+        let grid = self.grid();
+        // A capture of an amp already followed both.
+        if !grid.has(BlockKind::Amp) && !grid.has(BlockKind::Nam) {
+            let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
+            self.model.knobs_mut().output_db = (-self.input_db).clamp(lo, hi);
+        }
+    }
+
+    /// Settings from when Mix was the gain of the effect over a whole dry signal (squared on the
+    /// reverb) and only the detune read a modulation's: the same sound with Mix as a share.
+    fn upgrade_mix(&mut self) {
+        if std::mem::replace(&mut self.mix_is_share, true) {
+            return;
+        }
+        for d in std::iter::once(&mut self.delay).chain(&mut self.more_delays) {
+            d.mix = 10.0 * mix_for_gain(d.mix / 10.0);
+        }
+        for r in std::iter::once(&mut self.reverb).chain(&mut self.more_reverbs) {
+            r.mix = 10.0 * mix_for_gain((r.mix / 10.0).powi(2));
+        }
+        for m in std::iter::once(&mut self.modulation).chain(&mut self.more_modulations) {
+            if m.kind != ModType::Detune {
+                m.mix = 5.0;
+            }
+        }
+    }
+}
+
 impl Default for Amp {
     fn default() -> Self {
         Self {
             model: AmpModel::default(),
             amp2: AmpModel::default(),
             input_db: DEFAULT_INPUT_DB,
+            mix_is_share: true,
             speaker_load: true,
             oversampling: 1,
             pedal: Pedal::default(),
@@ -1290,6 +1327,13 @@ impl Settings {
         std::fs::read_to_string(path())
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
+            .map(|mut s: Self| {
+                if !s.amp.mix_is_share {
+                    s.amp.upgrade_levels();
+                }
+                s.amp.upgrade_mix();
+                s
+            })
             .unwrap_or_default()
     }
 
@@ -1311,6 +1355,41 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_settings_with_no_amp_keep_their_volume() {
+        for (grid, output) in [
+            ("g1;1;io;e0", -12.0),
+            ("g1;1;io;a0", 0.0),
+            ("g1;1;io;n0", 0.0),
+        ] {
+            let mut amp = Amp {
+                input_db: 12.0,
+                grid: grid.into(),
+                ..Amp::default()
+            };
+            amp.upgrade_levels();
+            assert_eq!((amp.input_db, amp.controls(0).output_db), (12.0, output));
+        }
+    }
+
+    #[test]
+    fn a_mix_saved_as_a_gain_plays_as_it_did() {
+        let old = r#"{"amp":{"delay":{"mix":10.0},"more_delays":[{"mix":2.5},{},{}],
+            "reverb":{"mix":5.0},"modulation":{"kind":"chorus","mix":9.0},
+            "more_modulations":[{"kind":"detune","mix":9.0},{},{}]}}"#;
+        let mut s: Settings = serde_json::from_str(old).unwrap();
+        s.amp.upgrade_mix();
+        let once = s.clone();
+        s.amp.upgrade_mix();
+        assert_eq!(s, once);
+        let a = &s.amp;
+        assert_eq!((a.delay.mix, a.more_delays[0].mix), (5.0, 2.0));
+        assert_eq!(a.reverb.mix, 2.0);
+        assert_eq!((a.modulation.mix, a.more_modulations[0].mix), (5.0, 9.0));
+        // New settings are not converted.
+        assert!(Settings::default().amp.mix_is_share);
+    }
 
     #[test]
     fn round_trips_and_fills_missing_fields() {

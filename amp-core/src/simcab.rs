@@ -17,8 +17,9 @@ use std::f64::consts::PI;
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
 
-use crate::cab::{Cabinet, to_unity};
+use crate::cab::{Cabinet, pair_to_unity, to_unity};
 use crate::cone::Cone;
+use crate::mix::pan_gains;
 use crate::power;
 
 /// Speed of sound, m/s.
@@ -66,11 +67,15 @@ pub enum SimControl {
     /// How much each of them is, 0 to 10.
     Wood,
     Floor,
+    /// Where each microphone goes in a stereo block, -1 (left) to 1 (right). A mono one has
+    /// no use for them.
+    Pan,
+    Pan2,
 }
 
 impl SimControl {
     /// In the order they are declared: the values are indexed by it.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::Box,
         Self::Volume,
         Self::Back,
@@ -89,6 +94,8 @@ impl SimControl {
         Self::BodyOn,
         Self::Wood,
         Self::Floor,
+        Self::Pan,
+        Self::Pan2,
     ];
 
     /// The choices of a menu; `None` for a knob.
@@ -110,6 +117,7 @@ impl SimControl {
             Self::Distance | Self::Distance2 => (0.5, 30.0),
             Self::Position | Self::Position2 => (0.0, 100.0),
             Self::Angle | Self::Angle2 => (0.0, 45.0),
+            Self::Pan | Self::Pan2 => (-1.0, 1.0),
             _ => (0.0, self.names().map_or(0, |n| n.len() - 1) as f32),
         }
     }
@@ -123,6 +131,7 @@ impl SimControl {
             Self::Back => 0.0,
             Self::Speaker => 1.0,
             Self::Mic | Self::Angle | Self::Mic2 | Self::Angle2 | Self::BodyOn => 0.0,
+            Self::Pan | Self::Pan2 => 0.0,
             Self::DriveOn => 1.0,
             Self::Distance | Self::Distance2 => 3.0,
             Self::Position => 30.0,
@@ -1039,24 +1048,65 @@ impl SimCab {
                 sample_rate.max(8000) as f32,
             )
         });
-        Cabinet::new(&self.ir(sample_rate)).with_cone(cone)
+        let mics = self.mics(sample_rate);
+        Cabinet::new(&self.sum(&mics, sample_rate))
+            .with_sides(self.sides(&mics, sample_rate))
+            .with_cone(cone)
     }
 
-    /// The impulse response at `sample_rate`, minimum phase (so with no delay of its own) and
-    /// at the level [`crate::prepare_ir`] gives a measured one.
+    /// The impulse response of a mono block at `sample_rate`, minimum phase (so with no delay of its
+    /// own) and at the level [`crate::prepare_ir`] gives a measured one.
     ///
     /// Two microphones are in phase: neither response has the delay of its distance, as if the
     /// recordings had been aligned, so they add up without the comb of two real distances.
     pub fn ir(&self, sample_rate: u32) -> Vec<f32> {
-        let mut ir = self.one_mic_ir(sample_rate, false);
-        if let Some(second) = self.second() {
+        self.sum(&self.mics(sample_rate), sample_rate)
+    }
+
+    /// Each microphone's response alone, at unity gain.
+    fn mics(&self, sample_rate: u32) -> (Vec<f32>, Option<Vec<f32>>) {
+        let second = self.second().map(|s| s.one_mic_ir(sample_rate, true));
+        (self.one_mic_ir(sample_rate, false), second)
+    }
+
+    /// Both microphones at the blend's shares, wherever they are panned.
+    fn sum(&self, (first, second): &(Vec<f32>, Option<Vec<f32>>), sample_rate: u32) -> Vec<f32> {
+        let mut ir = first.clone();
+        if let Some(second) = second {
             let blend = self.get(SimControl::Blend) / 10.0;
-            for (a, b) in ir.iter_mut().zip(second.one_mic_ir(sample_rate, true)) {
+            for (a, b) in ir.iter_mut().zip(second) {
                 *a += blend * (b - *a);
             }
             to_unity(&mut ir, sample_rate);
         }
         ir
+    }
+
+    /// What reaches the left and the right of a stereo block with the microphones panned, at the
+    /// power of the two sides together with both in the middle, where each side is [`Self::sum`]:
+    /// `None` then.
+    fn sides(
+        &self,
+        (first, second): &(Vec<f32>, Option<Vec<f32>>),
+        sample_rate: u32,
+    ) -> Option<[Vec<f32>; 2]> {
+        let (one, two) = (self.get(SimControl::Pan), self.get(SimControl::Pan2));
+        if one == 0.0 && (two == 0.0 || second.is_none()) {
+            return None;
+        }
+        let blend = second
+            .as_ref()
+            .map_or(0.0, |_| self.get(SimControl::Blend) / 10.0);
+        let ((l1, r1), (l2, r2)) = (pan_gains(one), pan_gains(two));
+        let mut sides = [(l1, l2), (r1, r2)].map(|(g1, g2)| {
+            let mut ir: Vec<f32> = first.iter().map(|v| (1.0 - blend) * g1 * v).collect();
+            for (a, b) in ir.iter_mut().zip(second.iter().flatten()) {
+                *a += blend * g2 * b;
+            }
+            ir
+        });
+        pair_to_unity(&mut sides, sample_rate);
+        Some(sides)
     }
 
     /// `beside`: on the speaker next to the first, if the box has one.
@@ -1470,6 +1520,53 @@ mod tests {
             let gain = crate::cab::guitar_gain(&sum, rate);
             assert!(gain > 0.9, "{mic} and {mic2}: {gain}");
         }
+    }
+
+    #[test]
+    fn panned_microphones_go_to_their_sides_of_a_stereo_block() {
+        use SimControl::*;
+        let rate = 48_000;
+        let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
+        // What a click gives on the left, on the right and in mono.
+        let play = |c: &SimCab| {
+            let mut cabinet = c.cabinet(rate);
+            [
+                Cabinet::process_left,
+                Cabinet::process_right,
+                Cabinet::process,
+            ]
+            .map(|run| {
+                cabinet.reset();
+                let mut x = vec![0.0; 2_000];
+                x[0] = 1.0;
+                run(&mut cabinet, &mut x);
+                x
+            })
+        };
+        let two = [(DriveOn, 0.0), (Mic2, 3.0), (Distance2, 10.0)];
+        let with = |more: &[(SimControl, f32)]| cab(&[&two, more].concat());
+        let sum = with(&[]).ir(rate);
+        for side in play(&with(&[])) {
+            assert!(near(&side, &sum), "in the middle, both are the mono sum");
+        }
+        let alone = [0.0, 10.0].map(|blend| with(&[(Blend, blend)]).ir(rate));
+        let level = |x: &[f32]| crate::cab::guitar_gain(x, rate);
+        let [l, r, mono] = play(&with(&[(Pan, -1.0), (Pan2, 1.0)]));
+        for (side, mic) in [(&l, &alone[0]), (&r, &alone[1])] {
+            // The first microphone alone on the left, the second on the right, no louder than before.
+            let mic: Vec<f32> = mic.iter().map(|v| v * level(side) as f32).collect();
+            assert!(near(side, &mic));
+        }
+        assert!(near(&mono, &sum), "a mono block does not pan");
+        for (pan, pan2) in [(-1.0, 1.0), (-1.0, -1.0), (0.3, 0.0), (0.0, -0.6)] {
+            let [l, r, _] = play(&with(&[(Pan, pan), (Pan2, pan2)]));
+            let power = (level(&l).powi(2) + level(&r).powi(2)) / 2.0;
+            assert!((power - 1.0).abs() < 0.02, "{pan} {pan2}: {power}");
+        }
+        // One microphone moves alone; the pan of the one that is off does nothing.
+        let one = |pan, pan2| play(&cab(&[(DriveOn, 0.0), (Pan, pan), (Pan2, pan2)]));
+        assert!(one(1.0, 0.0)[0].iter().all(|v| v.abs() < 1e-6));
+        assert_eq!(one(0.0, 1.0)[0], one(0.0, 0.0)[1]);
     }
 
     #[test]
