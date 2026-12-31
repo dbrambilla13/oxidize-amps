@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Releases and betas: downloads and changelog | Oxidize Amps</title>
+<meta name="description" content="Every version of Oxidize Amps, the free guitar amp sim for Mac and Windows: downloads, betas included, and what changed in each one.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="canonical" href="https://oxidizeamps.app/releases.html">
+<meta name="theme-color" content="#000000">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Oxidize Amps">
+<meta property="og:title" content="Releases and betas: downloads and changelog | Oxidize Amps">
+<meta property="og:description" content="Every version of Oxidize Amps, the free guitar amp sim for Mac and Windows: downloads, betas included, and what changed in each one.">
+<meta property="og:url" content="https://oxidizeamps.app/releases.html">
+<meta property="og:image" content="https://oxidizeamps.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<script defer src="/_vercel/insights/script.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="./"><img src="logo.svg" width="287" height="25" alt="Oxidize Amps"></a>
+  <nav class="links"><a href="./">Download</a> <a href="guide.html">User guide</a> <a href="media.html">Media</a></nav>
+</header>
+
+<main class="guide">
+  <h1>Releases</h1>
+  <p>Every version, newest first, with what changed. Betas are test versions: they get new things first and may have rough edges. How to install: <a href="./#install">Mac and Windows</a>.</p>
+  <div id="releases" aria-live="polite"><p>Loading the versions…</p></div>
+  <noscript><p>This list needs JavaScript. The same versions are on <a href="https://github.com/dbrambilla13/oxidize-amps/releases">GitHub</a>.</p></noscript>
+</main>
+
+<footer>
+  <p><a href="./">Home</a> · <a href="https://github.com/dbrambilla13/oxidize-amps/issues">Report a problem</a> · <a href="privacy.html">Privacy</a></p>
+</footer>
+
+</div>
+<script src="releases.js"></script>
+<script>
+(() => {
+  const list = document.getElementById("releases");
+
+  // shortcut: the newest 100 releases, add paging when there are more.
+  fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`)
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((all) => {
+      const latest = all.find((r) => !r.prerelease);
+      list.innerHTML = all.map((rel, i) => card(rel, rel === latest, i === 0)).join("");
+    })
+    .catch(() => {
+      list.innerHTML = `<p>The list could not be loaded. Try again in a few minutes, get the latest version from the <a href="./">home page</a>, or see the <a href="https://github.com/${REPO}/releases">versions on GitHub</a>.</p>`;
+    });
+
+  function card(rel, latest, open) {
+    const v = escapeHtml(rel.tag_name.replace(/^v/, ""));
+    const tag = rel.prerelease ? '<span class="tag beta">Beta</span>'
+      : latest ? '<span class="tag latest">Latest stable</span>' : '<span class="tag">Stable</span>';
+    return `<article class="card release"><h2>${v} ${tag}</h2>
+      <p class="when">${releaseDate(rel)}</p>
+      <div class="downloads">${button(rel, v, "mac", "Mac", /-macOS\.zip$/)}${button(rel, v, "win", "Windows", /-Windows\.zip$/)}</div>
+      <details${open ? " open" : ""}><summary>What changed</summary>${releaseNotes(rel)}</details></article>`;
+  }
+
+  // A beta can come without the Mac package: no file, no button.
+  function button(rel, v, os, name, file) {
+    const a = rel.assets.find((a) => file.test(a.name));
+    if (!a) return "";
+    const size = `${Math.round(a.size / 1e6)} MB zip`;
+    return `<a class="btn" data-os="${os}" href="${escapeHtml(a.browser_download_url)}" aria-label="Download ${v} for ${name}, ${size}"><strong>${name}</strong><small>${size}</small></a>`;
+  }
+})();
+</script>
+<script src="analytics.js"></script>
+</body>
+</html>

@@ -12,8 +12,8 @@ function load() {
   s.src = "https://www.googletagmanager.com/gtag/js?id=" + GA_ID;
   document.head.appendChild(s);
   document.addEventListener("click", (e) => {
-    const a = e.target.closest("#dl-mac, #dl-win");
-    if (a) gtag("event", "download_click", { os: a.id.slice(3), transport_type: "beacon" });
+    const a = e.target.closest("[data-os]");
+    if (a) gtag("event", "download_click", { os: a.dataset.os, transport_type: "beacon" });
   });
 }
 
