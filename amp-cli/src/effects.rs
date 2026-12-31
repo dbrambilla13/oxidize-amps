@@ -431,6 +431,31 @@ fn clean_lift() -> Vec<Fact> {
     ]
 }
 
+/// The SP-1's service manual: with both knobs at 10 the peak is at 5 kHz.
+fn mid_booster() -> Vec<Fact> {
+    let gain = |hz: f64| {
+        let mut p = Pedal::new(RATE);
+        p.set_controls(
+            OverdriveControls {
+                on: true,
+                kind: OverdriveKind::Mid,
+                drive: 1.0,
+                tone: 1.0,
+                bass: 0.5,
+                level: 0.5,
+            },
+            0.0,
+        );
+        p.reset();
+        gain_db(Box::new(move |b| p.process(b)), hz, 1e-3)
+    };
+    let peak = (80..=120)
+        .map(|k| (50.0 * f64::from(k), gain(50.0 * f64::from(k))))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(0.0, |(hz, _)| hz);
+    vec![times("highest peak, Hz", peak, 5_000.0, PARTS)]
+}
+
 /// The Electric Mistress sums its delay inverted, so the comb starts from a notch: 100 Hz with the
 /// sweep held at 0.8 ms, against the comb's peak.
 fn flanger() -> Vec<Fact> {
@@ -651,6 +676,7 @@ fn subjects() -> Vec<Subject> {
                 OverdriveKind::Dyna | OverdriveKind::Ross => compressor(kind, 36.0, Some(1.0)),
                 OverdriveKind::Sustain => compressor(kind, 38.0, None),
                 OverdriveKind::Clean => clean_lift(),
+                OverdriveKind::Mid => mid_booster(),
                 _ => vec![],
             }),
             new: Box::new(move || {

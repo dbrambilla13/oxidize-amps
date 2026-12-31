@@ -117,6 +117,7 @@ sources', not measured by us. Where the engine differs, the map and DBR-296's su
 | Chowdhury, [Klon Centaur](https://arxiv.org/abs/2009.02833) ([code](https://github.com/jatinchowdhury18/KlonCentaur)) | Nodal and wave digital circuit against recurrent networks; network error (ESR) 0.5 to 1.7 % |
 | Electric Druid, [Tube Screamer family](https://electricdruid.net/?p=66938) | OD-1, SD-1 and TS808: 1.56 kHz against 5.6 kHz roll-off in the feedback |
 | Holmes, Holters, van Walstijn, [DAFx-17](https://dafx.de/paper-archive/details/WArE-_jX9kqCS3vD56Vyxg); Holmes, [thesis](https://bholmesqub.github.io/DAFx19/thesis.pdf) | Germanium transistors measured and modelled, for the Fuzz Face and the Rangemaster |
+| Aion FX, [SP-1 Spectrum](https://aionfx.com/app/files/docs/chroma_legacy_documentation.pdf), [second version](https://aionfx.com/app/files/docs/chroma_documentation.pdf) | The whole drawing with values; the service manual's trimmer setting (+22.5 dB at 5 kHz, both knobs up) |
 | [DAFx23, paper 60](https://dafx.de/paper-archive/2023/DAFx23_paper_60.pdf) | Transistor stages as wave digital filters, Big Muff |
 | [diystompboxes on the RAT](https://www.diystompboxes.com/smfforum/index.php?topic=127757.0) | The LM308's slew rate is part of the sound |
 | Fractal, [Blocks Guide](https://www.fractalaudio.com/downloads/manuals/fas-guides/Fractal-Audio-Blocks-Guide.pdf) | What a competitor models: clip type, diodes per side, bias, slew rate, dry level |

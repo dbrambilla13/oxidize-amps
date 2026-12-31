@@ -204,10 +204,11 @@ amp-cli benchmark-effects DI.wav captures.txt --baseline base.tsv
   wet.wav` (48 kHz, 1.0 = 1 V at its input): long-term spectrum and envelope on the scale of the amps' DI, no dist.
 - **Facts**: numbers published for the original against the same measure on ours (`amp-cli/src/effects.rs`). 50 is 3 dB
   off, or 1.5 times longer or shorter. For Room, Plate and Hall, which copy no unit, it is how even the longest tail's
-  spectrum is: 5.57 dB when no single resonance can be heard, more when it rings.
+  spectrum is: 5.57 dB when no single resonance can be heard, more when it rings. Mid Booster has one number only, where its
+  highest peak sits; its circuit is checked against ngspice.
 - **Alias, cpu**: as for the amps, at 48 kHz, on the limits of `tests/aliasing.rs`.
 
-A dash means that nothing measures it, not that it is right: Mid Booster, Tremolo and Vibe have no vote against an original yet. The captures' list and the votes are in
+A dash means that nothing measures it, not that it is right: Tremolo and Vibe have no vote against an original yet. The captures' list and the votes are in
 `benchmark/effetti/` of the project files.
 
 Last step, after every change: `amp-cli level DI.wav` (Daniele's DI, the whole one) checks

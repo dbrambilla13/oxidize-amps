@@ -1,0 +1,50 @@
+* Boss SP-1 Spectrum, part by part: the check of amp-core/src/overdrive/spectrum.rs.
+* The op-amps are ideal but for their swing (RC3403A on 9 V, around the 4.5 V bias, 0 here).
+* balance and spectrum are the knobs, 0 to 1; the trimmer is where the service manual sets it.
+* Run: ngspice -b mid_booster.cir
+.param balance=1 spectrum=0.5 amp=0.1 hz=806
+.param down={(100**balance-1)/99} up={1-(100**(1-balance)-1)/99}
+.param arm={10k+100k*(1-spectrum)}
+vin in 0 dc 0 ac 1 sin(0 {amp} {hz})
+
+.subckt opamp p n o
+bint o 0 v=max(-4.4,min(3.0,1e6*(v(p)-v(n))))
+.ends
+
+r1 in a 1k
+c1 a b 47n
+r2 b 0 470k
+xc b buf buf opamp
+c2 buf c 4.7u
+* dry
+r3 c i1 10k
+r4 i1 o1 10k
+xa 0 i1 o1 opamp
+c3 o1 da 4.7u
+ra1 da dw {10k*down+0.01}
+ra2 dw 0 {10k*(1-down)+0.01}
+r10 dw s 10k
+* wet
+rb1 c ww {10k*(1-up)+0.01}
+rb2 ww wl {10k*up+0.01}
+r5 wl 0 1k
+c4 ww w1 100n
+r6 w1 w2 10k
+rt1 w2 m 317
+rt2 m w3 683
+r7 w3 o2 18k
+xb pl m o2 opamp
+c6 o2 br 3.3n
+r8 br pl {arm}
+c5 pl 0 3.3n
+r11 pl 0 {arm}
+c7 o2 w4 1u
+r9 w4 s 22k
+* sum
+c8 s i4 4.7u
+r12 i4 o4 10k
+c9 i4 o4 47p
+xd 0 i4 o4 opamp
+r13 o4 w5 470
+c10 w5 out 1u
+r14 out 0 100k

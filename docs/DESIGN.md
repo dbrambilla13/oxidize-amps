@@ -987,8 +987,8 @@ outside the repo), with a test signal at several levels and frequencies. The mea
 
 The other types use the same circuit (`OverdriveValues` in `amp-core/src/overdrive.rs`)
 with other values and the parts around them: a clean stage before the op-amp, a different
-number of feedback diodes in each direction, and a tone stage that can be a moving low-pass, an active treble shelf, a peak EQ, the
-Super Drive's own or an active Bass and Treble. Gold Horse has a circuit of its own. Behind the originals'
+number of feedback diodes in each direction, and a tone stage that can be a moving low-pass, an active treble shelf, the
+Super Drive's own or an active Bass and Treble. Gold Horse and Mid Booster have circuits of their own. Behind the originals'
 names the knobs are the same four: Drive, Tone (the Treble, where there is one), Bass, Level.
 
 | Pedal | Controls on the face | Fixed |
@@ -1010,7 +1010,7 @@ names the knobs are the same four: Drive, Tone (the Treble, where there is one),
 | Red Pre | Xotic BB Preamp | A transistor stage (×2.7) before the op-amp, 90 nF to ground (fuller bass), one diode each way (symmetric), the active Bass and Treble below, then low-passes at 4.8 and 3.2 kHz. Gain at noon, diodes and low-passes are fitted to a capture with every knob at noon |
 | Clean Lift | Xotic RC Booster | Gain 1 + Rf / 22k with a 250k Drive pot: unity to ×12 (+22 dB), 1 µF to ground so it is flat to the deep bass. Three silicon diodes in series each way in the feedback: clean on normal playing, then a soft knee instead of the rails. Then the active Bass and Treble below. Level at noon is unity. Values from builders' traces; pot taper is ours |
 | Range Booster | germanium treble booster (Rangemaster) | 2.6 kHz high-pass (5 nF into the transistor's 12k), then up to ×70. The feedback diodes stand in for the transistor's 2 V of room one way and 6 V the other: early, asymmetric, even harmonics. Fitted to a SPICE run (`spice/treble_booster.cir`), which agrees within about 1 dB with an independent calibrated NAM capture. The original always runs at full gain; its one knob is the volume. A fixed low-pass near 4 kHz stands for what the pickup loses into the pedal's low input |
-| Mid Booster | Boss SP-1 Spectrum | The function, not the circuit: a unity stage and a peaking EQ. Spectrum sweeps the centre as the original's 100k linear pot and 3.3 nF do, 440 Hz to 4.8 kHz and 800 Hz at noon; Balance, a blend with the dry signal there, sets the height here, 0 to +15 dB (Q 1.2; height and Q are ours). Unity at Balance 0 |
+| Mid Booster | Boss SP-1 Spectrum | A circuit of its own (`overdrive/spectrum.rs`), part by part from a drawing: a Wien bridge just short of oscillating makes a narrow peak, 550 Hz to 5 kHz and 940 Hz at noon, and Balance fades from the dry guitar to it. As in the original, noon is already +16 dB at the peak, 10 is the peak alone (up to +22 dB) with the lows gone, and 0 leaves 3 to 4 dB of it. The peak clips on hard notes, on one side first. Within 0.3 dB of ngspice (`spice/mid_booster.cir`), harmonics included; the trimmer is where the service manual sets it, pot curves and the op-amp's swing are typical |
 | Tape Pre | Xotic EP Booster | One FET stage, +3 dB (Drive 0) to +20 dB, fitted to NAM captures of three units: roll-off from 5.2 kHz; with Bright off, a −8 dB shelf from 2 kHz; with +3 dB off, 3 dB less at the output (3.3 to 4.3 dB in one pair of captures); a limiting diode one way and a 3.2 V rail give even harmonics first, then odd. The captures don't state their level, so the 3 V clipping point is an estimate. Level at noon is unity |
 
 The Bass and Treble of Red Pre and Clean Lift are one active Baxandall stage (`Baxandall` in
@@ -1032,7 +1032,7 @@ The other values come from public schematics and analyses and are typical, not m
 the Scream 808 and Tape Pre, fitted to NAM captures too. Each overdrive type's Level is set so that with
 every knob at noon the pedal alone has the same RMS loudness as the Scream 808 on the test DI
 (within 0.1 dB). The boosters are the exception: Clean Lift and Mid Booster are unity with
-Gain or Balance at 0 and add level from there.
+Gain or Balance at 0 (away from the Mid Booster's peak) and add level from there.
 Changing type with the pedal on fades it out (about 140 ms), swaps the circuit and fades it
 back in.
 
