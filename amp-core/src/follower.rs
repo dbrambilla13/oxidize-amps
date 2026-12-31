@@ -1,237 +1,187 @@
-//! Cathode follower, DC-coupled to the plate of the stage before it.
+//! Cathode follower, DC-coupled to the plate of the stage before it and loaded by the tone stack.
 //!
 //! ```text
-//!  previous plate ── Rsource+Rstopper ── G
-//!                                        │  plate tied to B+
-//!                                        K ── Rk ── gnd
-//!                                        └── out (to the tone stack)
+//!  plate before ── G
+//!                  │  plate tied to B+
+//!                  K ──┬── Rk ── gnd
+//!                      └── tone stack
 //! ```
 //!
-//! The grid sits at the previous plate's DC voltage, a couple of volts below the cathode. When
-//! the previous stage cuts off its plate rises towards B+, the grid passes the cathode, grid
-//! current flows through the series resistance and the top of the wave flattens: the follower's
-//! own, asymmetric clipping. There are no capacitors, so each sample is a 2×2 Newton solve.
+//! The grid is the previous plate: with no resistor between the two, they are one node and one
+//! circuit. When the previous stage cuts off its plate rises towards B+, the grid passes the
+//! cathode and its current pulls that plate down: the top of the wave flattens, the follower's own,
+//! asymmetric clipping. The tone stack takes current from the cathode, and on loud notes brings it
+//! on sooner. [`crate::TriodeStage`] solves the stage and the follower together: this module gives
+//! it the follower as a load on its plate ([`CathodeFollower::load`]).
 
 use crate::Tube;
-use crate::triode::{Tangent, limit_step};
+use crate::triode::{Tangent, step_scale};
 
-const MAX_ITER: usize = 16;
-/// In volts, as for the triode stage.
-const TOL: f64 = 5e-4;
-
-/// Component values of a cathode follower, in volts and ohms.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FollowerValues {
-    pub tube: Tube,
-    pub b_plus: f64,
-    /// Grid stopper plus the output impedance of the plate that drives it.
-    pub r_series: f64,
-    pub rk: f64,
-}
-
-impl FollowerValues {
-    /// 270k grid stopper (plus about 60k from the driving plate) and a 100k cathode resistor, as
-    /// after the second triode of a 1959 Super Lead. The plate takes a higher supply node than
-    /// the gain stages: at 250 V the tube could not carry the cathode current and would sit in
-    /// grid conduction at rest.
-    pub const ECC83_FOLLOWER: Self = Self {
-        tube: Tube::ECC83,
-        b_plus: 330.0,
-        r_series: 330e3,
-        rk: 100e3,
-    };
-}
-
-/// One cathode follower running sample by sample. Real-time safe.
-pub struct CathodeFollower {
-    v: FollowerValues,
-    /// DC voltage of the plate that drives the grid.
-    input_rest: f64,
-    g: f64,
+/// One 12AX7 cathode follower, solved inside the stage that drives it. Real-time safe.
+pub(crate) struct CathodeFollower {
+    /// The supply it shares with its stage, without sag and with it, and its cathode resistor.
+    b_nominal: f64,
+    b_plus: f64,
+    rk: f64,
+    /// Cathode voltage, and where it rests.
     k: f64,
     k_rest: f64,
     tangent: Tangent,
-    /// The supply in `v` before any sag ([`CathodeFollower::set_supply_droop`]).
-    b_nominal: f64,
+    /// What hangs on the cathode, `rk` included, within the sample: its swing with no current, and
+    /// a resistance.
+    open: f64,
+    ohms: f64,
+    /// Current left over at the cathode, and what the grid's and the cathode's volts do to it.
+    residual: f64,
+    by_grid: f64,
+    by_cathode: f64,
 }
 
 impl CathodeFollower {
-    /// `input_rest` is the DC voltage of the plate that drives it.
-    pub fn new(values: FollowerValues, input_rest: f64) -> Self {
-        let mut f = Self {
-            v: values,
-            input_rest,
-            g: input_rest,
-            k: input_rest,
+    pub fn new(rk: f64, b_plus: f64) -> Self {
+        Self {
+            b_nominal: b_plus,
+            b_plus,
+            rk,
+            k: b_plus * 0.6,
             k_rest: 0.0,
             tangent: Tangent::default(),
-            b_nominal: values.b_plus,
-        };
-        f.reset();
-        f
-    }
-
-    /// Settle at the quiescent point. Allocation-free.
-    /// Lower the supply by the power supply's sag (`droop` volts, zero or negative). Cheap:
-    /// call it every few samples.
-    #[inline]
-    pub fn set_supply_droop(&mut self, droop: f64) {
-        self.v.b_plus = self.b_nominal + droop;
-    }
-
-    pub fn reset(&mut self) {
-        self.v.b_plus = self.b_nominal;
-        self.g = self.input_rest;
-        self.k = self.input_rest;
-        for _ in 0..200 {
-            self.evaluate();
-            if self.step(self.input_rest) < TOL {
-                break;
-            }
+            open: 0.0,
+            ohms: rk,
+            residual: 0.0,
+            by_grid: 0.0,
+            by_cathode: 1.0,
         }
+    }
+
+    /// Before its stage looks for the operating point: only `rk` on the cathode.
+    pub fn start(&mut self) {
+        *self = Self::new(self.rk, self.b_nominal);
+    }
+
+    /// The operating point is found: from here the cathode's load works on its swing.
+    pub fn settle(&mut self) {
         self.k_rest = self.k;
     }
 
-    /// Cathode voltage at rest.
-    pub fn cathode_rest(&self) -> f64 {
-        self.k_rest
-    }
-
-    /// Node voltages: grid, plate (on the supply), cathode.
     #[inline]
-    fn at(&self) -> [f64; 3] {
-        [self.g, self.v.b_plus, self.k]
+    pub fn set_supply_droop(&mut self, droop: f64) {
+        self.b_plus = self.b_nominal + droop;
+    }
+
+    /// The network on the cathode in this sample ([`crate::ToneStack::open_circuit`]).
+    #[inline]
+    pub fn set_network(&mut self, open: f64, ohms: f64) {
+        self.open = open;
+        self.ohms = ohms;
+    }
+
+    /// Swing of the current into that network in the last sample.
+    #[inline]
+    pub fn current(&self) -> f64 {
+        (self.k - self.k_rest - self.open) / self.ohms
     }
 
     #[inline]
-    fn evaluate(&mut self) {
-        self.tangent = Tangent::new(&self.v.tube, self.at());
+    pub fn evaluate(&mut self, grid: f64) {
+        self.tangent = Tangent::new(&Tube::ECC83, [grid, self.b_plus, self.k]);
     }
 
-    /// One Newton step along the tube's tangent towards the solution for the driving voltage
-    /// `vs`; returns how far it lands from where the tube was evaluated.
+    /// Grid current that the driving plate has to supply, and its slope against the plate's
+    /// voltage with the cathode moving along: the cathode's node taken out of the stage's equations.
     #[inline]
-    fn step(&mut self, vs: f64) -> f64 {
-        let v = &self.v;
-        let ((ip, dip_g, dip_p), (ig, dig)) = self.tangent.currents(self.at());
-
-        // Residuals: current into the grid node and out of the cathode node.
-        let f1 = (vs - self.g) / v.r_series - ig;
-        let f2 = ip + ig - self.k / v.rk;
-        // Jacobian over (g, k). d(vpk)/dk = -1.
-        let j11 = -1.0 / v.r_series - dig;
-        let j12 = dig;
-        let j21 = dip_g + dig;
-        let j22 = -dip_g - dip_p - dig - 1.0 / v.rk;
-        let det = j11 * j22 - j12 * j21;
-        if det.abs() < 1e-30 {
-            return 0.0;
-        }
-        let dg = ((-f1) * j22 - j12 * (-f2)) / det;
-        let dk = (j11 * (-f2) - j21 * (-f1)) / det;
-        let [dg, _, dk] = limit_step(self.at(), [dg, 0.0, dk]);
-        self.g += dg;
-        self.k = (self.k + dk).clamp(0.0, v.b_plus);
-        self.tangent.distance(self.at())
+    pub fn load(&mut self, grid: f64) -> (f64, f64) {
+        let ((ip, dip_g, dip_p), (ig, dig)) = self.tangent.currents([grid, self.b_plus, self.k]);
+        self.residual = ip + ig - self.k_rest / self.rk - self.current();
+        self.by_grid = dip_g + dig;
+        self.by_cathode = dip_g + dip_p + dig + 1.0 / self.ohms;
+        (
+            ig - dig * self.residual / self.by_cathode,
+            dig * (1.0 - self.by_grid / self.by_cathode),
+        )
     }
 
-    /// One sample: the driving plate's swing around its DC point in, the cathode's swing out.
+    /// The cathode's step for the grid's, and how much of both the tube's tangent allows.
     #[inline]
-    pub fn process(&mut self, swing: f64) -> f64 {
-        self.solve(self.input_rest + swing);
-        self.k - self.k_rest
+    pub fn step(&self, grid: f64, dg: f64) -> (f64, f64) {
+        let dk = (self.residual + self.by_grid * dg) / self.by_cathode;
+        (dk, step_scale([grid, self.b_plus, self.k], [dg, 0.0, dk]))
     }
 
-    /// Newton for one sample; returns the last step, under [`TOL`] when it got there.
+    /// Take the step; returns how far it lands from where the tube was evaluated.
     #[inline]
-    fn solve(&mut self, vs: f64) -> f64 {
-        // As in `TriodeStage::process`: the first step reuses the last sample's tangent.
-        let mut distance = self.step(vs);
-        for _ in 0..MAX_ITER {
-            if distance < TOL {
-                break;
-            }
-            self.evaluate();
-            distance = self.step(vs);
-        }
-        distance
+    pub fn advance(&mut self, grid: f64, dk: f64) -> f64 {
+        self.k = (self.k + dk).clamp(0.0, self.b_plus);
+        self.tangent.distance([grid, self.b_plus, self.k])
     }
 
-    /// Grid and cathode voltages after the last sample.
-    pub fn nodes(&self) -> (f64, f64) {
-        (self.g, self.k)
+    /// Cathode voltage after the last sample.
+    pub fn cathode(&self) -> f64 {
+        self.k
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::{Archetype, Chain, ToneStack, ToneStackValues, TriodeStage};
 
-    /// See `triode::tests::every_stage_is_solved_whatever_the_swing`.
-    #[test]
-    fn is_solved_whatever_the_swing() {
-        let mut f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 180.0);
-        for swing in [20.0, 70.0, 150.0, 300.0] {
-            for i in 0..2_000 {
-                let vs = f.input_rest + swing * (i as f64 * 0.27).sin();
-                let left = f.solve(vs);
-                assert!(left < TOL, "{swing} V, sample {i}: {left} V to go");
-            }
-        }
-    }
+    const SR: f64 = 192_000.0;
 
-    /// Plate of `StageValues::ECC83_PREAMP` at rest.
-    const PLATE_REST: f64 = 170.1017;
-
-    fn peaks(amp: f64) -> (f64, f64) {
-        let mut f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
-        let sr = 200_000.0;
-        let w = std::f64::consts::TAU * 200.0 / sr;
-        (0..4_000).fold((f64::MIN, f64::MAX), |(hi, lo), i| {
-            let k = f.process(amp * (w * i as f64).sin()) + f.cathode_rest();
-            (hi.max(k), lo.min(k))
-        })
-    }
-
+    /// `ngspice -b spice/cathode_follower.cir`: triode, follower and tone stack in one circuit.
     #[test]
     fn matches_ngspice() {
-        // `ngspice -b spice/cathode_follower.cir`.
-        let f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
-        assert!(
-            (f.cathode_rest() - 170.7747).abs() < 0.01,
-            "{}",
-            f.cathode_rest()
+        let chain = Chain::for_archetype(Archetype::BritishLead);
+        let mut stage = TriodeStage::new(chain.last_stage(), SR);
+        stage.set_follower(chain.follower);
+        let near = |what: &str, got: f64, want: f64| {
+            assert!(
+                (got - want).abs() < 0.1,
+                "{what}: {got} V, ngspice {want} V"
+            );
+        };
+        near("plate at rest", stage.operating_point().plate, 202.5919);
+        near(
+            "cathode at rest",
+            stage.follower_cathode().unwrap(),
+            203.0143,
         );
-        for (amp, max, min) in [(1.0, 171.7606, 169.7888), (80.0, 231.9688, 91.98744)] {
-            let (hi, lo) = peaks(amp);
-            assert!((hi - max).abs() < 0.05, "{amp} V: max {hi} vs {max}");
-            assert!((lo - min).abs() < 0.05, "{amp} V: min {lo} vs {min}");
+
+        let source = chain.follower.unwrap();
+        let mut stack = ToneStack::new(
+            ToneStackValues {
+                source,
+                ..chain.stack
+            },
+            SR,
+        );
+        // Plate, cathode and stack: the lowest and highest volts in 50 to 60 ms and 60 to 70 ms.
+        let mut ranges = [[(f64::MAX, f64::MIN); 3]; 2];
+        for i in 0..(0.07 * SR) as usize {
+            let t = i as f64 / SR;
+            let mut x = 0.5 * (6283.185 * t).sin();
+            if t > 0.05 {
+                x += 40.0 * (-(t - 0.05) / 0.04).exp() * (691.15 * (t - 0.05)).sin();
+            }
+            stack.open_circuit(0.0);
+            let (open, ohms) = stack.input_node();
+            stage.set_network(open, ohms);
+            stage.process(x);
+            let out = stack.drive(stage.network_current());
+            if t > 0.05 {
+                let volts = [stage.nodes().0, stage.follower_cathode().unwrap(), out];
+                let range = &mut ranges[usize::from(t > 0.06)];
+                for ((lo, hi), v) in range.iter_mut().zip(volts) {
+                    (*lo, *hi) = (lo.min(v), hi.max(v));
+                }
+            }
         }
-    }
-
-    #[test]
-    fn follows_with_unity_gain_and_no_inversion() {
-        let (hi, lo) = peaks(1.0);
-        let gain = (hi - lo) / 2.0;
-        assert!((0.95..1.0).contains(&gain), "{gain}");
-    }
-
-    #[test]
-    fn large_swings_flatten_the_top() {
-        // Grid current through the series resistance holds the cathode back when the grid
-        // goes up; the bottom just follows.
-        let f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
-        let (hi, lo) = peaks(80.0);
-        let (up, down) = (hi - f.cathode_rest(), f.cathode_rest() - lo);
-        assert!(up < 0.85 * down, "up {up}, down {down}");
-    }
-
-    #[test]
-    fn returns_to_rest() {
-        let mut f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
-        for i in 0..1_000 {
-            f.process(if i % 2 == 0 { 100.0 } else { -100.0 });
-        }
-        assert!(f.process(0.0).abs() < 1e-6);
+        let [first, second] = ranges;
+        near("plate's top", first[0].1, 298.6559);
+        near("cathode's top", first[1].1, 297.7722);
+        near("cathode's bottom", first[1].0, 111.7472);
+        near("stack's bottom", first[2].0, -59.90074);
+        near("stack's top", first[2].1, 57.02746);
+        near("stack's bottom, later", second[2].0, -60.45881);
+        near("stack's top, later", second[2].1, 52.01245);
     }
 }

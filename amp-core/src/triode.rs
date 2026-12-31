@@ -23,6 +23,7 @@
 //! Capacitors use trapezoidal companion models; the three node voltages (G, P, K) come from
 //! Newton–Raphson on the node equations, starting from the previous sample.
 use crate::curve::ln_softplus;
+use crate::follower::CathodeFollower;
 
 /// Koren's 12AX7 plate-current parameters and Dempwolf's grid-current parameters.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -211,18 +212,17 @@ impl Tangent {
     }
 }
 
-/// Shorten a Newton step `(dg, dp, dk)` that would land where the tube's tangent says little: the
-/// grid far above the cathode, or the plate below it, past the knee. Only those need a limit, and
+/// How much to take of a Newton step `(dg, dp, dk)` that would land where the tube's tangent says
+/// little: the grid far above the cathode, or the plate below it, past the knee. Only those need a limit, and
 /// the whole step is scaled: limits per node bend the step off its direction, and in volts per
 /// iteration they run out of iterations on the swings of a high-gain stage (at 96 kHz the Lead
 /// 6160 then sang a note of its own). `at` holds the node voltages before the step.
 #[inline]
-pub(crate) fn limit_step([g, p, k]: [f64; 3], step: [f64; 3]) -> [f64; 3] {
-    let [dg, dp, dk] = step;
+pub(crate) fn step_scale([g, p, k]: [f64; 3], [dg, dp, dk]: [f64; 3]) -> f64 {
     let (rise, fall) = (dg - dk, dk - dp);
     // Nearly every step: worth its own exit.
     if rise <= 2.0 && fall <= 0.8 * (p - k) {
-        return step;
+        return 1.0;
     }
     let mut scale = 1.0f64;
     let room = 2.0 + (k - g).max(0.0);
@@ -233,12 +233,15 @@ pub(crate) fn limit_step([g, p, k]: [f64; 3], step: [f64; 3]) -> [f64; 3] {
     if room > 0.0 && fall > room {
         scale = scale.min(room / fall);
     }
-    step.map(|d| d * scale)
+    scale
 }
 
 pub struct TriodeStage {
     v: StageValues,
     tangent: Tangent,
+    /// A cathode follower with its grid on this plate, part of the same circuit
+    /// ([`TriodeStage::set_follower`]).
+    follower: Option<CathodeFollower>,
     t: f64,
     gc: f64,
     gk: f64,
@@ -281,7 +284,7 @@ pub struct TriodeStage {
     r_source: f64,
 }
 
-const MAX_ITER: usize = 12;
+const MAX_ITER: usize = 16;
 /// Newton stops after a step this small, in volts. Its error shrinks with the square of the step,
 /// so what is left is far below it: tighter only repeats a finished solve.
 const TOL: f64 = 5e-4;
@@ -291,6 +294,7 @@ impl TriodeStage {
         let mut s = Self {
             v: values,
             tangent: Tangent::default(),
+            follower: None,
             b_nominal: values.b_plus,
             r_source: 0.0,
             t: 1.0 / sample_rate,
@@ -328,6 +332,33 @@ impl TriodeStage {
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.t = 1.0 / sample_rate;
         self.reset();
+    }
+
+    /// Hang a cathode follower's grid on the plate, with this resistor on its cathode, and settle
+    /// again. In each sample the cathode drives the network of [`TriodeStage::set_network`].
+    pub fn set_follower(&mut self, rk: Option<f64>) {
+        self.follower = rk.map(|rk| CathodeFollower::new(rk, self.b_nominal));
+        self.reset();
+    }
+
+    /// Before [`TriodeStage::process`]: what hangs on the follower's cathode in this sample, its own
+    /// `rk` included, as an open-circuit swing and a resistance.
+    #[inline]
+    pub fn set_network(&mut self, open: f64, ohms: f64) {
+        if let Some(follower) = &mut self.follower {
+            follower.set_network(open, ohms);
+        }
+    }
+
+    /// The current the follower put into that network in the last sample.
+    #[inline]
+    pub fn network_current(&self) -> f64 {
+        self.follower.as_ref().map_or(0.0, |f| f.current())
+    }
+
+    /// The follower's cathode voltage after the last sample.
+    pub fn follower_cathode(&self) -> Option<f64> {
+        self.follower.as_ref().map(|f| f.cathode())
     }
 
     pub fn operating_point(&self) -> OperatingPoint {
@@ -369,6 +400,9 @@ impl TriodeStage {
     #[inline]
     pub fn set_supply_droop(&mut self, droop: f64) {
         self.v.b_plus = self.b_nominal + droop;
+        if let Some(follower) = &mut self.follower {
+            follower.set_supply_droop(droop);
+        }
     }
 
     pub fn reset(&mut self) {
@@ -393,11 +427,17 @@ impl TriodeStage {
         self.g = 0.0;
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
+        if let Some(follower) = &mut self.follower {
+            follower.start();
+        }
         for _ in 0..200 {
             self.evaluate();
             if self.step(0.0) < TOL {
                 break;
             }
+        }
+        if let Some(follower) = &mut self.follower {
+            follower.settle();
         }
         let (ip, _, _) = self.v.tube.plate(self.g - self.k, self.p - self.k);
         self.dc = OperatingPoint {
@@ -475,6 +515,9 @@ impl TriodeStage {
     #[inline]
     fn evaluate(&mut self) {
         self.tangent = Tangent::new(&self.v.tube, [self.g, self.p, self.k]);
+        if let Some(follower) = &mut self.follower {
+            follower.evaluate(self.p);
+        }
     }
 
     /// One Newton step along the tube's tangent; returns how far it lands from where the tube
@@ -503,7 +546,11 @@ impl TriodeStage {
             - (self.ggr * self.g - self.hgr)
             + i_fb;
         let i_plate_c = self.gpl * (v.b_plus - self.p) - self.hpl;
-        let f2 = (v.b_plus - self.p) / v.ra + i_plate_c - ip + c_gp - c_pk - i_fb;
+        let (i_load, g_load) = match &mut self.follower {
+            Some(follower) => follower.load(self.p),
+            None => (0.0, 0.0),
+        };
+        let f2 = (v.b_plus - self.p) / v.ra + i_plate_c - ip + c_gp - c_pk - i_fb - i_load;
         let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k) + c_gk + c_pk;
 
         // Jacobian rows over (g, p, k).
@@ -511,7 +558,7 @@ impl TriodeStage {
         let j12 = g_gp + self.gfb;
         let j13 = dig + g_gk;
         let j21 = -dip_g + g_gp + self.gfb;
-        let j22 = -1.0 / v.ra - self.gpl - dip_p - g_gp - g_pk - self.gfb;
+        let j22 = -1.0 / v.ra - self.gpl - dip_p - g_gp - g_pk - self.gfb - g_load;
         let j23 = dip_g + dip_p + g_pk;
         let j31 = dip_g + dig + g_gk;
         let j32 = dip_p + g_pk;
@@ -534,13 +581,23 @@ impl TriodeStage {
             + b1 * (j21 * j32 - j22 * j31))
             / det;
 
-        let [dg, dp, dk] = limit_step([self.g, self.p, self.k], [dg, dp, dk]);
-        self.g += dg;
+        let mut scale = step_scale([self.g, self.p, self.k], [dg, dp, dk]);
+        let mut dk_f = 0.0;
+        if let Some(follower) = &self.follower {
+            let (dk, room) = follower.step(self.p, dp);
+            dk_f = dk;
+            scale = scale.min(room);
+        }
+        self.g += dg * scale;
         // Clamped before measuring: at cutoff the plate sits on B+ and a step that keeps pushing
         // must count as converged, or every such sample runs MAX_ITER.
-        self.p = (self.p + dp).clamp(0.0, v.b_plus);
-        self.k += dk;
-        self.tangent.distance([self.g, self.p, self.k])
+        self.p = (self.p + dp * scale).clamp(0.0, v.b_plus);
+        self.k += dk * scale;
+        let distance = self.tangent.distance([self.g, self.p, self.k]);
+        match &mut self.follower {
+            Some(follower) => distance.max(follower.advance(self.p, dk_f * scale)),
+            None => distance,
+        }
     }
 
     /// Newton for one sample; returns the last step, under [`TOL`] when it got there.
@@ -634,6 +691,11 @@ mod tests {
                 let Some(values) = values else { continue };
                 for (source, swing) in [(0.0, 5.0), (40e3, 60.0), (200e3, 150.0), (40e3, 300.0)] {
                     let mut s = TriodeStage::new(values, 88_200.0);
+                    if n + 1 == c.follower_on() {
+                        s.set_follower(c.follower);
+                        // About what a tone stack is above the lows.
+                        s.set_network(0.0, 25e3);
+                    }
                     s.set_source_impedance(source);
                     for i in 0..2_000 {
                         let vin = swing * (i as f64 * 0.27).sin();

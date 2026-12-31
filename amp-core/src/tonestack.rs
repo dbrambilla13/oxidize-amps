@@ -570,6 +570,24 @@ impl ToneStack {
         self.inverse[W][W]
     }
 
+    /// The same seen from the input, `source` included: what a cathode follower drives. After
+    /// `open_circuit(0.0)` the input is at the first value with no current into it, and climbs by the
+    /// second for each amp ([`ToneStack::drive`]).
+    #[inline]
+    pub fn input_node(&self) -> (f64, f64) {
+        (self.v[IN], self.inverse[IN][IN])
+    }
+
+    /// End a sample started with `open_circuit(0.0)` with `amps` into the input; output voltage out.
+    #[inline]
+    pub fn drive(&mut self, amps: f64) -> f64 {
+        for (v, row) in self.v.iter_mut().zip(&self.inverse) {
+            *v += row[IN] * amps;
+        }
+        self.commit(0.0);
+        self.v[OUT]
+    }
+
     fn rebuild(&mut self) {
         let mut g = [[0.0; NODES]; NODES];
         for (p, q, ohms) in self.values.resistors(self.knobs, self.gain) {

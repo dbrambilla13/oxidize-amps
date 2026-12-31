@@ -1,8 +1,8 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
 use crate::{
-    Archetype, Channel, Controls, FeedbackValues, FollowerValues, InverterValues, NormalChannel,
-    PowerValues, StageValues, Taper, ToneStackValues, Tube, VolumeValues,
+    Archetype, Channel, Controls, FeedbackValues, InverterValues, NormalChannel, PowerValues,
+    StageValues, Taper, ToneStackValues, Tube, VolumeValues,
 };
 
 /// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
@@ -32,9 +32,14 @@ pub struct Chain {
     /// Run `v5` and `v6` at twice the rate of the stages around them, with every
     /// [`crate::Oversampling`]: for an amp over the limits of `tests/aliasing.rs`. It costs CPU.
     pub double_v5: bool,
+    /// Run the `fast` stages at the full rate with [`crate::Oversampling::Low`] too, so that it is
+    /// [`crate::Oversampling::Hybrid`]: for the same reason, at the same price.
+    pub double_fast: bool,
     /// A gain stage after the Master, before the phase inverter.
     pub recovery: Option<StageValues>,
-    pub follower: Option<FollowerValues>,
+    /// A cathode follower with its grid on the last gain stage's plate and its plate on the same
+    /// supply, driving the tone stack: its cathode resistor, in ohms.
+    pub follower: Option<f64>,
     /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: it is in the stack
     /// ([`ToneStackValues::gain_pot`]).
     pub volume: Option<VolumeValues>,
@@ -177,6 +182,7 @@ impl Chain {
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
         follower: None,
@@ -235,9 +241,10 @@ impl Chain {
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
-        follower: Some(FollowerValues::ECC83_FOLLOWER),
+        follower: Some(100e3),
         volume: Some(VolumeValues::SUPER_LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
         bright: None,
@@ -268,6 +275,8 @@ impl Chain {
             ck: 25e-6,
             cin: 0.0,
             r_stopper: 0.0,
+            // The drawing's supply for both halves of the tube.
+            b_plus: 290.0,
             ..StageValues::ECC83_PREAMP
         },
         direct: false,
@@ -276,13 +285,10 @@ impl Chain {
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
-        follower: Some(FollowerValues {
-            // 100k grid stopper plus the 220k plate's output impedance.
-            r_series: 150e3,
-            ..FollowerValues::ECC83_FOLLOWER
-        }),
+        follower: Some(100e3),
         // The Brilliant channel's of the Vox drawing AC30/TB: 500 pF, 500k with 100 pF round its
         // top, the grid on the wiper. The pot's curve is fitted to NAM captures at Volume 7 to 10:
         // the audio one leaves noon too clean.
@@ -342,15 +348,17 @@ impl Chain {
             ck: 0.0,
             cin: 2.2e-9,
             r_leak: 470e3,
+            b_plus: 350.0,
             ..StageValues::ECC83_PREAMP
         }),
         v4: None,
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
-        follower: Some(FollowerValues::ECC83_FOLLOWER),
+        follower: Some(100e3),
         volume: Some(VolumeValues {
             source: 38e3,
             ..VolumeValues::LEAD
@@ -404,6 +412,7 @@ impl Chain {
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
         follower: None,
@@ -484,6 +493,7 @@ impl Chain {
         }),
         // V5A: 1M from the plate back to the grid, 1M in and 1M to ground.
         double_v5: true,
+        double_fast: false,
         v6: Some(StageValues {
             ra: 83.3e3,
             rk: 2.2e3,
@@ -572,14 +582,16 @@ impl Chain {
             ck: 1e-6,
             cin: 20e-9,
             r_stopper: 220e3,
+            b_plus: 378.0,
             ..StageValues::ECC83_PREAMP
         }),
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
-        follower: Some(FollowerValues::ECC83_FOLLOWER),
+        follower: Some(100e3),
         volume: Some(VolumeValues {
             c_couple: 20e-9,
             pot: (500e3, Taper::Log),
@@ -598,7 +610,7 @@ impl Chain {
         fast: [3, TONE],
         power: PowerValues::AMERICAN_LEAD,
         drive_db: -14.5,
-        level_db: -0.75,
+        level_db: 0.19,
     };
 
     /// Reference: Friedman Small Box, channel 2. No published schematic: the topology is the
@@ -627,15 +639,17 @@ impl Chain {
             ck: 0.0,
             cin: 4.7e-9,
             r_leak: 470e3,
+            b_plus: 350.0,
             ..StageValues::ECC83_PREAMP
         }),
         v4: None,
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
-        follower: Some(FollowerValues::ECC83_FOLLOWER),
+        follower: Some(100e3),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
         bright: None,
@@ -648,7 +662,7 @@ impl Chain {
         fast: [3, TONE],
         power: PowerValues::BOUTIQUE_LEAD,
         drive_db: -13.0,
-        level_db: 1.63,
+        level_db: 2.02,
     };
 
     /// Reference: Mesa/Boogie Mark IIC+, lead channel, from a published SPICE netlist that other
@@ -736,6 +750,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
         follower: None,
@@ -799,14 +814,10 @@ impl Chain {
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: true,
         v6: None,
         recovery: None,
-        // Straight on V3a's plate: only its output impedance in series.
-        follower: Some(FollowerValues {
-            b_plus: 422.0,
-            r_series: 55e3,
-            ..FollowerValues::ECC83_FOLLOWER
-        }),
+        follower: Some(100e3),
         volume: Some(RECTIFIED_GAIN),
         stack: ToneStackValues::RECTIFIED_LEAD,
         bright: None,
@@ -821,7 +832,7 @@ impl Chain {
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -18.5,
-        level_db: -8.42,
+        level_db: -4.26,
     };
 
     /// The same amp's orange channel in its vintage mode, from the same drawing: the red channel's
@@ -830,7 +841,7 @@ impl Chain {
     pub const RECTIFIED_ORANGE: Self = Self {
         stack: ToneStackValues::RECTIFIED_ORANGE,
         feedback: Some(1.0),
-        level_db: 0.23,
+        level_db: 4.18,
         ..Self::RECTIFIED_LEAD
     };
 
@@ -864,7 +875,8 @@ impl Chain {
         feedback: Some(2.0),
         master_bypass: Some(82e3),
         volume_coupling: None,
-        level_db: -11.26,
+        double_fast: false,
+        level_db: -8.63,
         ..Self::RECTIFIED_ORANGE
     };
 
@@ -900,14 +912,10 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         v4: None,
-        follower: Some(FollowerValues {
-            b_plus: 378.0,
-            r_series: 55e3,
-            ..FollowerValues::ECC83_FOLLOWER
-        }),
+        follower: Some(100e3),
         volume: Some(NORMAL_VOLUME),
         bright: Some([470.0, 470.0]),
-        level_db: 3.35,
+        level_db: 5.33,
         ..Self::AMERICAN_LEAD
     };
 
@@ -931,6 +939,7 @@ impl Chain {
             ck: 0.68e-6,
             cin: 0.0,
             r_stopper: 0.0,
+            b_plus: 350.0,
             ..StageValues::ECC83_PREAMP
         },
         direct: false,
@@ -946,7 +955,8 @@ impl Chain {
             ..VolumeValues::LEAD
         }),
         bright: Some([100.0, 500.0]),
-        level_db: 10.32,
+        level_db: 9.75,
+        fast: [2, TONE],
         ..Self::BOUTIQUE_LEAD
     };
 
@@ -1002,6 +1012,7 @@ impl Chain {
         bright: Some([470.0, 470.0]),
         level_db: 11.18,
         double_v5: false,
+        double_fast: false,
         ..Self::MODERN_HIGH_GAIN
     };
 
@@ -1098,13 +1109,10 @@ impl Chain {
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
-        follower: Some(FollowerValues {
-            b_plus: BAVARIAN_LAST.b_plus,
-            r_series: 38e3,
-            ..FollowerValues::ECC83_FOLLOWER
-        }),
+        follower: Some(100e3),
         volume: Some(VolumeValues {
             c_couple: 4.7e-9,
             c_bright: 0.0,
@@ -1126,7 +1134,7 @@ impl Chain {
         power: PowerValues::BAVARIAN_LEAD,
         // The Brit 800's: the same stack, volume pot and phase inverter follow each other.
         drive_db: -2.5,
-        level_db: 3.11,
+        level_db: 3.73,
     };
 
     /// The same amp's red channel: one more stage before the last, biased cold (10k), behind 499k
@@ -1155,7 +1163,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         v4: Some(BAVARIAN_LAST),
-        level_db: -3.10,
+        level_db: -1.66,
         ..Self::BAVARIAN_BLUE
     };
 
@@ -1223,6 +1231,16 @@ impl Chain {
         chain
     }
 
+    /// Which stage's plate drives the follower, 2 to 4; 0 with no follower.
+    pub fn follower_on(&self) -> usize {
+        match (self.follower, self.v3, self.v4) {
+            (None, _, _) => 0,
+            (_, None, _) => 2,
+            (_, _, None) => 3,
+            _ => 4,
+        }
+    }
+
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
         self.v6
@@ -1286,13 +1304,10 @@ impl Chain {
         lead_drive: None,
         v5: None,
         double_v5: false,
+        double_fast: false,
         v6: None,
         recovery: None,
-        follower: Some(FollowerValues {
-            r_series: 50e3,
-            rk: 47e3,
-            ..FollowerValues::ECC83_FOLLOWER
-        }),
+        follower: Some(47e3),
         // OD1 Gain: 3.3 nF into 470k and the 1M log pot, 1 nF from the 470k's top to the wiper;
         // the wiper goes straight to V6a's 220k stopper, with 4.7M to ground.
         volume: Some(VolumeValues {
@@ -1384,7 +1399,7 @@ impl Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CathodeFollower, TriodeStage};
+    use crate::TriodeStage;
 
     #[test]
     fn operating_points_are_sane() {
@@ -1419,14 +1434,18 @@ mod tests {
                     op.plate
                 );
             }
-            if let Some(values) = chain.follower {
-                let plate = TriodeStage::new(chain.last_stage(), 192_000.0)
-                    .operating_point()
-                    .plate;
-                let f = CathodeFollower::new(values, plate);
-                // At rest the grid sits below the cathode: no grid current.
-                let (g, k) = f.nodes();
-                assert!(g < k, "{archetype:?}: grid {g} V, cathode {k} V");
+            if chain.follower.is_some() {
+                let mut stage = TriodeStage::new(chain.last_stage(), 192_000.0);
+                stage.set_follower(chain.follower);
+                // Grid and cathode idle within a volt of each other, as on Marshall's voltage charts.
+                let (grid, k) = (stage.nodes().0, stage.follower_cathode().unwrap());
+                assert!(
+                    (k - grid).abs() < 1.5,
+                    "{archetype:?}: grid {grid} V, cathode {k} V"
+                );
+                // Solved together, so at one rate.
+                let fast = |stage| (chain.fast[0]..=chain.fast[1]).contains(&stage);
+                assert_eq!(fast(chain.follower_on()), fast(TONE), "{archetype:?}");
             }
         }
     }
@@ -1481,7 +1500,7 @@ mod tests {
             (
                 Chain::BRITISH_CHIME,
                 [-25.382, -11.549, -8.135],
-                [53.46, 250.00, 152.48],
+                [60.56, 290.00, 172.22],
             ),
         ];
         let sr = 192_000.0;
