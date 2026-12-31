@@ -192,7 +192,8 @@ not known until the blind tests (DBR-211).
 Last step, after every change: `amp-cli level DI.wav` (Daniele's DI, the whole one) checks
 that every amp with the knobs at 5 sounds at the same loudness, within 0.5 dB of −27 LUFS
 (see DESIGN.md, "Settings per style"). If it fails, it prints how many dB to add to each
-archetype's `level_db` in `chain.rs`.
+archetype's `level_db` in `chain.rs`. It must also pass on the 30 s excerpt that `benchmark` plays: up to 0.6 dB apart, so set
+`level_db` in the middle of the two.
 
 A **calibrated** capture (in the `.nam` metadata, `input_level_dbu`) gives the Input: 0 dBFS
 is a sine of that level (RMS), so Input = `20·log10(0.775 · 10^(dBu/20) · √2)` dB
@@ -252,7 +253,7 @@ Chime's normal channels had no captures then: the drawings' values, unchecked.
 December 2026, Modern High Gain from the factory drawing (`modern-block.set`): one calibrated capture
 of a 1993 5150 with its knobs published (9.5 dBu → Input +10.29 dB; its Post 2 is our Master 4.2).
 Nothing fitted. `compare` distance on the test signal, before → after: 17.9 → 17.0 at its Resonance
-6, 17.2 → 11.7 at 3 (`docs/DESIGN.md`, "Resonance, Depth, Thump, Excursion"). Harmonics gain the most (11 → 5 dB);
+6, 17.2 → 11.7 at 3 (`docs/DESIGN.md`, "Presence and Resonance"). Harmonics gain the most (11 → 5 dB);
 our small-signal highs above 2.5 kHz stay 6–13 dB too strong. `modern.set` is a 5150 II, another
 circuit, with inputs tuned on the old model: its score goes from 18.8 to 22.3.
 

@@ -1,8 +1,8 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
 use crate::{
-    Archetype, Channel, Controls, FeedbackValues, FollowerValues, InverterValues, NormalChannel, PowerValues,
-    StageValues, Taper, ToneStackValues, Tube, VolumeValues,
+    Archetype, Channel, Controls, FeedbackValues, FollowerValues, InverterValues, NormalChannel,
+    PowerValues, StageValues, Taper, ToneStackValues, Tube, VolumeValues,
 };
 
 /// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
@@ -190,7 +190,7 @@ impl Chain {
         // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10, whose power amp is driven
         // hard into its clipping.
         drive_db: 31.0,
-        level_db: -1.50,
+        level_db: -0.50,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -363,7 +363,7 @@ impl Chain {
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
         drive_db: -2.5,
-        level_db: -8.14,
+        level_db: -9.23,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -409,7 +409,7 @@ impl Chain {
         fast: [3, POWER],
         power: PowerValues::BOUTIQUE_CRUNCH,
         drive_db: 0.0,
-        level_db: -13.70,
+        level_db: -14.27,
     };
 
     /// Reference: Peavey 5150 (1992), lead channel, from the factory drawing 81501510
@@ -586,7 +586,7 @@ impl Chain {
         fast: [3, TONE],
         power: PowerValues::AMERICAN_LEAD,
         drive_db: 0.5,
-        level_db: 1.58,
+        level_db: 1.37,
     };
 
     /// Reference: Friedman Small Box, channel 2. No published schematic: the topology is the
@@ -635,7 +635,7 @@ impl Chain {
         fast: [3, TONE],
         power: PowerValues::BOUTIQUE_LEAD,
         drive_db: -2.5,
-        level_db: 3.44,
+        level_db: 3.17,
     };
 
     /// Reference: Mesa/Boogie Mark IIC+, lead channel, from a published SPICE netlist that other
@@ -738,7 +738,7 @@ impl Chain {
         fast: [3, TONE],
         power: PowerValues::CALIFORNIA_LEAD,
         drive_db: -4.0,
-        level_db: 1.19,
+        level_db: -2.42,
     };
 
     /// Reference: Mesa/Boogie Dual Rectifier Rev F, red channel, from the factory drawing RF-1F
@@ -806,7 +806,7 @@ impl Chain {
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -18.5,
-        level_db: -8.03,
+        level_db: -8.42,
     };
 
     /// The same amp's orange channel in its vintage mode, from the same drawing: the red channel's
@@ -815,7 +815,7 @@ impl Chain {
     pub const RECTIFIED_ORANGE: Self = Self {
         stack: ToneStackValues::RECTIFIED_ORANGE,
         feedback: Some(1.0),
-        level_db: 2.26,
+        level_db: 0.93,
         ..Self::RECTIFIED_LEAD
     };
 
@@ -848,7 +848,7 @@ impl Chain {
         },
         feedback: Some(2.0),
         master_bypass: Some(82e3),
-        level_db: -8.36,
+        level_db: -10.42,
         ..Self::RECTIFIED_ORANGE
     };
 
@@ -930,7 +930,7 @@ impl Chain {
             ..VolumeValues::LEAD
         }),
         bright: Some([100.0, 500.0]),
-        level_db: 12.21,
+        level_db: 11.78,
         ..Self::BOUTIQUE_LEAD
     };
 
@@ -955,7 +955,7 @@ impl Chain {
         v4: None,
         v5: None,
         lead_drive: None,
-        level_db: 15.89,
+        level_db: 12.27,
         ..Self::CALIFORNIA_LEAD
     };
 
@@ -1013,7 +1013,7 @@ impl Chain {
             c_mix: 0.0,
             ..VolumeValues::SUPER_LEAD
         }),
-        level_db: -12.47,
+        level_db: -12.95,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -1109,7 +1109,7 @@ impl Chain {
         power: PowerValues::BAVARIAN_LEAD,
         // The Brit 800's: the same stack, volume pot and phase inverter follow each other.
         drive_db: -2.5,
-        level_db: 5.89,
+        level_db: 4.80,
     };
 
     /// The same amp's red channel: one more stage before the last, biased cold (10k), behind 499k
@@ -1138,7 +1138,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         v4: Some(BAVARIAN_LAST),
-        level_db: -0.25,
+        level_db: -1.39,
         ..Self::BAVARIAN_BLUE
     };
 
@@ -1174,7 +1174,7 @@ impl Chain {
         fast: [POWER, POWER],
         // The Lead's pot is 10 dB lower at noon than the original's; 220k into 390k after it.
         drive_db: 7.5,
-        level_db: 9.98,
+        level_db: 8.84,
         ..Self::BAVARIAN_BLUE
     };
 
@@ -1440,8 +1440,8 @@ mod tests {
         let cases: [(Chain, [f64; 3], [f64; 3]); 5] = [
             (
                 Chain::AMERICAN_CLEAN,
-                [-30.414, -44.759, -26.697],
-                [86.86, 250.00, 165.27],
+                [-29.699, -39.461, -22.677],
+                [86.06, 250.00, 166.07],
             ),
             (
                 Chain::BOUTIQUE_CRUNCH,

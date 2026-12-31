@@ -51,6 +51,11 @@ pub struct FeedbackValues {
 }
 
 impl FeedbackValues {
+    /// Whether the amp has a knob for the lows' feedback.
+    pub fn has_resonance(&self) -> bool {
+        self.lows.is_some_and(|l| l.knob.is_some())
+    }
+
     /// Marshall 1959 and 2203 (drawings of 1988): 100k from the 4 ohm tap, 22k linear.
     pub const MARSHALL: Self = Self {
         r_series: 100e3,

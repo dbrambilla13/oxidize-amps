@@ -437,7 +437,7 @@ impl AmpKnobs {
         let chain = Chain::for_archetype(style.into());
         let second = Chain::for_channel(style.into(), Channel::Second);
         let mut resonance = knob_at(&name("Resonance"), 0.0);
-        if chain.power.depth.is_none() {
+        if !chain.power.feedback.has_resonance() {
             resonance = resonance.hide();
         }
         let mut bright = EnumParam::new(name("Bright"), BrightSwitch::Off);

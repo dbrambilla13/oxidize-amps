@@ -14,8 +14,8 @@ mod controls;
 mod curve;
 pub mod delay;
 pub mod eq;
-pub mod filters;
 mod feedback;
+pub mod filters;
 mod follower;
 pub mod gate;
 
@@ -53,8 +53,8 @@ pub use eq::{
     AMP_EQ_BANDS, AMP_EQ_HZ, AMP_EQ_RANGE_DB, EqControls, FiveBand, GraphicEq, ToneEq,
     ToneEqControls,
 };
-pub use filters::{FilterControls, OutFilters};
 pub use feedback::{FeedbackValues, Lows, Presence};
+pub use filters::{FilterControls, OutFilters};
 pub use follower::{CathodeFollower, FollowerValues};
 pub use gate::{GateControls, NoiseGate};
 pub use inverter::{InverterValues, PhaseInverter};

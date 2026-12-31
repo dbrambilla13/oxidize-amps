@@ -31,8 +31,8 @@ Rm m 0 {rm}
 .ends
 
 V1 src 0 dc 0 ac 1
-Xclean_noon src o_clean_noon fmv rs=38000 r1=100000 c1=2.5e-10 c2=1e-07 c3=4.7e-08 rtu=225010 rtl=25010 rb=25010 rm=1010 rl=1e+06
-Xclean_set2 src o_clean_set2 fmv rs=38000 r1=100000 c1=2.5e-10 c2=1e-07 c3=4.7e-08 rtu=241456 rtl=8563.73 rb=101994 rm=186.028 rl=1e+06
+Xclean_noon src o_clean_noon fmv rs=38000 r1=100000 c1=2.5e-10 c2=1e-07 c3=4.7e-08 rtu=204324 rtl=45696 rb=45696 rm=1837.44 rl=1e+06
+Xclean_set2 src o_clean_set2 fmv rs=38000 r1=100000 c1=2.5e-10 c2=1e-07 c3=4.7e-08 rtu=230846 rtl=19173.9 rb=131400 rm=441.876 rl=1e+06
 Xcrunch_noon src o_crunch_noon fmv rs=1000 r1=33000 c1=4.7e-10 c2=2.2e-08 c3=2.2e-08 rtu=110010 rtl=110010 rb=100010 rm=2510 rl=1e+06
 Xcrunch_set2 src o_crunch_set2 fmv rs=1000 r1=33000 c1=4.7e-10 c2=2.2e-08 c3=2.2e-08 rtu=154010 rtl=66010 rb=407944 rm=450.07 rl=1e+06
 Xchime_noon src o_chime_noon vox rtu=817266 rtl=182754 rb=100010 rbl=900010 rm=10010

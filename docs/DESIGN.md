@@ -759,7 +759,19 @@ heavy clipping (0.7 dB at worst). The waveforms are 0.2 to 3% off; 6% on the Mod
 above 20 kHz, and 6 to 17% on the British Crunch, whose output is a square wave there with edges a few microseconds apart.
 `spice/power_amp_presence.cir` is one of these as a test.
 
-RESULTS
+Against the captures (`score`, 102 captures in 36 sets, no knob or circuit value refitted), the mean is 2% nearer:
+
+- **Nearer**: Modern High Gain 2 to 18% on every channel, Boutique Lead 20%, American Lead 11%, Bavarian Lead's
+  red up to 23%, Rectified Lead's Vintage 19%.
+- **Unknown knobs.** California Lead and the Rectified Lead's orange channel looked up to 53% further, but their captures'
+  knobs had been fitted on the old filter. With those knobs refitted the same way on both sides they are level or
+  nearer: orange Clean 9.5 → 9.0 and Vintage 6.9 both times, California Lead level on four captures (−8, −1, +4 and +5%),
+  its rhythm 7.5 → 6.4.
+- **American Clean**: the filter at noon hid 2 to 4 dB of highs that the amp did not have. Its Treble, Bass and Mid then got
+  the curve fitted to its Volume (18% at noon, not an ideal 10%) and `drive_db` came down 3 dB, what the pots pass more.
+  All five captures are nearer than before the change, by 3 to 17%. The other Fender-style stacks keep 10%: with 18%
+  the Bavarian Lead's clean was 34% further.
+- **Bavarian Lead's blue and clean** are 7 to 8% further on the captures whose Presence or switches nobody published.
 
 ## Power supply and speaker
 
@@ -1370,9 +1382,9 @@ does not click. It runs at the oversampled rate: no bilinear warping in the audi
 | --- | --- | --- | --- |
 | Reference | Twin Reverb AB763 | 1959 Super Lead | AC30 Top Boost |
 | Slope | 100k | 33k | 100k |
-| Treble | 250 pF, 250k log | 470 pF, 220k lin | 50 pF, 1M audio (18% at noon) |
-| Bass | 100 nF, 250k log | 22 nF, 1M log | 22 nF, 1M log |
-| Mid | 47 nF, 10k log | 22 nF, 25k log | 22 nF, fixed 10k (20k lin at noon) |
+| Treble | 250 pF, 250k audio (18% at noon) | 470 pF, 220k lin | 50 pF, 1M audio (18% at noon) |
+| Bass | 100 nF, 250k audio | 22 nF, 1M log | 22 nF, 1M log |
+| Mid | 47 nF, 10k audio | 22 nF, 25k log | 22 nF, fixed 10k (20k lin at noon) |
 | Driven by | first triode's plate (38k) | cathode follower (1k, ideal for now) | cathode follower (1k, ideal for now) |
 | Position | between the two stages | after the two stages | after the two stages |
 
