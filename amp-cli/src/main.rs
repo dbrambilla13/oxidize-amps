@@ -380,6 +380,9 @@ struct Args {
     /// Delay mix, the repeats' share: 0 dry, 5 both in equal parts, 10 the repeats alone.
     #[arg(long, default_value_t = 2.5)]
     delay_mix: f32,
+    /// The tape's playback heads, such as `1,3`; Time is the third's.
+    #[arg(long, value_delimiter = ',', default_value = "3", value_parser = clap::value_parser!(u8).range(1..=3))]
+    delay_heads: Vec<u8>,
     /// Switch on the modulation pedal after the delay, of this kind.
     #[arg(long, value_enum)]
     modulation: Option<ModType>,
@@ -1110,6 +1113,7 @@ fn render(args: Args) -> Result<()> {
             feedback: args.delay_feedback / 10.0,
             tone: args.delay_tone / 10.0,
             mix: args.delay_mix / 10.0,
+            heads: [1, 2, 3].map(|h| args.delay_heads.contains(&h)),
         });
         delay.reset();
         // Room for the last repeats to ring out.

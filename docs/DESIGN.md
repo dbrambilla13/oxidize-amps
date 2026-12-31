@@ -1083,12 +1083,12 @@ with a studio delay or one in the effects loop. Signal order in the plugin and t
 then the blocks in row order (by default pedal, amp, cabinet, delay), then the Out filters.
 Off by default; in the grid it is a pedal 1 wide, up to 4 copies, anywhere.
 
-Three types, with the same controls (Time, Feedback, Tone, Mix) and the same feedback loop:
+Three types, with the same controls (Time, Feedback, Tone, Mix; the Tape adds its heads) and the same feedback loop:
 
 | Type | Reference | Model | Time |
 | --- | --- | --- | --- |
 | Analog | BBD pedals (DM-2, Memory Man) | anti-aliasing filter, bucket brigade chip at its clock (two of 4096 stages), reconstruction filter | 20–600 ms |
-| Tape | tape echo (Space Echo, Echoplex) | saturating record head, tape with wow and flutter, playback head band, motor with inertia | 50–1000 ms |
+| Tape | tape echo (Space Echo, Echoplex) | record head with hysteresis, tape with wow and flutter, three playback heads, motor with inertia | 50–1000 ms |
 | Digital | | clean line read between samples | 20–2000 ms |
 
 - **Analog**: Time sets the clock like the pedal's pot (`clock = stages / (2 · time)`): at
@@ -1099,11 +1099,18 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
   any instant, so they are evaluated right at the clock edges, which fall between audio
   samples. It is Holters and Parker's method (DAFx 2018): no resampling or interpolation.
   The buckets saturate gently towards +1.6 dBFS.
-- **Tape**: soft saturation on record; playback with a 70 Hz high-pass and a fourth-order
-  5 kHz low-pass with a small peak; the speed wobbles with a slow random wow (noise filtered
-  at 1 Hz, ±0.25%) and a 6.5 Hz flutter (±0.06%). A Time change arrives in about 0.6 s, like
-  a motor speeding up. The values are typical, not measured. First idea for a more faithful
-  version: tape hysteresis (Jiles-Atherton, like ChowTape).
+- **Tape**: the record head magnetises the tape with hysteresis (Jiles and Atherton's model, without
+  the coupling between domains, which is 2% of the field on tape). Between two samples the field
+  moves in a straight line, so the domains have an exact solution: no Runge-Kutta, and no instability.
+  It runs at four times the rate. The loop is narrower than the published one, which is of a tape
+  without bias: that value is ours. Playback has a 70 Hz high-pass and a fourth-order 5 kHz low-pass with a small
+  peak (typical values).
+  **Heads**: three, at 0.36, 0.69 and 1 times Time, a Space Echo's proportions (177, 337 and 489 ms); any
+  can be on, their mean feeds back. By default only the last, so saved sounds keep their Time.
+  **Motor**: a longer Time arrives with a time constant of 1.89 s, a shorter one of 1.07 s, measured on a
+  Space Echo (Downing and Terjesen).
+  **Wander**: a random drift below 1 Hz, as on the same unit, plus the pinch roller (2.5 Hz) and the capstan (26 Hz), each turn a
+  little different and as fast as the tape. Depths are typical, not measured. No splice, hiss or record emphasis.
 - **Common**: Feedback sends the repeat back to the input through Tone (a low-pass from 1.2
   to 16 kHz; the analog originals have none, at 10 only their circuit remains) and a 90 Hz
   high-pass, so the repeats darken and thin out; the type's saturation keeps them bounded
@@ -1113,7 +1120,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
   sample for sample. Changing type while it plays fades the block in 10 ms and restarts with
   empty lines.
 - **Host parameters**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
-  `dly_fb`, `dly_tone`, `dly_mix`.
+  `dly_fb`, `dly_tone`, `dly_mix`, `dly_head1` to `dly_head3` (Tape only).
 - **Mix** (delay and reverb, `mix::effect_gains`; decided by Daniele on 29/12/2026) is the effect's share of the
   sum, in percent: at 0 the signal is dry, at 50 both are at unity (the first repeat is as loud as the note), at 100
   only the effect passes, for a branch of effect alone (wet/dry/wet). The larger of the two stays at
@@ -1124,7 +1131,7 @@ Three types, with the same controls (Time, Feedback, Tone, Mix) and the same fee
   host's automation of Mix cannot be converted. The parameters keep their ids and 0–10 range and read in %.
   Switching the block off brings the dry signal back whole. There is one Time for the three types: each limits it to
   its range.
-- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`.
+- **Listening**: `amp-cli render in.wav out.wav --ir cab.wav --delay analog --delay-time 380`; `--delay-heads 1,3` for the Tape.
 
 ## Modulation
 

@@ -18,9 +18,10 @@
 //!   continuous time at each clock edge (the method of Holters and Parker, DAFx 2018), so the
 //!   chip runs at its real clock without resampling the audio.
 //! - **Tape** (reference: tape echoes such as the Space Echo and the Echoplex): the record head
-//!   saturates the tape, the playback head passes a band (the lows and the highs fall away), the
-//!   tape speed wanders (slow wow, faster flutter) and follows the Time knob with the inertia of
-//!   the motor, so a change slides in pitch over most of a second.
+//!   magnetises the tape, which keeps a memory of where it was (hysteresis, after Jiles and
+//!   Atherton), up to three playback heads read it and pass a band (the lows and the highs fall
+//!   away), the tape speed wanders without ever repeating itself and follows the Time knob with
+//!   the inertia of the motor, so a change slides in pitch over seconds.
 //! - **Digital**: a clean line, read between samples; the Tone low-pass and a soft clip are the
 //!   only colour.
 //!
@@ -39,6 +40,7 @@ use std::f64::consts::TAU;
 use crate::Smoothed;
 use crate::bbd::{Bbd, LowPass, soft_clip};
 use crate::mix::effect_gains;
+use crate::oversample::Doubler;
 
 /// The Time parameter's range, in milliseconds. Each kind clamps it to its own range
 /// ([`DelayKind::time_range`]).
@@ -89,11 +91,13 @@ impl DelayKind {
     }
 
     /// How long a change of Time takes: the analog pedal's pot moves the clock almost at once,
-    /// the tape motor has inertia.
-    fn glide_ms(self) -> f32 {
+    /// the tape motor has inertia, and brakes slower than it speeds up (the time constants
+    /// measured on a Space Echo by Downing and Terjesen).
+    fn glide_ms(self, longer: bool) -> f32 {
         match self {
             DelayKind::Analog => 60.0,
-            DelayKind::Tape => 600.0,
+            DelayKind::Tape if longer => 1_890.0,
+            DelayKind::Tape => 1_070.0,
             DelayKind::Digital => 100.0,
         }
     }
@@ -108,6 +112,8 @@ pub struct DelayControls {
     pub feedback: f32,
     pub tone: f32,
     pub mix: f32,
+    /// Which playback heads of the Tape sound, from the nearest. Time is the last one's.
+    pub heads: [bool; 3],
 }
 
 impl Default for DelayControls {
@@ -119,11 +125,18 @@ impl Default for DelayControls {
             feedback: 0.35,
             tone: 0.7,
             mix: 0.25,
+            heads: [false, false, true],
         }
     }
 }
 
 impl DelayControls {
+    /// The heads' gains; with all of them off the last one plays.
+    fn head_gains(&self) -> [f32; 3] {
+        let [a, b, c] = self.heads;
+        [a, b, c || !(a || b)].map(|on| if on { 1.0 } else { 0.0 })
+    }
+
     pub fn clamped(self) -> Self {
         let knob = |v: f32, default: f32| {
             if v.is_nan() {
@@ -173,6 +186,8 @@ pub struct Delay {
     wet: Smoothed,
     dry: Smoothed,
     send: Smoothed,
+    /// Each tape head's gain.
+    heads: [Smoothed; 3],
     /// Fades the block out and in again when the kind changes.
     fade: Smoothed,
     fade_now: f32,
@@ -194,12 +209,15 @@ impl Delay {
             sample_rate,
             controls: c,
             active: c.kind,
-            time: Smoothed::new(c.time_ms, c.kind.glide_ms(), sample_rate),
+            time: Smoothed::new(c.time_ms, c.kind.glide_ms(false), sample_rate),
             feedback: Smoothed::new(c.feedback, SMOOTH_MS, sample_rate),
             tone: Smoothed::new(c.tone, SMOOTH_MS, sample_rate),
             wet: Smoothed::new(effect_gains(c.mix).0, SMOOTH_MS, sample_rate),
             dry: Smoothed::new(1.0, SMOOTH_MS, sample_rate),
             send: Smoothed::new(0.0, SMOOTH_MS, sample_rate),
+            heads: c
+                .head_gains()
+                .map(|g| Smoothed::new(g, SMOOTH_MS, sample_rate)),
             fade: Smoothed::new(1.0, SMOOTH_MS / 2.0, sample_rate),
             fade_now: 1.0,
             tone_lp: OnePole::default(),
@@ -208,7 +226,7 @@ impl Delay {
             clock: 0,
             line: Line::default(),
             bbd: bbd(sample_rate),
-            tape: Tape::default(),
+            tape: Tape::new(sample_rate),
         };
         d.set_sample_rate(sample_rate);
         d
@@ -219,15 +237,18 @@ impl Delay {
         self.sample_rate = sample_rate;
         self.line.resize(TIME_MS_RANGE.1 * 1e-3 * sample_rate);
         self.bbd = bbd(sample_rate);
-        self.tape.set_sample_rate(sample_rate);
-        self.time.set_time(self.active.glide_ms(), sample_rate);
+        self.tape = Tape::new(sample_rate);
+        self.time.set_time(self.active.glide_ms(false), sample_rate);
         for s in [
             &mut self.feedback,
             &mut self.tone,
             &mut self.wet,
             &mut self.dry,
             &mut self.send,
-        ] {
+        ]
+        .into_iter()
+        .chain(&mut self.heads)
+        {
             s.set_time(SMOOTH_MS, sample_rate);
         }
         self.fade.set_time(SMOOTH_MS / 2.0, sample_rate);
@@ -243,7 +264,10 @@ impl Delay {
     pub fn set_controls(&mut self, controls: DelayControls) {
         let c = controls.clamped();
         self.controls = c;
-        self.time.set_target(self.time_for(self.active));
+        self.set_time();
+        for (s, g) in self.heads.iter_mut().zip(c.head_gains()) {
+            s.set_target(g);
+        }
         self.feedback.set_target(c.feedback);
         self.tone.set_target(c.tone);
         let (wet, dry) = effect_gains(c.mix);
@@ -254,6 +278,13 @@ impl Delay {
             .set_target(if c.kind == self.active { 1.0 } else { 0.0 });
     }
 
+    fn set_time(&mut self) {
+        let time = self.time_for(self.active);
+        let glide = self.active.glide_ms(time > self.time.current());
+        self.time.set_time(glide, self.sample_rate);
+        self.time.set_target(time);
+    }
+
     fn time_for(&self, kind: DelayKind) -> f32 {
         let (lo, hi) = kind.time_range();
         self.controls.time_ms.clamp(lo, hi)
@@ -262,8 +293,7 @@ impl Delay {
     /// Empties the lines and jumps to the controls. Real-time safe.
     pub fn reset(&mut self) {
         self.active = self.controls.kind;
-        self.time.set_time(self.active.glide_ms(), self.sample_rate);
-        self.time.set_target(self.time_for(self.active));
+        self.set_time();
         self.fade.set_target(1.0);
         for s in [
             &mut self.time,
@@ -273,7 +303,10 @@ impl Delay {
             &mut self.dry,
             &mut self.send,
             &mut self.fade,
-        ] {
+        ]
+        .into_iter()
+        .chain(&mut self.heads)
+        {
             s.snap();
         }
         self.fade_now = 1.0;
@@ -303,8 +336,7 @@ impl Delay {
             if self.active != self.controls.kind && self.fade_now < 1e-4 {
                 self.active = self.controls.kind;
                 self.clear();
-                self.time.set_time(self.active.glide_ms(), self.sample_rate);
-                self.time.set_target(self.time_for(self.active));
+                self.set_time();
                 self.time.snap();
                 self.fade.set_target(1.0);
             }
@@ -315,6 +347,10 @@ impl Delay {
             let dry = self.dry.next_value();
             let send = self.send.next_value();
             let tone = self.tone.next_value();
+            let mut heads = [0.0; 3];
+            for (g, s) in heads.iter_mut().zip(&mut self.heads) {
+                *g = s.next_value();
+            }
             self.fade_now = self.fade.next_value();
             self.clock += 1;
             if self.clock >= UPDATE_EVERY {
@@ -322,6 +358,11 @@ impl Delay {
                 self.set_tone(tone);
             }
 
+            // Several heads together feed back their mean, so that Feedback keeps its range.
+            let feedback = match self.active {
+                DelayKind::Tape => feedback / heads.iter().sum::<f32>().max(1.0),
+                _ => feedback,
+            };
             let mut into = self.fade_now * send * x + feedback * self.repeat;
             if into.abs() < 1e-20 {
                 into = 0.0;
@@ -329,7 +370,7 @@ impl Delay {
             let echo = match self.active {
                 DelayKind::Digital => self.line.process(soft_clip(into, 1.0), delay),
                 DelayKind::Analog => self.bbd.process(into, delay),
-                DelayKind::Tape => self.tape.process(&mut self.line, into, delay),
+                DelayKind::Tape => self.tape.process(&mut self.line, into, delay, heads),
             };
             let repeat = self.loop_hp.high(self.tone_lp.low(echo));
             self.repeat = if repeat.abs() < 1e-20 { 0.0 } else { repeat };
@@ -478,75 +519,151 @@ impl Svf {
 const TAPE_LOW_HZ: f32 = 70.0;
 const TAPE_HIGH_HZ: f32 = 5_000.0;
 const TAPE_HIGH_Q: [f32; 2] = [1.0, 0.54];
-/// The level the tape saturates towards, and how hard the record head drives it.
-const TAPE_CLIP: f32 = 0.9;
-const TAPE_DRIVE: f32 = 1.4;
-/// Speed wander, as a fraction of the delay: slow random wow, a faster flutter at the capstan.
-const WOW_DEPTH: f32 = 0.0025;
-const WOW_HZ: f32 = 1.0;
-const FLUTTER_DEPTH: f32 = 0.0006;
-const FLUTTER_HZ: f32 = 6.5;
+/// The heads' distances from the record head, as parts of the last one's (a Space Echo's go up to
+/// 177, 337 and 489 ms).
+const HEADS: [f32; 3] = [0.362, 0.69, 1.0];
+/// How hard the record head drives the tape: its field is 1 where the tape is well saturated.
+const TAPE_DRIVE: f32 = 1.5;
+/// The tape's magnetisation (Jiles and Atherton's model without the coupling between domains, which
+/// is 2% of the field on tape): the steepness of the curve, the field that moves the domains, and
+/// the part of the magnetisation that follows the field without memory. The last two are ours: the
+/// published figures are of a tape without the bias every recorder adds, which narrows the loop.
+const TAPE_SHAPE: f64 = 1.0 / 3.0;
+const TAPE_COERCIVITY: f64 = 0.2;
+const TAPE_REVERSIBLE: f64 = 0.7;
+/// Brings a repeat at playing level back to the level that went in.
+const TAPE_MAKEUP: f32 = 1.33;
+/// The transport's wander (typical figures of tape echoes, not measured on one). The drift is slow
+/// and random, below 1 Hz as on the Space Echo, and lengthens the whole path: a fraction of the
+/// delay. The pinch roller and the capstan go round and bend the pitch by a fraction, each turn a
+/// little different; their speed is the tape's, so it falls as Time grows.
+const DRIFT_DEPTH: f32 = 0.0025;
+const DRIFT_HZ: f32 = 1.0;
+const TURNS: [(f32, f32); 2] = [(2.5, 0.002), (26.0, 0.001)];
+/// The Time at which they turn at those speeds. A Space Echo's motor goes 2.6 times as fast as at
+/// its slowest, so beyond that the speeds stay.
+const TURNS_AT_MS: f32 = 380.0;
 
-/// The tape engine: record head saturation, the tape (a delay line whose speed wanders), the
-/// playback head's band.
-#[derive(Debug, Clone, Default)]
+/// The tape under the record head: what it keeps depends on where the field came from. Between
+/// two samples the field moves in a straight line, so the domains follow it exactly.
+#[derive(Debug, Clone, Copy, Default)]
+struct Hysteresis {
+    field: f64,
+    domains: f64,
+}
+
+impl Hysteresis {
+    #[inline]
+    fn process(&mut self, field: f64) -> f64 {
+        let moved = field - self.field;
+        self.field = field;
+        // The Langevin function: where the domains would settle.
+        let x = field / TAPE_SHAPE;
+        let settled = if x.abs() < 1e-2 {
+            x / 3.0
+        } else {
+            1.0 / x.tanh() - 1.0 / x
+        };
+        let pull = settled - self.domains;
+        // A field turning back does not push them further away.
+        if pull * moved > 0.0 {
+            self.domains += pull * (1.0 - (-moved.abs() / TAPE_COERCIVITY).exp());
+        }
+        TAPE_REVERSIBLE * settled + (1.0 - TAPE_REVERSIBLE) * self.domains
+    }
+}
+
+/// The tape engine: record head, the tape (a delay line whose speed wanders), the playback heads
+/// and their band.
+#[derive(Debug, Clone)]
 struct Tape {
     sample_rate: f32,
+    record: Hysteresis,
+    /// The record head runs four times as fast: its corners fold otherwise.
+    faster: [Doubler; 2],
     head_low: Svf,
     head_high: [Svf; 2],
-    /// Two one-pole low-passes on white noise: the wow.
-    wow: [OnePole; 2],
-    wow_scale: f32,
+    /// Two one-pole low-passes on white noise: the drift.
+    drift: [OnePole; 2],
+    drift_scale: f32,
     noise: u32,
-    flutter_phase: f32,
+    turns: [f32; 2],
 }
 
 impl Tape {
-    fn set_sample_rate(&mut self, sample_rate: f32) {
-        self.sample_rate = sample_rate;
-        self.head_low
+    fn new(sample_rate: f32) -> Self {
+        let mut tape = Self {
+            sample_rate,
+            record: Hysteresis::default(),
+            faster: [Doubler::new(), Doubler::new()],
+            head_low: Svf::default(),
+            head_high: Default::default(),
+            drift: Default::default(),
+            drift_scale: 0.0,
+            noise: 0,
+            turns: [0.0; 2],
+        };
+        tape.head_low
             .set(TAPE_LOW_HZ, std::f32::consts::FRAC_1_SQRT_2, sample_rate);
-        for (section, q) in self.head_high.iter_mut().zip(TAPE_HIGH_Q) {
+        for (section, q) in tape.head_high.iter_mut().zip(TAPE_HIGH_Q) {
             section.set(TAPE_HIGH_HZ, q, sample_rate);
         }
-        for w in &mut self.wow {
-            w.set(WOW_HZ, sample_rate);
+        for w in &mut tape.drift {
+            w.set(DRIFT_HZ, sample_rate);
         }
         // Brings the filtered noise to about unit deviation: uniform noise has a deviation of
         // 1/√3, and two small one-poles in a row keep √a / 2 of it.
-        let a = self.wow[0].a;
-        self.wow_scale = 2.0 * 3f32.sqrt() / a.sqrt();
-        self.clear();
+        tape.drift_scale = 2.0 * 3f32.sqrt() / tape.drift[0].a.sqrt();
+        tape.clear();
+        tape
     }
 
     fn clear(&mut self) {
+        self.record = Hysteresis::default();
+        self.faster.iter_mut().for_each(Doubler::reset);
         self.head_low.reset();
         for section in &mut self.head_high {
             section.reset();
         }
-        for w in &mut self.wow {
+        for w in &mut self.drift {
             w.reset();
         }
         self.noise = 0x9e37_79b9;
-        self.flutter_phase = 0.0;
+        self.turns = [0.0; 2];
     }
 
-    fn process(&mut self, line: &mut Line, x: f32, delay: f32) -> f32 {
+    fn process(&mut self, line: &mut Line, x: f32, delay: f32, heads: [f32; 3]) -> f32 {
         // xorshift32: white noise without allocation or locks.
         self.noise ^= self.noise << 13;
         self.noise ^= self.noise >> 17;
         self.noise ^= self.noise << 5;
         let white = self.noise as f32 / u32::MAX as f32 * 2.0 - 1.0;
-        let first = self.wow[0].low(white);
-        let wow = self.wow[1].low(first) * self.wow_scale;
-        self.flutter_phase += FLUTTER_HZ / self.sample_rate;
-        if self.flutter_phase >= 1.0 {
-            self.flutter_phase -= 1.0;
+        let once = self.drift[0].low(white);
+        let drift = (self.drift[1].low(once) * self.drift_scale).clamp(-3.0, 3.0);
+        // The turns are uneven too.
+        let uneven = 0.3 * drift;
+        let speed = (TURNS_AT_MS * 1e-3 * self.sample_rate / delay.max(1.0)).clamp(0.6, 1.6);
+        let mut wander = 0.0;
+        for (phase, (hz, bend)) in self.turns.iter_mut().zip(TURNS) {
+            let step = hz * speed * (1.0 + 0.2 * uneven) / self.sample_rate;
+            *phase = (*phase + step).fract();
+            // The path that bends the pitch by that much, in samples.
+            let path = bend * (1.0 + uneven) / (TAU as f32 * hz * speed) * self.sample_rate;
+            wander += path * (TAU as f32 * *phase).sin();
         }
-        let flutter = (self.flutter_phase * TAU as f32).sin();
-        let speed = 1.0 + WOW_DEPTH * wow.clamp(-3.0, 3.0) + FLUTTER_DEPTH * flutter;
-        let recorded = soft_clip(x * TAPE_DRIVE, TAPE_CLIP) / TAPE_DRIVE;
-        let played = line.process(recorded, delay * speed);
+
+        let (record, [first, second]) = (&mut self.record, &mut self.faster);
+        let recorded = first.process(f64::from(x * TAPE_DRIVE), |x| {
+            second.process(x, |x| record.process(x))
+        });
+        line.push(recorded as f32 * (TAPE_MAKEUP / TAPE_DRIVE));
+        let mut played = 0.0;
+        for (place, gain) in HEADS.into_iter().zip(heads) {
+            if gain > 1e-4 {
+                let path = delay * place * (1.0 + DRIFT_DEPTH * drift) + wander;
+                played += gain * line.tap(path + 1.0);
+            }
+        }
         let (_, without_lows) = self.head_low.process(played);
         let (half, _) = self.head_high[0].process(without_lows);
         let (band, _) = self.head_high[1].process(half);
@@ -806,6 +923,48 @@ mod tests {
         assert!(digital < tape * 0.2, "digital {digital} tape {tape}");
     }
 
+    /// Each head gives its own repeat, at the distances of a Space Echo's, and none selected plays
+    /// the last.
+    #[test]
+    fn tape_heads_make_a_rhythm() {
+        let repeats = |heads: [bool; 3]| {
+            let mut d = delay(DelayControls {
+                time_ms: 489.0,
+                feedback: 0.0,
+                mix: 1.0,
+                heads,
+                ..on(DelayKind::Tape)
+            });
+            let mut y = burst(500.0, 48_000);
+            d.process(&mut y);
+            [177.0, 337.0, 489.0].map(|ms: f32| {
+                let t = (ms * 1e-3 * SR) as usize;
+                peak(&y, t, t + 1_000).1 > 0.3
+            })
+        };
+        for heads in [
+            [true, false, false],
+            [false, true, true],
+            [true, true, true],
+        ] {
+            assert_eq!(repeats(heads), heads);
+        }
+        assert_eq!(repeats([false; 3]), [false, false, true]);
+    }
+
+    /// The tape remembers: the same field gives another magnetisation on the way up and down.
+    #[test]
+    fn tape_has_a_loop() {
+        let mut tape = Hysteresis::default();
+        let n = 1_000;
+        let y: Vec<f64> = (0..3 * n)
+            .map(|i| tape.process(0.5 * (std::f64::consts::TAU * i as f64 / n as f64).sin()))
+            .collect();
+        let (up, down) = (y[2 * n], y[2 * n + n / 2]);
+        assert!(up < -0.02 && down > 0.02, "{up} {down}");
+        assert!((up + down).abs() < 1e-3, "{up} {down}");
+    }
+
     #[test]
     fn turning_off_lets_the_repeats_fade() {
         for kind in DelayKind::ALL {
@@ -884,16 +1043,15 @@ mod tests {
     }
 
     #[test]
-    fn wow_has_about_unit_deviation() {
-        let mut tape = Tape::default();
-        tape.set_sample_rate(SR);
+    fn drift_has_about_unit_deviation() {
+        let mut tape = Tape::new(SR);
         let mut line = Line::default();
         line.resize(SR);
         let n = 60 * 48_000;
         let mut sum2 = 0.0f64;
         for _ in 0..n {
-            tape.process(&mut line, 0.0, 1_000.0);
-            let w = (tape.wow[1].s * tape.wow_scale) as f64;
+            tape.process(&mut line, 0.0, 1_000.0, [0.0, 0.0, 1.0]);
+            let w = (tape.drift[1].s * tape.drift_scale) as f64;
             sum2 += w * w;
         }
         let dev = (sum2 / n as f64).sqrt();

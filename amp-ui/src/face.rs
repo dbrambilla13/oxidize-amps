@@ -224,6 +224,8 @@ pub enum Binding {
     DelayFeedback,
     DelayTone,
     DelayMix,
+    /// One of the Tape's playback heads, from the nearest.
+    DelayHead(u8),
     /// The modulation block.
     ModOn,
     /// Which modulation: one of [`MOD_KINDS`].
@@ -384,6 +386,7 @@ impl Binding {
             Binding::DelayFeedback => delay.feedback,
             Binding::DelayTone => delay.tone,
             Binding::DelayMix => delay.mix,
+            Binding::DelayHead(i) => f32::from(u8::from(delay.heads[usize::from(i)])),
             Binding::ModRate => s.travel(modulation.rate_hz),
             Binding::ModDepth => modulation.depth,
             Binding::ModTone => modulation.tone,
@@ -536,6 +539,7 @@ impl Binding {
                 unit: "ms",
             },
             Binding::DelayOn
+            | Binding::DelayHead(_)
             | Binding::ModOn
             | Binding::ModSwitch
             | Binding::ModInvert

@@ -136,6 +136,9 @@ fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
             ("feedback", Binding::DelayFeedback),
             ("tone", Binding::DelayTone),
             ("mix", Binding::DelayMix),
+            ("head_1", Binding::DelayHead(0)),
+            ("head_2", Binding::DelayHead(1)),
+            ("head_3", Binding::DelayHead(2)),
         ],
         BlockKind::Reverb => &[
             ("on", Binding::ReverbOn),

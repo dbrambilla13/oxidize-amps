@@ -346,6 +346,7 @@ fn repeat(kind: DelayKind, time_ms: f32) -> Effect {
         feedback: 0.0,
         tone: 1.0,
         mix: 1.0,
+        ..Default::default()
     });
     d.reset();
     Box::new(move |b| d.process(b))
@@ -464,6 +465,7 @@ fn tape() -> Vec<Fact> {
                 feedback: 0.0,
                 mix: 1.0,
                 tone: 1.0,
+                ..Default::default()
             });
         };
         set(&mut d, from);
