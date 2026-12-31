@@ -5,20 +5,16 @@
 mod stray;
 
 use amp_core::{
-    Archetype, Chain, Channel, Delay, DelayControls, DelayKind, Factor, Modulation,
-    ModulationControls, ModulationKind, OverdriveControls, OverdriveKind, Pedal, Reverb,
-    ReverbControls, ReverbKind, SimCab, SimControl,
+    Archetype, Chain, Channel, DelayKind, ModulationKind, OverdriveKind, ReverbKind, SimCab,
+    SimControl,
 };
-use stray::{LIMITS, NOTES, STEADY, Voice, amp_stray_db, stray_db};
+use stray::{EFFECTS, Effect, LIMITS, NOTES, Voice, amp_stray_db, effect_stray_db, pedal_stray_db};
 
 /// Gain and Master at 10 fold much more, but nothing may be louder than this: a tone of the
 /// circuit's own is (the Lead 6160 at 96 kHz once gave -10 dB).
 const FLAT_OUT: f64 = -17.0;
 
 const HOST_RATES: [f32; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
-/// The most an effect may leave far from the note at any host rate, in dB: they are not
-/// oversampled, and what they do on purpose stays close to it.
-const EFFECTS: f64 = -50.0;
 
 /// Runs `check` on every channel of every amp, each amp on its own thread.
 fn each_amp(check: impl Fn(Voice) + Sync) {
@@ -95,19 +91,7 @@ fn pedals_stay_under_the_same_limits() {
     for kind in OverdriveKind::ALL {
         for drive in [0.5, 1.0] {
             let mut line = format!("{kind:?} {drive}");
-            let stray = |rate, q, hz| {
-                let mut pedal = Pedal::new(rate);
-                pedal.set_oversampling(Factor::for_quality(rate, q));
-                let controls = OverdriveControls {
-                    on: true,
-                    kind,
-                    drive,
-                    ..OverdriveControls::default()
-                };
-                pedal.set_controls(controls, 0.0);
-                pedal.reset();
-                stray_db(rate, hz, STEADY, |block| pedal.process(block))
-            };
+            let stray = |rate, q, hz| pedal_stray_db(kind, drive, rate, q, hz);
             for (q, limits) in LIMITS {
                 line += &format!(" | {}", q.name());
                 for (hz, limit) in NOTES.into_iter().zip(limits) {
@@ -125,14 +109,11 @@ fn pedals_stay_under_the_same_limits() {
     }
 }
 
-type Effect = Box<dyn FnMut(&mut [f32])>;
-
 fn check_effect(name: &str, new: impl Fn(f32) -> Effect) {
     let mut line = name.to_string();
     for rate in HOST_RATES {
         for hz in &NOTES[1..] {
-            // Echoes and tails need longer to settle; sweeps move the note a little on purpose.
-            let db = stray_db(rate, *hz, (1.5, 50.0 + 0.05 * hz), new(rate));
+            let db = effect_stray_db(new(rate), rate, *hz);
             line += &format!(" {db:.0}");
             assert!(db < EFFECTS, "{line} at {rate}: {EFFECTS} allowed");
         }
@@ -143,41 +124,12 @@ fn check_effect(name: &str, new: impl Fn(f32) -> Effect) {
 #[test]
 fn effects_add_nothing_at_any_rate() {
     for kind in ModulationKind::ALL {
-        check_effect(&format!("{kind:?}"), |rate| {
-            let mut m = Modulation::new(rate);
-            m.set_controls(ModulationControls {
-                on: true,
-                kind,
-                rate_hz: 1.0,
-                ..ModulationControls::default()
-            });
-            m.reset();
-            Box::new(move |block| m.process(block))
-        });
+        check_effect(&format!("{kind:?}"), |rate| stray::modulation(kind, rate));
     }
     for kind in DelayKind::ALL {
-        check_effect(&format!("{kind:?}"), |rate| {
-            let mut d = Delay::new(rate);
-            d.set_controls(DelayControls {
-                on: true,
-                kind,
-                time_ms: 40.0,
-                ..DelayControls::default()
-            });
-            d.reset();
-            Box::new(move |block| d.process(block))
-        });
+        check_effect(&format!("{kind:?}"), |rate| stray::delay(kind, rate));
     }
     for kind in ReverbKind::ALL {
-        check_effect(&format!("{kind:?}"), |rate| {
-            let mut r = Reverb::new(rate);
-            r.set_controls(ReverbControls {
-                on: true,
-                kind,
-                ..ReverbControls::default()
-            });
-            r.reset();
-            Box::new(move |block| r.process(block))
-        });
+        check_effect(&format!("{kind:?}"), |rate| stray::reverb(kind, rate));
     }
 }

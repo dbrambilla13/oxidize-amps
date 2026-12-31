@@ -72,6 +72,8 @@ footer p { margin: 4px 0; }
 
 nav.links { white-space: nowrap; margin-left: auto; margin-right: 16px; font-family: var(--mono); font-size: 13px; }
 nav.links a { color: var(--muted); }
+nav.links a + a { margin-left: 12px; }
+@media (max-width: 560px) { header.top { flex-wrap: wrap; row-gap: 10px; } nav.links { margin-left: 0; } }
 .card p + p { margin-top: 10px; }
 
 /* The user guide */
@@ -85,6 +87,24 @@ nav.links a { color: var(--muted); }
 .guide .card h3 { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .guide .card h3 small { font: 13px var(--mono); color: var(--muted); align-self: center; }
 .guide .knobs { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-top: 10px; }
+
+/* The releases page */
+.release .when { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.release .downloads { margin: 14px 0; }
+.release .btn { min-width: 125px; padding: 8px 16px; }
+.release summary { cursor: pointer; }
+.release summary:hover { color: var(--amber); }
+.guide .card.release h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font: 600 20px/1.3 var(--sans); letter-spacing: 0; text-transform: none; color: var(--text); margin: 0 0 4px; }
+.release .tag { font: 12px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+.release .tag.latest { color: var(--bg); background: var(--text); border-color: var(--text); }
+.release .tag.beta { color: var(--amber); border-color: var(--amber); }
+
+/* The media page */
+.card.media { display: block; text-decoration: none; }
+.card.media img { display: block; width: 100%; height: auto; border-radius: 8px; margin: 0 0 16px; }
+.card.media:hover { border-color: var(--amber); }
+.card.media h2 { font: 600 20px/1.3 var(--sans); letter-spacing: 0; text-transform: none; color: inherit; margin: 0 0 4px; }
+.card.media small { font: 13px var(--mono); color: var(--muted); }
 
 /* Analytics consent banner */
 .consent { position: fixed; left: 16px; right: 16px; bottom: 16px; max-width: 560px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: #111; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 14px; z-index: 10; }

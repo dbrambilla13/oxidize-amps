@@ -24,7 +24,7 @@
 
 <header class="top">
   <a class="brand" href="./"><img src="logo.svg" width="287" height="25" alt="Oxidize Amps"></a>
-  <nav class="links"><a href="./">Download</a></nav>
+  <nav class="links"><a href="./">Download</a> <a href="releases.html">Releases</a> <a href="media.html">Media</a></nav>
 </header>
 
 <main class="guide">
@@ -65,7 +65,7 @@
       <li><b>Stereo wires</b> are drawn double. When one enters a mono block, left and right are blended into one: the wire closes on a <b>Σ</b>.</li>
       <li><b>L and R</b>: a stereo block has two dots at each end, left above and right below. Click one to disconnect that side, click again to bring it back.</li>
       <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 NAMs, 2 cabs, 2 IRs, 4 delays, 4 modulations and 4 reverbs, each with its own settings.</li>
-      <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default.</li>
+      <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default. While you turn one, its value takes the place of its name; a click shows it without changing it.</li>
     </ul>
 
   </section>
@@ -174,7 +174,7 @@
     </div>
     <div class="card">
       <h3>Cab</h3>
-      <p>A simulated cabinet, with no file to load. Choose the <b>box</b> (from 1x8 to 4x12, plus <b>4x12 OS</b>, the taller American oversize, with slightly deeper lows), its <b>back</b> (closed is tight, open is airier with less low end), the <b>speaker</b> and the <b>microphone</b>. To start: a closed <b>4x12 OS</b> with <b>Vintage 30</b> for the Double Recto, an open <b>1x12</b> with <b>Black 200</b> or <b>Shadow 90</b> for the Landmark 2C+. Drag the microphone in the two pictures, or use the knobs: the cone's centre is bright and its edge dark, close up there is more low end, and turning it with <b>Angle</b> softens the highs. A second microphone is off until you choose one: it goes on the speaker next to the first (or on the same one, in a box with only one), it has its own place, <b>Mic 1 / 2</b> blends the two, and they are always in phase, so moving one never hollows out the sound. With the block in <b>Stereo</b>, <b>Pan 1</b> and <b>Pan 2</b> place each microphone between left and right: two different microphones, one per side, make one amp wide. <b>Speaker drive</b> is the speaker working hard: turn it up and the lows compress, the sound gets rounder and a little dirtier; switch it off for a cabinet that sounds the same soft and loud, as an IR does. <b>Wood and floor</b>, off by default, lets the box ring a little (<b>Wood</b>) and the sound bounce off the floor (<b>Floor</b>, more audible with the microphone further away). <b>Box volume</b> makes the box smaller or bigger than usual for its speakers. Use it in place of an IR, not together with one. It has its own high-pass and low-pass, off by default.</p>
+      <p>A simulated cabinet, with no file to load. Choose the <b>box</b> (from 1x8 to 4x12, plus <b>4x12 OS</b>, the taller American oversize, with slightly deeper lows), its <b>back</b> (closed is tight, open is airier with less low end), the <b>speaker</b> and the <b>microphone</b>. To start: a closed <b>4x12 OS</b> with <b>Vintage 30</b> for the Double Recto, an open <b>1x12</b> with <b>Black 200</b> or <b>Shadow 90</b> for the Landmark 2C+. Drag the microphone in the two pictures, or use the knobs: the cone's centre is bright and its edge dark, close up there is more low end, and turning it with <b>Angle</b> softens the highs. A second microphone is off until you choose one: it goes on the speaker next to the first (or on the same one, in a box with only one), it has its own place, <b>Mic 1 / 2</b> blends the two, and they are always in phase, so moving one never hollows out the sound. With the block in <b>Stereo</b>, <b>Pan 1</b> and <b>Pan 2</b> place each microphone between left and right: two different microphones, one per side, make one amp wide. <b>Speaker drive</b> is the speaker working hard. At 5 it follows the amp in front of it: a quiet amp leaves it clean, and with <b>Master</b> up the lows compress and the sound gets a little dirtier, sooner with fewer or less powerful speakers. Turn it up to push the speaker without a louder amp; switch it off for a cabinet that sounds the same soft and loud, as an IR does. <b>Wood and floor</b>, off by default, lets the box ring a little (<b>Wood</b>) and the sound bounce off the floor (<b>Floor</b>, more audible with the microphone further away). <b>Box volume</b> makes the box smaller or bigger than usual for its speakers. Use it in place of an IR, not together with one. It has its own high-pass and low-pass, off by default.</p>
     </div>
     <div class="card">
       <h3>NAM</h3>
@@ -249,7 +249,7 @@
     <h2><span class="n">07</span><span>Standalone app</span></h2>
     <ul>
       <li><b>Settings</b> (the gear, top right) shows what the audio is running on and chooses the input and output devices, which input carries the guitar, the outputs, sample rate and buffer size. A smaller buffer means less latency but more CPU. A dot on the gear means there is something to read there: red when the audio has stopped, amber after a dropout, white when a newer version is out.</li>
-      <li><b>Updates</b> (app and plugin): once a day the window checks whether a newer version is out. If there is one, a white dot shows on the gear, and <b>Settings</b> has what is new and a <b>Download</b> button that opens the page in your browser. Nothing is downloaded or installed by itself, and nothing pops up while you play. Tick <b>Include test versions</b> to hear about those too, or untick <b>Check for updates once a day</b> to turn it off.</li>
+      <li><b>Updates</b> (app and plugin): once a day the window checks whether a newer version is out. If there is one, a white dot shows on the gear, and <b>Settings</b> has what is new and a <b>Download</b> button that opens the <a href="releases.html">releases page</a> in your browser. Nothing is downloaded or installed by itself, and nothing pops up while you play. Tick <b>Include test versions</b> to hear about those too, or untick <b>Check for updates once a day</b> to turn it off.</li>
       <li><b>Settings &gt; Oversampling</b> (app and plugin) is how fast the amps and pedals run inside. <b>192 kHz</b> is the normal choice. <b>96 kHz</b> takes about half the CPU: clean sounds hardly change, but high notes with a lot of gain can turn harsh. <b>384 kHz</b> is the cleanest and takes about twice the CPU. <b>Hybrid</b> runs only the parts of each amp that need it at 192 kHz: close to <b>192 kHz</b> for less CPU, except with a high-gain amp's Master near 10. You can change it while you play; the sound dips for an instant. It is not part of a preset.</li>
       <li><b>Metronome</b> (its icon is at the top right, in the plugin as well) opens a wind-up metronome with a click you hear over your playing. Slide the weight along the pendulum to set the tempo, as on a real one: up is slower, down is faster, from 30 to 300 bpm. You can also drag or type the number, step it with − and +, or tap the beat. Choose the beats per bar (the first one is higher, and its lamp has a ring) and the volume, then press Start: the pendulum passes the middle on each click. Drag the window out of the way to keep it open while you play; closing it stops the click.</li>
       <li><b>Tuner</b> (the tuning fork, top right, in the plugin as well) opens a tuner for the guitar on your input and <b>mutes the output</b> while it is open. Pluck one string: the tuner finds the nearest string of the tuning and shows how many cents it is off; the dot goes green when it is in tune. Choose standard, half or whole step down, drop D, drop C or a custom tuning (drag each string's note; it is remembered), and set A4 between 430 and 450 Hz. Close it to hear the amp again.</li>
@@ -261,7 +261,7 @@
 </main>
 
 <footer>
-  <p><a href="./">Home</a> · <a href="https://github.com/dbrambilla13/oxidize-amps/releases">Releases</a><!-- Reddit hidden while the community is unavailable: · <a href="https://www.reddit.com/r/oxidizeamps/" rel="noopener">Community on Reddit</a> --> · <a href="https://github.com/dbrambilla13/oxidize-amps/issues">Report a problem</a> · <a href="privacy.html">Privacy</a></p>
+  <p><a href="./">Home</a> · <a href="releases.html">Releases</a><!-- Reddit hidden while the community is unavailable: · <a href="https://www.reddit.com/r/oxidizeamps/" rel="noopener">Community on Reddit</a> --> · <a href="https://github.com/dbrambilla13/oxidize-amps/issues">Report a problem</a> · <a href="privacy.html">Privacy</a></p>
 </footer>
 
 </div>

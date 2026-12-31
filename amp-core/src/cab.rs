@@ -262,6 +262,15 @@ impl Cabinet {
         self
     }
 
+    /// The amp that pushes the speaker ([`Cone::set_amp`]).
+    pub fn set_amp(&mut self, amp: Option<(f32, f32)>) {
+        for side in [&mut self.left, &mut self.right] {
+            if let Some(cone) = &mut side.cone {
+                cone.set_amp(amp);
+            }
+        }
+    }
+
     /// Give the left and the right of a stereo signal an IR each, as long as the first.
     pub(crate) fn with_sides(mut self, sides: Option<[Vec<f32>; 2]>) -> Self {
         debug_assert!(sides.iter().flatten().all(|ir| ir.len() == self.len));

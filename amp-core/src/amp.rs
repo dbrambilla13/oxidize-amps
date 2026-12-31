@@ -96,6 +96,9 @@ pub struct Amp {
     /// The current chain's [`Chain::feedback`] and [`Chain::master_bypass`].
     fixed_feedback: Option<f64>,
     master_bypass: Option<f64>,
+    /// The current chain's [`Chain::volume_coupling`].
+    volume_coupling: Option<f64>,
+    volume_cap: DcBlock,
     knobs: [Smoothed; 3],
     master: Smoothed,
     presence: Smoothed,
@@ -186,6 +189,8 @@ impl Amp {
             level_trim: 1.0,
             fixed_feedback: None,
             master_bypass: None,
+            volume_coupling: None,
+            volume_cap: DcBlock::default(),
             knobs: [controls.bass, controls.mid, controls.treble]
                 .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
             knob_clock: 0,
@@ -279,6 +284,12 @@ impl Amp {
         }
     }
 
+    fn set_volume_cap(&mut self) {
+        if let Some(hz) = self.volume_coupling {
+            self.volume_cap.set(hz, self.stage_rate(POWER));
+        }
+    }
+
     fn configure_internal_rate(&mut self) {
         let rate = self.internal_rate();
         self.v1.set_sample_rate(self.stage_rate(1));
@@ -289,6 +300,7 @@ impl Amp {
         self.v5.set_sample_rate(self.v5_rate());
         self.v6.set_sample_rate(self.v5_rate());
         self.recovery.set_sample_rate(self.stage_rate(POWER));
+        self.set_volume_cap();
         self.lead.set_sample_rate(self.stage_rate(3));
         self.lead_knob.set_time(SMOOTHING_MS, rate);
         self.eq.set_sample_rate(self.stage_rate(POWER));
@@ -402,6 +414,8 @@ impl Amp {
         self.stack_presence = chain.stack.presence.is_some_and(|p| p.pot.0 > 0.0);
         self.fixed_feedback = chain.feedback;
         self.master_bypass = chain.master_bypass;
+        self.volume_coupling = chain.volume_coupling;
+        self.set_volume_cap();
         self.bright_switch = chain.bright;
         self.has_low_input = chain.low_input;
         self.drive_trim = 10f64.powf(chain.drive_db / 20.0);
@@ -432,6 +446,18 @@ impl Amp {
 
     pub fn controls(&self) -> Controls {
         self.controls
+    }
+
+    /// The volts across an 8 Ω speaker that an output of 1 stands for, before Output: the level the
+    /// amp is brought to hides how loud it really is. Real-time safe.
+    pub fn speaker_volts(&self) -> f32 {
+        let scale = self.power.output_scale() * self.level_trim;
+        (self.power.speaker_ratio() / scale) as f32
+    }
+
+    /// Output, as a gain.
+    pub fn output_gain(&self) -> f32 {
+        self.output_gain.target()
     }
 
     /// Takes effect smoothly over the next few milliseconds. Real-time safe. Another channel of
@@ -536,6 +562,7 @@ impl Amp {
         self.v5_doubler.reset();
         self.v6.reset();
         self.recovery.reset();
+        self.volume_cap.reset();
         self.lead_knob.snap();
         self.lead.set_knob(self.lead_knob.target() as f64);
         self.lead.reset();
@@ -617,6 +644,8 @@ impl Amp {
             drive_trim,
             level_trim,
             master_bypass,
+            volume_coupling,
+            volume_cap,
             knobs,
             knob_clock,
             master,
@@ -630,8 +659,7 @@ impl Amp {
             amp_mix,
             ..
         } = self;
-        // The plates swing up to about the supply either way: that maps to -6 dBFS.
-        let output_scale = 0.5 / power.values().b_plus * *level_trim;
+        let output_scale = power.output_scale() * *level_trim;
         let direct = *direct;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         let (has_v3, has_v4, has_normal) = (*has_v3, *has_v4, *has_normal);
@@ -639,6 +667,7 @@ impl Amp {
         let (has_v6, has_recovery) = (*has_v6, *has_recovery);
         let (grid_coupled, stack_presence) = (*grid_coupled, *stack_presence);
         let (drive_trim, master_bypass) = (*drive_trim, *master_bypass);
+        let volume_coupled = volume_coupling.is_some();
         let (hybrid, [first, last]) = (*hybrid, *fast);
         let double_v5 = *double_v5;
         oversampler.process(block, |high_rate| {
@@ -766,6 +795,9 @@ impl Amp {
                         }
                     }
                     if on(POWER) {
+                        if volume_coupled {
+                            x = volume_cap.process(x);
+                        }
                         x *= master * drive_trim;
                         if has_eq {
                             x = eq.process(x);
@@ -1213,6 +1245,34 @@ mod tests {
         assert!(worst < 0.5, "{worst}");
     }
 
+    /// The capacitor into the volume pot is 3 dB down at its corner, whatever rate it runs at.
+    #[test]
+    fn the_volume_coupling_cuts_the_lows_at_its_corner() {
+        let level = |hz: f32, factor, chain: Option<Chain>| {
+            let mut amp = Amp::new(48_000.0);
+            amp.set_controls(Controls {
+                archetype: Archetype::BavarianLead,
+                channel: Channel::Second,
+                ..Controls::default()
+            });
+            amp.set_tuning(Archetype::BavarianLead, chain);
+            amp.set_oversampling(factor);
+            amp.reset();
+            let mut x = sine(hz, 1e-3, 1.0, 48_000.0);
+            amp.process(&mut x);
+            20.0 * rms(&x[24_000..]).log10()
+        };
+        let without = Chain {
+            volume_coupling: None,
+            ..Chain::BAVARIAN_CLEAN
+        };
+        for factor in [Factor::X2, Factor::X8] {
+            let cut = |hz| level(hz, factor, None) - level(hz, factor, Some(without));
+            assert!((cut(187.0) + 3.0).abs() < 0.3, "{}", cut(187.0));
+            assert!(cut(2_000.0).abs() < 0.2, "{}", cut(2_000.0));
+        }
+    }
+
     fn bass_swell(archetype: Archetype, gain: f32, master: f32) -> f32 {
         let sr = 48_000.0;
         let mut x: Vec<f32> = (0..(sr * 0.3) as usize)
@@ -1434,8 +1494,12 @@ mod tests {
     }
 
     #[test]
-    fn presence_brightens_every_archetype() {
-        for archetype in Archetype::ALL {
+    fn presence_brightens_every_archetype_that_has_it() {
+        // The American Clean's original has none.
+        for archetype in Archetype::ALL
+            .into_iter()
+            .filter(|&a| a != Archetype::AmericanClean)
+        {
             let at = |presence: f32, hz: f32| {
                 let controls = Controls {
                     archetype,

@@ -56,7 +56,7 @@ configuration, plus an optional third stage in the chain and a variant of the Ga
 | Style | archetype | |
 | Gain | preamp saturation | |
 | Bass, Mid, Treble | the archetype's tone stack | the Top Boost has no Mid: in place of the fixed 10k there is a 20k linear pot, worth 10k at noon |
-| Presence | highs in the power amp | on the British Chime it replaces the Cut, inverted; on the Twin (which has no Presence) it acts on the feedback as on the others |
+| Presence | highs in the power amp | on the British Chime it replaces the Cut, inverted; the Twin has none, and it does nothing there |
 | Master | how hard the power amp is pushed | the Chime, Clean, Crunch and Boutique Crunch have none: held at noon, the sound they were voiced at (10 would be the original's full power amp; tried and dropped by ear) |
 | Output | output level | does not change the sound |
 | Speaker load | simulated speaker load | on by default |
@@ -297,7 +297,7 @@ At ±80 V the top rises by 61 V and the bottom falls by 79 V.
 
 | | American Clean | British Crunch | British Chime | British Lead | Boutique Crunch | Modern High Gain | American Lead | Boutique Lead |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 220k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 220k, 1.82k ∥ 1 µF, B+ 311 V | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
+| First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 220k, 1.82k ∥ 1 µF, B+ 311 V | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
 | Then | tone stack, Gain | Gain | Gain | Gain (mixer before the pot) | tone stack (from the plate), Gain | Gain (470k ∥ 2.2 nF mixer before the pot) | Gain (470k ∥ 2 nF mixer before the 500k pot) | Gain (mixer before the pot) |
 | Second triode | 100k, 1.5k ∥ 25 µF | 100k, 820 Ω ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 10k unbypassed (cold clipper) | 100k, 1.5k ∥ 0.68 µF | 100k, 1.82k ∥ 1 µF, 470k grid | 100k, 1.8k ∥ 1 µF, 470k grid | 100k, 10k ∥ 0.68 µF (cold but bypassed) |
 | Third triode | — | — | — | 100k, 820 Ω unbypassed, 470k leak | 100k, 820 Ω unbypassed, 470k leak | 22 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 20 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 4.7 nF input, 820 Ω unbypassed, 470k leak |
@@ -374,7 +374,8 @@ The first stage takes the guitar without a coupling capacitor.
   2.2 nF (Fractal Audio's note on the real amp). Drive −4 dB like the Lead: at −1 the power
   amp already saturated at Master 5 and Treble lost effect. Typical values, to be checked on
   the captures.
-- **Lead**: the 2203 schematic. The Gain has the 470k ∥ 470 pF mixer **before** the 1M pot
+- **Lead**: the 2203 schematic. The first plate is 100k, as on Marshall's 1988 drawing (220k until then: too
+  dark and too saturated at every Gain of the captures). The Gain has the 470k ∥ 470 pF mixer **before** the 1M pot
   (470 pF bright): at maximum the bass passes about 3.5 dB below the treble, and the pot
   drives the second stage's grid directly. The second stage, with an unbypassed 10k
   cathode, sits near cutoff at rest (plate at 91% of B+) and cleanly cuts the bottom of the
@@ -461,7 +462,8 @@ The first stage takes the guitar without a coupling capacitor.
   second grid with 499k to ground, then 2.2 nF, 499k into 499k and the last triode (1k). *Red* puts a cold stage
   (10k) before the last one, behind 499k and 499k ∥ 470 pF into 499k: that divider is the
   `Chain::lead_drive` network without a pot. *Clean*: a 220 pF Fender stack on the first plate, a
-  1M Gain, 3.3M ∥ 12 pF into 220k, a third triode and the 50k volume.
+  1M Gain, 3.3M ∥ 12 pF into 220k, a third triode and, through 10 nF, the 50k volume: with the plate
+  that small capacitor cuts the lows below 187 Hz (`Chain::volume_coupling`).
   The switches (`Chain::for_controls`): **Pre EQ** 470 pF or 4.7 nF round the top of Gain (100 or 220 pF on
   clean); **Structure** High halves the second cathode's 4.75k and bypasses it with 2.2 µF; the **Boost** takes away the
   100k ∥ 1 nF that loads the second grid (11 dB in the lows, 10 in the highs), on clean it puts 1M across the 3.3M.
@@ -587,7 +589,7 @@ steeper than the Gain: about −30 dB at noon).
   | Bavarian Lead (hand-traced) | 340 V* | as the 1959 | | | 100 nF, 4.7k | 47 pF across |
 
   \* Estimates: not on the drawing. The Boutique Crunch and the Boutique Lead have no reliable public
-  drawing and keep the 1959's values. On the California Lead the 47 nF across part of the return is left out.
+  drawing and keep the 1959's values.
   Both grids' leaks are 1M as drawn (100k and 150k on the California Lead), **except on the four amps without a
   Master**: 100k there (the Clean's first one stays 1M, or its 1 nF would lose the lows). With 1M their captures go 30
   to 120% further away, while on the American Lead and the Boutique Lead it is a smaller leak that costs 28 to 118%. The
@@ -687,13 +689,10 @@ steeper than the Gain: about −30 dB at noon).
   in the output's own Newton ("Real time"). One sample of delay makes the loop unstable: I tried. β is
   computed from the open-loop gain at rest, so the gain reduction is the design's. The last
   step's tolerance is 0.1 mV plus 10⁻³ of the output, and the error left is about its square.
-- **Presence**: with feedback it reduces the feedback above 2 kHz (by up to 90%). On the
+- **Presence**: a pot in the feedback's network, below. On the
   Chime, which has no feedback, it is the Cut in reverse: 4.7 nF and a 250k audio pot in series between
   the two power grids, solved with them. Wired so that the Cut's travel starts slowly: the captures of
   both channels are 5 to 11% nearer than the other way round.
-  The 5150's is the drawing's network (`Presence::Shunt`): 0.133 µF and a 10k audio pot from the
-  feedback's return point to ground, so the frequency moves with the knob (84 to 285 Hz) and most of
-  the effect is above 5.
 - **Modern High Gain**: 4× 6L6GC, 496 V (measured on one, not on the drawing), 400 Ω and 50 µF to the
   screens, 100 Ω on each, 47 nF coupling, 165 µF reservoir. Feedback 8.6 dB, worked out from 39k
   into 4.7k off the 8 Ω tap and our open-loop gain. Not on the drawing: Raa (2k), idle (18.5 mA, cold
@@ -707,7 +706,7 @@ steeper than the Gain: about −30 dB at noon).
 | Bias | fixed, 18.5 mA per tube | fixed, 35 mA per tube | cathode, 50 Ω and 500 µF |
 | Coupling | 100 nF, 220k | 22 nF, 220k | 100 nF, 220k |
 | Feedback | 12 dB | 8 dB | none |
-| Presence | on the feedback | on the feedback | opens the Cut |
+| Presence | none | on the feedback | opens the Cut |
 
 The Chime's cathode capacitor (500 µF) is chosen for a recovery of about 25 ms, not copied.
 
@@ -722,27 +721,62 @@ CPU: 23 s of audio on the Crunch in 6.4 s, about 3.6 times faster than real time
 core of this machine. The power amp costs about as much as the preamp. With sag and
 speaker: 21 s in 6.7 s.
 
-### Resonance, Depth, Thump, Excursion
+### Presence and Resonance
 
-One circuit under four names (`power::Depth`): a 1M audio pot with 4.7 nF across it, in series
-with the feedback resistor. The capacitor keeps the highs' feedback; below its corner the pot
-takes the lows' away, so they come up. At 0 the control is not there (the default: nothing
-changes for older projects).
+`amp-core/src/feedback.rs`: each amp's own feedback network, solved as a circuit (two trapezoidal
+capacitors), linear within the sample, so it enters the output's Newton at no extra cost. From the output a
+resistor, and on some amps a second one with a capacitor across it, lead to N, under the inverter's tail; from
+there one resistor goes to ground, and beside it the Presence's capacitor and pot. The knobs change
+frequencies as well as amounts, and act on each other. Before, all amps but one had one filter at 2 kHz.
 
-- **Values.** SLO-100: 39k, 4.7 nF, 1M, 10% of it at half travel, loop closed 7 dB below the open
-  one ([ampbooks](https://www.ampbooks.com/mobile/amp-technology/slo-feedback/)). The 5150's drawing
-  has the same 39k and 1M with 6.8 nF, and its loop comes out 8.6 dB. The Small Box has no public schematic:
-  forum posts give 4.7 nF and a 1M pot for Thump, the resistor is assumed.
-- **Excursion** (Bavarian Lead) is a three-position switch on the same knob: 100k from the transformer, then a
-  short (Tight), 220k ∥ 1M (Medium) or 1M (Loose) with 470 pF across. Its corner is high, 3.7 kHz, so it lifts
-  lows and mids together and leaves only the top held.
-- **Range.** Our feedback is fitted to captures (22 dB on two of the three amps), far above the
-  schematic's: taking it away as the network says would lift the lows by up to 19 dB. The depth is
-  scaled so they come up as much as in the original's loop, 6.6 dB at most.
-- **Against captures.** The 1993 5150 published at Resonance 6 has far less low end than the drawing's
-  network gives there (about 9 dB less at 125–160 Hz; Resonance 2–3 fits best). Its speaker load is
-  unknown, and the peak where the loop gain is highest depends on it, so the drawing's values stay. The two SLO captures (Depth 0 and 5) also differ in
-  their low-cut switch, Gain and Master, which hide it.
+| | To N | N to ground | Presence | Lows |
+| --- | --- | --- | --- | --- |
+| British Crunch, Lead (1959, 2203, 1988) | 100k | 4.7k | 0.1 µF, 22k linear | |
+| American Clean (AB763) | 820 | 100 | none | |
+| Boutique Crunch | 100k* | the Presence pot | 5k linear, 0.1 µF from its wiper to ground | |
+| Modern High Gain (5150, 1992) | 39k | 4.7k | 0.133 µF, 10k audio | Resonance: 1M, 5% at noon, 6.8 nF |
+| American Lead (SLO-100, 1996) | 39k | 4.7k | 0.1 µF, 25k linear | Depth: 1M audio, 4.7 nF |
+| Boutique Lead* | 39k | 4.7k | the 2203's | Thump: the SLO's Depth |
+| California Lead (Mark IIC+) | 250k audio* pot + 3.3k + (56k, 5 nF* across) | (3.3k, 47 nF across) + 1.5k | that 250k pot | |
+| Rectified Lead (RF-1F) | 0.1 µF + 47k | 4.7k | 0.1 µF, 25k linear* | |
+| Bavarian Lead (hand-traced) | 100k | 4.75k | 0.1 µF, 25k linear* | Excursion: short, 180k or 1M, 470 pF |
+
+\* Assumed. The Boutique Crunch's pot is on builders' drawings, none of them official; the Boutique Lead has no public
+drawing (forum posts give 4.7 nF and 1M for Thump); the Mark IIC+'s 5 nF is the Mark III's, unreadable on the older
+sheet; tapers with an asterisk are not on the drawings.
+
+- **The inverter's own current** runs through N as well. Its table has a plain resistor there; what the capacitors
+  change is added from the tail's current, one sample late. Without it the Boutique Crunch was 8% off with Presence at 10.
+- **Rectified Lead**: Modern lifts the 47k and leaves the Presence's branch on N; the orange Clean puts a second 47k
+  beside the first. The red channel's own Presence is on its tone stack.
+- **California Lead**: the drawing's resistors, off the 8 Ω tap, and our open-loop gain give 20.5 dB with everything
+  shorted, but the network lets through only 7 dB in the lows, and at noon about 5 in the highs. It replaces a typical 10 dB.
+- **Range.** Two amps have a feedback fitted to captures (22 dB), far above the original's (7 dB): the knobs would
+  lift the output by up to 19 dB. There the network is mixed with a flat path so that the closed loop moves exactly as much as
+  the original's (`FeedbackValues::original_db`). To take out when the amounts are redone.
+
+Against the whole power amp in ngspice with the network as drawn (a DI at Gain and Master 5; Presence 0, 5 and 10,
+Resonance 0 and 6), every octave from 80 Hz to 10 kHz is within 0.2 dB, but a few at Presence 10 or under
+heavy clipping (0.7 dB at worst). The waveforms are 0.2 to 3% off; 6% on the Modern High Gain at Presence 10, all of it
+above 20 kHz, and 6 to 17% on the British Crunch, whose output is a square wave there with edges a few microseconds apart.
+`spice/power_amp_presence.cir` is one of these as a test.
+
+Against the captures (`score`, 102 captures in 36 sets, no knob or circuit value refitted), the mean is 2% nearer:
+
+- **Nearer**: Modern High Gain 2 to 18% on every channel, Boutique Lead 20%, American Lead 11%, Bavarian Lead's
+  red up to 23%, Rectified Lead's Vintage 19%.
+- **Unknown knobs.** California Lead and the Rectified Lead's orange channel looked up to 53% further, but their captures'
+  knobs had been fitted on the old filter. With those knobs refitted the same way on both sides they are level or
+  nearer: orange Clean 9.5 → 9.0 and Vintage 6.9 both times, California Lead level on four captures (−8, −1, +4 and +5%),
+  its rhythm 7.5 → 6.4.
+- **American Clean**: the filter at noon hid 2 to 4 dB of highs that the amp did not have. Its Treble, Bass and Mid then got
+  the curve fitted to its Volume (18% at noon, not an ideal 10%) and `drive_db` came down 3 dB, what the pots pass more.
+  All five captures are nearer than before the change, by 3 to 17%. The other Fender-style stacks keep 10%: with 18%
+  the Bavarian Lead's clean was 34% further.
+- **Bavarian Lead's blue and clean** were 7 to 8% further on the captures whose Presence or switches nobody published.
+- **What the old filter hid.** Two of the losses were errors of the preamp, found on the drawings: the British Lead's first
+  plate (100k, not 220k) and the capacitor into the Bavarian Lead's clean volume (10 nF, missing). With both the
+  two channels are nearer than before this change (benchmark, worst capture: tone 49 → 51 and 19 → 31).
 
 ## Power supply and speaker
 
@@ -1353,9 +1387,9 @@ does not click. It runs at the oversampled rate: no bilinear warping in the audi
 | --- | --- | --- | --- |
 | Reference | Twin Reverb AB763 | 1959 Super Lead | AC30 Top Boost |
 | Slope | 100k | 33k | 100k |
-| Treble | 250 pF, 250k log | 470 pF, 220k lin | 50 pF, 1M audio (18% at noon) |
-| Bass | 100 nF, 250k log | 22 nF, 1M log | 22 nF, 1M log |
-| Mid | 47 nF, 10k log | 22 nF, 25k log | 22 nF, fixed 10k (20k lin at noon) |
+| Treble | 250 pF, 250k audio (18% at noon) | 470 pF, 220k lin | 50 pF, 1M audio (18% at noon) |
+| Bass | 100 nF, 250k audio | 22 nF, 1M log | 22 nF, 1M log |
+| Mid | 47 nF, 10k audio | 22 nF, 25k log | 22 nF, fixed 10k (20k lin at noon) |
 | Driven by | first triode's plate (38k) | cathode follower (1k, ideal for now) | cathode follower (1k, ideal for now) |
 | Position | between the two stages | after the two stages | after the two stages |
 
@@ -1495,7 +1529,8 @@ background, like Chain or Esc, returns to the chain; ‹ › (or the arrow keys)
 block. The mini-map in the top bar shows where you are and leads to the other blocks.
 
 **Faces.** Each module is drawn schematically, white lines on black, with a single accent
-colour (amber) for the lights and for the value being changed. Each face has its own size
+colour (amber) for the lights and for the value being changed. A knob's or fader's value takes the place
+of its name only while it is changed and for a second after (a click shows it too); its hint opens above it. Each face has its own size
 and all use the same scale, so the modules stay in proportion: the pedal is tall and
 narrow, the amp is a wide, low **head** (handle, grille cloth with the nameplate that picks
 the model, panel with input, a row of knobs and a light), the cabinet a square 4×12 with a
@@ -1844,13 +1879,35 @@ were fitted to and are compared with.
   In phase as they are, they fold back to mono without a comb. A mono block ignores the pans and its
   panel hides them.
 - **Speaker drive** (`amp_core::cone`, on by default): the speaker being pushed, in front of the linear
-  part. The excursion (a low-pass at the resonance) weakens the force on the coil, so the lows flatten
-  and squeeze what plays on top; the band in breakup (1 to 5 kHz) is rounded; the coil heats up (0.7 s,
-  at most 3.5 dB). Harmonics are strong at the resonance and fall fast above, as measured on a
-  Vintage 30 (Yeh, Bank and Karjalainen, DAFx-08); the amounts are estimates. The automatic
-  levels hide how loud an amp really is, so **Drive** says it (24 dB from 0 to 10); fewer speakers, or
-  of less rated power, give in sooner. Level is matched at the playing level: at 5 the loudness moves by
-  under 1 dB, and at 9 the crest of three amps on a DI falls by up to 2 dB.
+  part. It is the circuit of `SimCab::load` (coil, cone, box) run on the amp's real volts, with the force on
+  the coil, the suspension and the inductance changing as the cone moves, a coil that heats up (2.5 s, 180 K
+  at rated power) and paper that bends between 0.7 and 5 kHz. It gives the voltage that would move an ideal
+  speaker the same way (Klippel's equivalent input distortion), so at low level it changes nothing, and the
+  impulse response after it stays the measured one.
+  - **Real volts**: `level_db` and Output hide how loud an amp is, so `Rig` tells each Cab the volts of the amp
+    before it (`Amp::speaker_volts`), and at **Drive** 5 the cone takes exactly those, shared among the
+    box's speakers. Drive adds or takes up to 12 dB. Two amps into one Cab: the first's volts. No amp, or a NAM
+    capture: 15 W at the playing level. At Master 5 a DI gives, in V²/8 Ω, 0.1 to 5 W on most high-gain
+    channels, 7 on the Twin, 26 on the Top Boost, 186 on the Plexi: the first hardly push it.
+  - **Loudness**: matched at the playing level from a table worked out when it is built, so an amp keeps its
+    volume at noon within about 1 dB; from there Master compresses as the speaker does.
+  - **Against the measurement** (Klippel, "Physical and Perceptual Evaluation of Electric Guitar Loudspeakers",
+    one 12-inch speaker; its own curves and constants, 25 V RMS):
+
+    | | Measured | Model |
+    | --- | --- | --- |
+    | Second and third harmonic at the resonance | −17, −14 dB | −14, −12 dB |
+    | Harmonics at 100 Hz | −26 dB | −23 dB |
+    | at 200 Hz | −35 dB | −39 dB |
+    | at 1 and 2 kHz (between the cone's own peaks) | −32, −26 dB | −32, −30 dB |
+    | Multi-tone, products under the tones, 50 to 300 Hz | 10 to 18 dB | 14 to 16 dB |
+    | the same, above 300 Hz | 25 to 30 dB | 31 to 39 dB |
+    | Guitar at 60 V peak: what is not linear | about −20 dB | −24 to −28 dB |
+
+    The first three rows come out of the measured curves with nothing fitted; the paper is fitted on the
+    fourth. The highs stay cleaner than measured: the peaks of single cone modes (up to −5 dB at 690 Hz) and
+    the inductance's change with current are not in it. The other speakers take the same curves over
+    millimetres, with their own mass, suspension, force and rated power: nobody publishes theirs.
 - **Wood and floor** (`SimCab::add_body`, off by default): four panel notes of the box ring along (130 to
   385 Hz in a 4x12, higher in a smaller box, 60 dB down in 70 ms, half as loud with an open back), and the
   sound comes back once from the floor, dull, later and quieter the higher the speaker and the closer
@@ -1882,7 +1939,7 @@ were fitted to and are compared with.
 | Neo 100 (Jensen Tornado Special Edition) | fitted on a closed 1x12, one microphone, checked on two others; resonance, `vas` and power from the datasheet |
 | Ripple of the speakers with known microphone places | fitted on one cone each, and how it changes with the place on all of them (`docs/CALIBRATION.md`) |
 | Ripple of the Alnico 15 | estimate: as deep as the measured ones, at made-up notes |
-| Speaker drive | estimates, except the shape over frequency and the rated powers |
+| Speaker drive | one measured guitar speaker's curves (Klippel); motors as in "Power supply and speaker", rated powers from the makers; the heating is an estimate |
 | Wood and floor | estimates, except the floor's delay and level (geometry) |
 | Box volumes, smaller boxes, semi-open back | estimates |
 
@@ -2071,7 +2128,7 @@ Fixed names because the website always downloads from `releases/latest/download/
 Release with the **Pre-release** box. The workflow refuses a suffix without the box and the
 box without a suffix. GitHub marks it as a pre-release: `releases/latest`, and so the
 website and `install.sh --release`, stay on the latest stable version; the pre-release is
-downloaded from the Releases page. If GitHub's macOS runners do not start (the job stays
+downloaded from the site's releases page. If GitHub's macOS runners do not start (the job stays
 queued and gets cancelled), a pre-release can be published with the **Windows only** box: no
 Mac build, only the Windows zip and a line in the notes pointing to `install.sh` on main. A
 stable version always ships for both systems. For a build without a release, just run the
@@ -2104,7 +2161,11 @@ require touching it. The screenshot `site/rack.png` comes from the
 `WINIT_X11_SCALE_FACTOR=1.45` (under Xvfb `import -window root` is enough), cropped to the
 chain (the pointer away from it). `site/guide.html` is the guide for players (how the chain works, the levels, what each
 style emulates, in generic terms without brands): it is updated in the same PR as every
-change you can see or hear. The two pages share `style.css`.
+change you can see or hear. `site/releases.html` lists every
+release with its notes and direct downloads, pre-releases included and marked Beta, read from the same
+API when the page opens: nobody has to go to GitHub, and publishing needs no change here. `site/media.html`
+lists published videos and demos, newest first, as links: an embedded player would set cookies before
+consent. The pages share `style.css`, and the home and the releases page share `releases.js`.
 For search engines: titles and texts target "free guitar amp sim" and its long-tail variants;
 `site/sitemap.xml` lists the indexable pages (add new ones); `site/og.png` is the link preview.
 `stats.html` stays out with its `noindex` tag, not in `robots.txt`, which would hide the tag.
@@ -2119,7 +2180,8 @@ redirect changes (the answer needs `tag_name`, `prerelease`, `html_url` and `bod
 `curl` runs as a child process: a thread of ours could outlive the plugin's unloading and crash the
 host, and an HTTP crate would bring TLS into the build. The answer, the time and the two choices (check
 at all, include pre-releases; on and off by default) are in `Music/Oxidize Amps/updates.json`, shared
-by the plugin and the app. The dot on the gear is white; red and amber stay for the audio and win over it.
+by the plugin and the app. **Download** opens the site's releases page. The dot on
+the gear is white; red and amber stay for the audio and win over it.
 
 ## Plan
 

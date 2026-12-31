@@ -17,8 +17,8 @@ mod scale {
     pub const RESPONSE: f64 = 3.01;
     pub const LOUD_RESPONSE: f64 = 2.46;
     pub const DI_TIMBRE: f64 = 1.83;
-    pub const HARMONICS: f64 = 7.18;
-    pub const IMD: f64 = 4.52;
+    pub const HARMONICS: f64 = 5.57;
+    pub const IMD: f64 = 4.20;
     pub const COMPRESSION: f64 = 4.54;
     pub const PLUCK: f64 = 0.84;
     pub const MUTE: f64 = 2.38;
@@ -27,13 +27,13 @@ mod scale {
 }
 
 /// 100 is identical; 50 is as near as the same amp at another setting.
-fn vote(ratios: &[Option<f64>]) -> f64 {
+pub fn vote(ratios: &[Option<f64>]) -> f64 {
     let known: Vec<f64> = ratios.iter().copied().flatten().collect();
     100.0 * 0.5f64.powf(known.iter().sum::<f64>() / known.len() as f64)
 }
 
 /// Tone, distortion and dynamics votes of one capture.
-fn against_original(m: &Measure) -> [f64; 3] {
+pub fn against_original(m: &Measure) -> [f64; 3] {
     let p = &m.probe;
     [
         vote(&[
@@ -57,7 +57,7 @@ fn against_original(m: &Measure) -> [f64; 3] {
 
 /// Aliasing, loudness and CPU votes: 50 is the limit of `tests/aliasing.rs`, of the loudness rule
 /// and of half the time a block has.
-fn in_itself(margin_db: f64, off_db: f64, cpu_percent: f64) -> [f64; 3] {
+pub fn in_itself(margin_db: f64, off_db: f64, cpu_percent: f64) -> [f64; 3] {
     [
         50.0 + 50.0 * margin_db / 40.0,
         100.0 - 100.0 * off_db.abs(),
@@ -82,13 +82,13 @@ fn lowest(votes: impl IntoIterator<Item = f64>) -> Option<f64> {
     votes.into_iter().reduce(f64::min)
 }
 
-/// Worst of each vote, for the rows that have them.
-fn worst(rows: impl Iterator<Item = [f64; 3]>) -> Option<[f64; 3]> {
-    rows.reduce(|a, b| std::array::from_fn(|i| a[i].min(b[i])))
+/// Worst of each vote, over the rows that have it.
+fn worst(rows: &[&Row]) -> Votes {
+    std::array::from_fn(|i| lowest(rows.iter().filter_map(|r| r.votes[i])))
 }
 
 /// `f` of every item, on every core.
-fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let next = AtomicUsize::new(0);
     let mut done: Vec<(usize, R)> = std::thread::scope(|s| {
@@ -112,43 +112,38 @@ fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R>
     done.into_iter().map(|d| d.1).collect()
 }
 
-/// One line of the report and of `--save`: a capture, a channel or an amp.
-struct Row {
-    name: String,
-    /// Tone, distortion, dynamics.
-    original: Option<[f64; 3]>,
-    /// Aliasing, level, CPU.
-    own: Option<[f64; 3]>,
+/// Three votes against the original, then three in itself; `None` where nothing measures it.
+pub type Votes = [Option<f64>; 6];
+
+/// One line of the report and of `--save`: a capture, a channel, an amp or an effect.
+pub struct Row {
+    pub name: String,
+    pub votes: Votes,
 }
 
-const HEADS: [&str; 6] = ["tone", "dist", "dyn", "alias", "level", "cpu"];
+/// The names of the votes.
+pub type Heads = [&'static str; 6];
+const HEADS: Heads = ["tone", "dist", "dyn", "alias", "level", "cpu"];
 
 impl Row {
-    fn votes(&self) -> [Option<f64>; 6] {
-        std::array::from_fn(|i| match i {
-            0..3 => self.original.map(|v| v[i]),
-            _ => self.own.map(|v| v[i - 3]),
-        })
-    }
-
     fn print(&self) {
         let cell = |v: Option<f64>| v.map_or("-".to_string(), |v| format!("{v:.1}"));
         print!("{:<40}", self.name);
-        for (votes, all) in [(self.original, &HEADS[..3]), (self.own, &HEADS[3..])] {
-            for i in 0..all.len() {
-                print!("{:>7}", cell(votes.map(|v| v[i])));
+        for votes in self.votes.chunks(3) {
+            for v in votes {
+                print!("{:>7}", cell(*v));
             }
-            print!(" |{:>6}  ", cell(votes.and_then(lowest)));
+            print!(" |{:>6}  ", cell(lowest(votes.iter().copied().flatten())));
         }
         println!();
     }
 }
 
 /// `--save`'s lines: name, vote, value.
-fn tsv(rows: &[Row]) -> String {
+fn tsv(heads: &Heads, rows: &[Row]) -> String {
     let mut s = String::new();
     for row in rows {
-        for (head, vote) in HEADS.iter().zip(row.votes()) {
+        for (head, vote) in heads.iter().zip(row.votes) {
             if let Some(v) = vote {
                 s += &format!("{}\t{head}\t{v:.2}\n", row.name);
             }
@@ -183,10 +178,7 @@ pub fn run(
     baseline: Option<&Path>,
 ) -> Result<()> {
     ensure!(di.iter().any(|v| *v != 0.0), "the DI is silent");
-    let old = baseline
-        .map(|p| std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display())))
-        .transpose()?;
-
+    let old = read_baseline(baseline)?;
     let captures: Vec<_> = sets
         .iter()
         .flat_map(|(name, set)| set.captures.iter().map(move |c| (name, set, c)))
@@ -208,8 +200,7 @@ pub fn run(
         against.push((set.setup.archetype, set.setup.channel, votes));
         rows.push(Row {
             name: format!("{name}/{}", c.name),
-            original: Some(votes),
-            own: None,
+            votes: all(Some(votes), None),
         });
     }
 
@@ -227,39 +218,56 @@ pub fn run(
     // The timing runs alone, or the other threads would slow it down.
     let mut by_channel = Vec::new();
     for (&(a, c), (margin, off)) in channels.iter().zip(own) {
+        let its = against.iter().filter(|x| (x.0, x.1) == (a, c)).map(|x| x.2);
+        let original = its.reduce(|a, b| std::array::from_fn(|i| a[i].min(b[i])));
+        let own = in_itself(margin, off, bench::worst_percent(a, c, di, rate));
         by_channel.push(Row {
             name: format!("{a:?} {c:?}"),
-            original: worst(against.iter().filter(|x| (x.0, x.1) == (a, c)).map(|x| x.2)),
-            own: Some(in_itself(margin, off, bench::worst_percent(a, c, di, rate))),
+            votes: all(original, Some(own)),
         });
     }
     let amps = Archetype::ALL.map(|a| {
-        let its = || {
-            channels
-                .iter()
-                .zip(&by_channel)
-                .filter(move |((of, _), _)| *of == a)
-                .map(|(_, row)| row)
-        };
+        let its: Vec<&Row> = channels
+            .iter()
+            .zip(&by_channel)
+            .filter(|((of, _), _)| *of == a)
+            .map(|(_, row)| row)
+            .collect();
         Row {
             name: format!("{a:?}"),
-            original: worst(its().filter_map(|r| r.original)),
-            own: worst(its().filter_map(|r| r.own)),
+            votes: worst(&its),
         }
     });
     rows.extend(by_channel);
     rows.extend(amps);
+    report(&HEADS, &rows, save, old.as_deref())
+}
 
+fn all(original: Option<[f64; 3]>, own: Option<[f64; 3]>) -> Votes {
+    std::array::from_fn(|i| match i {
+        0..3 => original.map(|v| v[i]),
+        _ => own.map(|v| v[i - 3]),
+    })
+}
+
+/// Read before measuring: a wrong path must not cost a whole run.
+pub fn read_baseline(path: Option<&Path>) -> Result<Option<String>> {
+    path.map(|p| std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display())))
+        .transpose()
+}
+
+/// Print the rows, and what moved since `old`, a previous `--save`; write them to `save`.
+pub fn report(heads: &Heads, rows: &[Row], save: Option<&Path>, old: Option<&str>) -> Result<()> {
     print!("{:<40}", "");
-    for (i, head) in HEADS.iter().enumerate() {
+    for (i, head) in heads.iter().enumerate() {
         print!("{head:>7}{}", if i % 3 == 2 { " |  vote  " } else { "" });
     }
     println!();
     rows.iter().for_each(Row::print);
-    let new = tsv(&rows);
+    let new = tsv(heads, rows);
     if let Some(old) = old {
         println!("\nvotes that moved by 0.5 or more:");
-        changes(&old, &new).iter().for_each(|l| println!("{l}"));
+        changes(old, &new).iter().for_each(|l| println!("{l}"));
     }
     if let Some(path) = save {
         std::fs::write(path, new).with_context(|| format!("writing {}", path.display()))?;
@@ -285,10 +293,9 @@ mod tests {
     fn a_saved_run_shows_what_moved() {
         let row = |tone| Row {
             name: "BritishLead Main".into(),
-            original: Some([tone, 35.0, 60.0]),
-            own: None,
+            votes: all(Some([tone, 35.0, 60.0]), None),
         };
-        let moved = changes(&tsv(&[row(38.0)]), &tsv(&[row(41.0)]));
+        let moved = changes(&tsv(&HEADS, &[row(38.0)]), &tsv(&HEADS, &[row(41.0)]));
         assert_eq!(moved.len(), 1);
         assert!(moved[0].starts_with("BritishLead Main tone") && moved[0].ends_with("(+3.0)"));
     }

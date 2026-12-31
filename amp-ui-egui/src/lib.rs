@@ -92,6 +92,8 @@ use theme::{ACCENT, BLACK, BORDER, DIM, FAINT, GREY, WHITE};
 
 /// Knob turn: -135° to +135° from the top.
 const SWEEP: f32 = 270.0;
+/// How long a knob's value stays in place of its name after a change, in seconds.
+const VALUE_TIME: f64 = 1.0;
 /// Pixels of vertical drag for the whole range; Shift is four times finer.
 const DRAG_RANGE: f32 = 160.0;
 
@@ -289,6 +291,28 @@ fn caption(d: &Draw, xf: Xf, rect: Rect, label: &str, value: Option<String>, ink
     };
 }
 
+/// Whether a control's value shows in place of its name: while it is changed and for
+/// [`VALUE_TIME`] after. Its hint opens above it, clear of the names, and only at rest.
+fn shows_value(ui: &Ui, response: &Response, hint: &str) -> bool {
+    let now = ui.input(|i| i.time);
+    let id = response.id.with("changed");
+    if response.dragged() || response.clicked() || response.double_clicked() {
+        ui.data_mut(|d| d.insert_temp(id, now));
+    }
+    let left = ui
+        .data(|d| d.get_temp::<f64>(id))
+        .map_or(0.0, |at| at + VALUE_TIME - now);
+    if left > 0.0 {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(left));
+        return true;
+    }
+    let mut tip = egui::Tooltip::for_enabled(response);
+    tip.popup = tip.popup.align(egui::RectAlign::TOP);
+    tip.show(|ui| ui.label(hint));
+    false
+}
+
 fn gesture(host: &mut dyn Host, binding: Binding, value: f32) {
     host.begin(binding);
     host.set(binding, value);
@@ -303,6 +327,7 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
     let response = interact(ui, d, rect.expand(xf.s(6.0)), id, Sense::click_and_drag());
     let mut shown = control.shown(host.value(binding));
     let mut busy = false;
+    let mut changing = false;
     if let Some(response) = &response {
         if response.drag_started() {
             host.begin(binding);
@@ -325,6 +350,11 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
             shown = control.shown(default);
         }
         busy = response.dragged() || response.hovered();
+        changing = shows_value(
+            ui,
+            response,
+            "Drag up or down (Shift: finer). Double-click: back to default.",
+        );
     }
 
     let (main, minor) = (WHITE, GREY);
@@ -348,11 +378,8 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
         [c, at(angle(shown), r - xf.s(4.0))],
         Stroke::new(xf.s(2.0), main),
     );
-    let value = busy.then(|| binding.scale().format(control.stored(shown)));
+    let value = changing.then(|| binding.scale().format(control.stored(shown)));
     caption(d, xf, rect, control.label, value, main);
-    if let Some(response) = response {
-        response.on_hover_text("Drag up or down (Shift: finer). Double-click: back to default.");
-    }
 }
 
 /// A vertical fader: the thumb goes where the pointer is, a double click brings it back.
@@ -364,6 +391,7 @@ fn slider(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
     let response = interact(ui, d, rect.expand(xf.s(4.0)), id, Sense::click_and_drag());
     let mut shown = control.shown(host.value(binding));
     let mut busy = false;
+    let mut changing = false;
     // The thumb's centre travels over the track, which stops half a thumb short of each end.
     let thumb = xf.s(5.0);
     let (top, bottom) = (rect.top() + thumb, rect.bottom() - thumb);
@@ -386,6 +414,7 @@ fn slider(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
             shown = control.shown(default);
         }
         busy = response.dragged() || response.hovered();
+        changing = shows_value(ui, response, "Drag up or down. Double-click: back to 0 dB.");
     }
     let p = &d.p;
     let x = rect.center().x;
@@ -414,11 +443,8 @@ fn slider(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
         Stroke::new(xf.s(1.5), ring),
         egui::StrokeKind::Inside,
     );
-    let value = busy.then(|| binding.scale().format(control.stored(shown)));
+    let value = changing.then(|| binding.scale().format(control.stored(shown)));
     caption(d, xf, rect, control.label, value, main);
-    if let Some(response) = response {
-        response.on_hover_text("Drag up or down. Double-click: back to 0 dB.");
-    }
 }
 
 fn toggle(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
@@ -900,4 +926,46 @@ pub fn meter(ui: &mut Ui, level_db: f32, size: Vec2) -> Response {
         text_ink,
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+
+    #[test]
+    fn a_value_shows_while_it_changes_and_then_gives_the_name_back() {
+        let ctx = egui::Context::default();
+        let frame = |time: f64, x: f32, button: Option<bool>| {
+            let pos = pos2(x, 20.0);
+            let mut events = vec![Event::PointerMoved(pos)];
+            events.extend(button.map(|pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }));
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 100.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut shown = false;
+            let mut output = ctx.run_ui(input, |ui| {
+                let rect = Rect::from_min_size(Pos2::ZERO, vec2(100.0, 40.0));
+                let response = ui.interact(rect, Id::unique("knob"), Sense::click_and_drag());
+                shown = shows_value(ui, &response, "hint");
+            });
+            output.textures_delta.clear();
+            shown
+        };
+        frame(0.0, 20.0, None);
+        assert!(!frame(0.1, 20.0, None), "only under the pointer");
+        frame(0.2, 20.0, Some(true));
+        assert!(frame(0.3, 60.0, None), "dragged");
+        frame(0.4, 60.0, Some(false));
+        assert!(frame(1.0, 150.0, None), "just released");
+        assert!(!frame(1.6, 150.0, None), "at rest again");
+    }
 }
