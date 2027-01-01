@@ -956,15 +956,31 @@ These are separate from the values the sound is fitted with. "Stand-in" is a sim
 | Own load | Styles | Resonance | Peak |
 | --- | --- | --- | --- |
 | `GREEN_4X12` | British Crunch, British Lead, Boutique Crunch | 109 Hz | 24 Ω |
-| `V30_4X12` | Boutique Lead | 106 Hz | 30 Ω |
+| `V30_4X12` | Boutique Lead, Rectified Lead, Modern High Gain | 106 Hz | 30 Ω |
 | `C12N_2X12` (open) | American Clean | 97 Hz | 31 Ω |
-| `CLOSED_4X12`, generic | Modern High Gain, American Lead, Rectified Lead, Bavarian Lead | 118 Hz | 21 Ω |
+| `CLOSED_4X12`, generic | American Lead, Bavarian Lead | 118 Hz | 21 Ω |
 | `OPEN_BACK`, generic | British Chime, California Lead | 100 Hz | 41 Ω |
 
 The two generic ones are the older curves with the simple coil. Captures of those amps, on loads nobody
-describes, are nearer with them or do not tell: with its own cabinet's curve the Chime goes 14 % further, and one
-channel of the Rectified Lead 13 % (another 5 % nearer). The Clean's two sources disagree, by 2 % each way. In front of a
-Cab block every amp gets the real curves.
+describes, are nearer with them or do not tell: with its own cabinet's curve the Chime goes 14 % further, and the American
+Lead's tone 0.1 to 0.2 dB. The Clean's two sources disagree, by 2 % each way.
+The Rectified Lead and the Modern High Gain had the generic one until January 2027: 2 to 3 dB too much at 160 to 450 Hz and too
+little at 1.3 to 2.5 kHz with the loop open, where the output follows the load. With the Vintage 30 box, the Rectified Lead's own,
+its eleven captures are all nearer (mean tone distance on the guitar 1.00 → 0.75 dB, unpublished tone knobs fitted the same
+way on both sides). Votes (tone / distortion / dynamics):
+
+| Set | Before | After |
+| --- | --- | --- |
+| Rectified Lead, Modern | 53 / 57 / 64 | 62 / 57 / 64 |
+| Rectified Lead, Vintage | 62 / 57 / 72 | 69 / 58 / 73 |
+| Rectified Lead, orange Vintage | 66 / 72 / 83 | 74 / 72 / 82 |
+| Rectified Lead, orange Clean | 68 / 60 / 63 | 68 / 61 / 63 |
+| Modern High Gain, 1992 6505 lead | 34 / 47 / 42 | 44 / 52 / 42 |
+| Modern High Gain, crunch | 38 / 44 / 49 | 45 / 45 / 48 |
+| Modern High Gain, clean | 31 / 53 / 70 | 44 / 53 / 72 |
+| Mean | 50 / 56 / 63 | 58 / 57 / 63 |
+
+In front of a Cab block every amp gets the real curves.
 
 The load moves the loudness at noon, as on a real amp: at most 1.8 dB between an amp's own and the
 Cab block's (Rectified Lead), 1.6 on British Chime, about 1 dB or less on most. `level_db` puts the middle of
