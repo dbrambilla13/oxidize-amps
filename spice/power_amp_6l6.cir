@@ -29,7 +29,7 @@ rlk uu tt 1000000.0
 rsp uu gi 120000.0
 rbias kp tt 470.0
 rt tt f 22000.0
-rg2 gn tt 100000.0
+rg2 gn tt 1000000.0
 cg2 gn f 1e-07
 b_bi bi 0 v = 450.0*(1+v(dr)/450)
 rinv bi pinv 82000.0

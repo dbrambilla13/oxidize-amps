@@ -156,11 +156,11 @@ of the neck), host at 48 kHz:
 
 | Amp | 96 kHz | 192 kHz | 384 kHz | Hybrid | `Chain::fast` |
 | --- | --- | --- | --- | --- | --- |
-| Top Boost 30 | −56 dB | −75 dB | −94 dB | −75 dB | second triode to power amp |
-| Blackface Twin | −61 dB | −75 dB | −77 dB | −75 dB | power amp |
-| Plexi 59 | −39 dB | −53 dB | −71 dB | −50 dB | power amp |
+| Top Boost 30 | −44 dB | −50 dB | −58 dB | −50 dB | second triode to power amp |
+| Blackface Twin | −86 dB | −102 dB | −111 dB | −101 dB | power amp |
+| Plexi 59 | −38 dB | −54 dB | −65 dB | −52 dB | power amp |
 | Brit 800 | −46 dB | −61 dB | −76 dB | −61 dB | third triode to power amp |
-| Wreck Express | −44 dB | −63 dB | −74 dB | −63 dB | third triode to power amp |
+| Wreck Express | −33 dB | −47 dB | −59 dB | −47 dB | third triode to power amp |
 | Lead 6160 | −35 dB | −49 dB | −61 dB | −46 dB | fourth to sixth triode |
 | Solo 100 | −36 dB | −48 dB | −59 dB | −48 dB | third triode to tone stack |
 | Little Box | −38 dB | −51 dB | −62 dB | −51 dB | third triode to tone stack |
@@ -183,11 +183,18 @@ and −63 dB at 192 (Blue). Effects are not oversampled and need not be: far fro
 less than −50 dB at every host rate; the worst are the chorus and the detune at 44.1 kHz (−54 dB on a
 4190 Hz note), from reading between samples.
 
-The rebuilt Lead 6160 has more gain before its last clippers than any other amp and was over the
-limits (−28, −40 and −55 dB). `Chain::double_last` runs its fifth and sixth triodes at twice the rate
-around them with every choice: 23% more CPU for the amp. Its rhythm channel does without.
-So does the Double Recto's last triode, with the follower and the stack: solved as one circuit it clips
-harder, and went 1 dB over at 96 kHz. Its Clean does without.
+`Chain::doubled` runs some stages at twice the rate around them, with every choice, on the amps that were over the
+limits:
+- The rebuilt Lead 6160 has more gain before its last clippers than any other amp (−28, −40 and −55 dB): its fifth and
+  sixth triodes, 23% more CPU for the amp. Its rhythm channel does without.
+- The Double Recto's last triode, with the follower and the stack: solved as one circuit it clips harder, and went 1 dB over
+  at 96 kHz. Its Clean does without.
+- The Wreck Express and the Top Boost clip in the power amp, hard since it gets the original's volts ("Calibration at
+  noon"): −24 and −28 dB at 96 kHz. Their power amp, 60 to 70% more CPU for the amp; the worst block goes from 28 to 42% of a
+  64-sample buffer at 48 kHz on the first and from 23 to 35% on the second, where the heaviest amps take 43 to 57%.
+
+The test listens after half a second of the note: a power amp in grid current takes that long to find its bias, and the
+drift, which is the circuit's own, would count as stray.
 
 **Hybrid** runs each amp at 96 kHz and only the stages that alias, `Chain::fast`, at 192: another 2×
 half-band pair around them, sample by sample (`Doubler`), so the power supply's sag still reaches
@@ -592,12 +599,10 @@ steeper than the Gain: about −30 dB at noon).
 
   \* Estimates: not on the drawing. The Boutique Crunch and the Boutique Lead have no reliable public
   drawing and keep the 1959's values.
-  Both grids' leaks are 1M as drawn (100k and 150k on the California Lead), **except on the four amps without a
-  Master**: 100k there (the Clean's first one stays 1M, or its 1 nF would lose the lows). With 1M their captures go 30
-  to 120% further away, while on the American Lead and the Boutique Lead it is a smaller leak that costs 28 to 118%. The
-  difference is `drive_db`: fitted, on those four it asks the inverter for hundreds of volts at Master 10 (up to
-  1000 on the Crunch), where no preamp gives a hundred, and that charges the capacitors far too much. For the same
-  reason the grid current is worked out for at most ±100 V of source. To take out when Master and `drive_db` are redone.
+  Both grids' leaks are 1M as drawn (100k and 150k on the California Lead). Until January 2027 the four amps without a
+  Master had 100k: judged at Master 10, where nobody plays them, they asked the inverter for hundreds of volts, and 1M
+  charged the capacitors far too much. With the original's volts that reason is gone. The grid current is still worked
+  out for at most ±100 V of source.
 
   Against the whole power amp in ngspice, each with the values above and the tubes' strays (0.05 s of a DI, Gain and
   Master 5, and Gain 10 on the amps without a Master): **0.2 to 1.5% off on every amp**. The inverter as it was, with one set of
@@ -605,7 +610,7 @@ steeper than the Gain: about −30 dB at noon).
   up to 8% off (the Clean 43%, driven with 800 V), but their Master does not move from noon.
   Two loud notes held together, the hardest case for the capacitors: under 2% on ten amps, 10% on the Crunch with Gain
   at 10 (4% with its leaks as drawn: the table does not know what 100k draws from the tail).
-  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (5.9 and 1.6% on hard hits into clipping, on a supply that sags).
+  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (7.3 and 1.2% on hard hits into clipping, on a supply that sags; on the 6L6s the table charges the second grid's capacitor 15% short).
   `spice/phase_inverter.cir` checks the pair alone at rest within 0.01 V, `spice/phase_inverter_sweep.cir` its curve within 0.1 V from
   −40 to +40 V of input.
 
@@ -968,9 +973,13 @@ the range at the target, so no load is more than 0.9 dB away; `amp-cli level` pr
 A real amp on four loads (Lummerland Express, TONE3000 50720; 0.1 V sines against its resistor) rises by
 3.6 dB at 100 Hz on a speaker, 6.8 dB at 100 Hz and 7.8 dB at 130 Hz on two reactive loads, and by 2 to
 3.5 dB at 5–8 kHz. The Boutique Crunch here gives 5 dB in the lows on a closed 4x12, but still 6 to 7 dB
-at 5–8 kHz. Measured coils rise as much as ours there, so that gap is not the speaker's, and the output
-transformer's leakage, once suspected, moves it by less than 0.1 dB: still open. Nor are Modern High Gain's lows, 10 to 14 dB over the
-captures at 125 Hz: the curve moves them by about 0.5 dB (step 6, its Resonance pot).
+at 5–8 kHz. Measured coils rise as much as ours there, and the output transformer's leakage moves it by less than 0.1 dB.
+It is that comparison, not the amps (January 2027): its Presence is unknown, and at 0 ours gives 4.7 dB at 5 kHz instead
+of 6.1. Over every capture the median excess is 0.3, 0.8, 1.1 and 1.9 dB at 2.5, 3.6, 5.1 and 7.2 kHz; those made on a real
+4x12 are within 0.5 dB, and it is the ones made into load boxes that lack highs. A Fryette Power Load or PS-2A answers
+almost like a resistor: without our loudspeaker's load the tone distance falls on all four sets made with one (3.3 → 1.8 dB,
+1.74 → 1.70, 4.2 → 2.0 and 2.2 → 1.4), so their manifests say `speaker-load off`. Still open: Modern High Gain's lows, 10 to 14 dB over the
+captures at 125 Hz; the curve moves them by about 0.5 dB (step 6, its Resonance pot).
 
 A tall, narrow peak swells the fundamental of palm mutes for about 10 ms after the hit and softens the
 attack: the Crunch once had an open combo's 41 Ω, and lost it when the resonance alone was switched off.
@@ -988,21 +997,38 @@ Each chain has two more values, chosen by measuring and not copied: `drive_db` b
 Master and the power amp, for how hard the power amp works with everything at noon, and
 `level_db` on the output, for a similar loudness across the three styles.
 
-| | American Clean | British Crunch | British Chime | British Lead |
-| --- | --- | --- | --- | --- |
-| `drive_db` | +17 dB | +19 dB | −26 dB | −4 dB |
-| `level_db` | +14.8 dB | −6.3 dB | −4.8 dB | −1.5 dB |
-| At noon (Wright DI) | clean, 9–10 dB of headroom | the power amp compresses | breaks up | distorts in the preamp |
+**The amps without a Master** (American Clean, British Crunch, British Chime with its normal channel, Boutique Crunch):
+`drive_db` is not chosen, it gives the phase inverter the original's volts (test
+`an_amp_without_a_master_gives_its_phase_inverter_the_original_volts`). The app holds their Master at noon
+(`Controls::without_absent_knobs`), which takes 30.3 dB, and a stack at the end of the chain is normalised to its level at
+500 Hz at noon. `drive_db` undoes both, less 6 dB where two equal resistors join the channels at the inverter:
 
-**Crunch, why +22 dB**: fitted to the Plexi "Driven" NAM profile with the automatic fit
-(tone, dynamics over time and crest factor). The NAM distorts mostly in the power amp: with
-the old +4 dB the optimizer took the Master to 10 and still asked for about 12 dB more push
-and 5 dB less in the preamp. With +22 dB the NAM's sound arrives at Master 9 (Input
-−1.6 dB, Gain 8, Bass 0, Mid 8, Treble 8, Presence 0); Master 10 leaves 6 dB of margin
-beyond. The distance in dynamics falls from 3.8 to 1.2 dB, the tone distance rises from
-0.67 to 1.0 dB for about 1.5 dB more treble, which does not come from the feedback (the fit
-left it at 8 dB). The bloat measurements below predate this fit. It is +19 dB since the feedback is the drawing's 5 dB:
-the closed loop gains 3 dB more, and the tubes are pushed as before.
+| | Master held | Stack | Mixer | `drive_db` | Was |
+| --- | --- | --- | --- | --- | --- |
+| American Clean | +30.3 | | −6 | +24.3 dB | +17 |
+| British Crunch | +30.3 | −11.2 | | +19.1 dB | +19 |
+| British Chime | +30.3 | −19.3 | −6 | +5.0 dB | −15.2 |
+| Chime, normal channel | +30.3 | | in its network | +30.3 dB | +30.3 |
+| Boutique Crunch | +30.3 | | | +30.3 dB | 0 |
+
+The old values were fitted to captures with the Master at 10, a knob these amps do not have: in the app they played up to
+30 dB less into the power amp than what was judged. The calibration tools now hold an absent knob where the app does.
+Against the captures, votes of `benchmark` (tone / distortion / dynamics), both sides with the Master held:
+
+| Set | Before | After |
+| --- | --- | --- |
+| Boutique Crunch | 33 / 23 / 37 | 60 / 35 / 51 |
+| British Chime | 46 / 43 / 70 | 61 / 52 / 67 |
+| Chime, normal channel | 37 / 52 / 68 | 37 / 51 / 71 |
+| American Clean, 1992 | 57 / 45 / 56 | 62 / 45 / 78 |
+| American Clean, 1971 | 52 / 50 / 41 | 52 / 40 / 51 |
+| British Crunch | 43 / 41 / 53 | 42 / 46 / 51 |
+| Mean | 45 / 42 / 54 | 52 / 45 / 61 |
+
+Two inputs nobody declared were fitted again, the same on both sides: +6 dB on the Crunch (12.8 was assumed) and −3 dB on the
+1971 Clean (it was −21).
+
+On the amps with a Master, `drive_db` is for how hard the power amp works with everything at noon.
 
 **Lead, why −4 dB** (−2.5 since the inverter with its own values gains 1.5 dB less): the saturated preamp already gives its full swing. With +4 dB, like
 the Crunch, the power amp saturated already at Master 5 and the bass bloated more than on
@@ -1022,8 +1048,7 @@ amp (speaker, transformer, blocking), as already measured on the Crunch. So the 
 tighter than the Crunch up to Master 5; above that, like a 2203 with the master up, the
 power amp joins in.
 
-The Chime needs −26 dB because EL84s without feedback reach full power with about ten
-volts on the grid: without a trim it was already saturated with the Master at 2. With
+With
 everything at noon the three styles come out at about −20 dBFS RMS, within 6 dB of each
 other (test `archetypes_match_in_level_at_noon`). Calibration by ear with the user's DIs is
 still to do (step 8).
@@ -1488,9 +1513,7 @@ zero: 440k (it was 1M). Treble is an audio pot, as drawn; until December 2026 it
 about 5 dB louder against 1 kHz at noon. Its curve is a real pot's, 18% at noon like the Twin's Volume: the ideal 10% scored
 a little worse on the captures of an AC30 (18.4 against 18.3, same drive). The second triode has the drawing's 290 V but a typical 220k plate: with the drawing's 100k,
 and 56k under the follower, distortion moves 8 to 15 points away from the captures in the benchmark, also now that
-the follower and the stack are solved together. With the new stack `drive_db` went from −18 to −15.2: the captures' response is
-0.1 to 0.3 dB nearer and their score the same (17.91 → 17.89); at −12 and above, aliasing grows and
-the score hardly moves.
+the follower and the stack are solved together. `drive_db`: see "Calibration at noon".
 
 Validation: `spice/tone_stacks.cir` computes the three stacks' response with ngspice at two
 knob positions (the Chime also with Bass at 10) at 100 Hz, 300 Hz, 1 kHz, 3 kHz and 8 kHz. The `matches_ngspice` test
@@ -1616,8 +1639,8 @@ vertically) and below it the IR choice, folder, rescan and switch. In has the gu
 and the noise gate, Out the two filters with their lights and the output jack. Controls
 follow the original: the panel's names and order. A control the original lacks is not drawn
 (DBR-259): the plugin and the app hold its knob at noon (`Controls::without_absent_knobs`), so it
-keeps its host parameter, and projects that moved it sound different. `Amp` itself does not pin,
-so the calibration tools still move them.
+keeps its host parameter, and projects that moved it sound different. `Amp` itself does not pin;
+the calibration tools do, so that they judge what is played.
 
 | Amp | Original panel | Model only (held at noon) |
 | --- | --- | --- |

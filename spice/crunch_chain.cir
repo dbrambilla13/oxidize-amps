@@ -73,14 +73,14 @@ rb ta tm 100010.0
 cm tx tm 22n
 rm tm 0 2510.0
 * Master and trims
-bdrv drv 0 v = 0.9880427215755526*v(so)
+bdrv drv 0 v = 1.0029417799636697*v(so)
 * Phase inverter: both grids return to the top of the tail, the first through what stands for its
 * leak and the network before it. The feedback comes in under the tail. The coupling capacitors load
 * the plates.
 cpi drv uu 22n
-rlk uu tt 100k
+rlk uu tt 1Meg
 rsp uu gi 82k
-rg2 gn tt 100k
+rg2 gn tt 1Meg
 cg2 gn f 0.1u
 rbias kp tt 470
 rt tt f 10k

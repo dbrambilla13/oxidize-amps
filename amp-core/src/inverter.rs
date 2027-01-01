@@ -83,19 +83,13 @@ impl InverterValues {
         // The tone stack's output impedance.
         r_source: 82e3,
         c_in: 22e-9,
-        // shortcut: the drawings of the amps without a Master have 1M in both places; 100k while
-        // their `drive_db`, fitted, drives the pair harder than the original's preamp could (DESIGN.md).
-        r_leak: 100e3,
+        r_leak: 1e6,
         c_second: 100e-9,
-        r_second: 100e3,
+        r_second: 1e6,
     };
 
     /// JCM800 2203: the 1959's pair, value for value, behind the Master.
-    pub const LEAD: Self = Self {
-        r_leak: 1e6,
-        r_second: 1e6,
-        ..Self::SUPER_LEAD
-    };
+    pub const LEAD: Self = Self::SUPER_LEAD;
 
     /// Soldano SLO-100 (drawing of March 1996): the 1959's pair, the feedback through 39k.
     pub const AMERICAN_LEAD: Self = Self {
@@ -146,8 +140,6 @@ impl InverterValues {
         r_return: 90.0,
         r_source: 120e3,
         c_in: 1e-9,
-        // The drawing's: less would take the lows away, with so small a capacitor.
-        r_leak: 1e6,
         ..Self::SUPER_LEAD
     };
 

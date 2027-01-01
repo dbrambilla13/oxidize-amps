@@ -581,6 +581,33 @@ capture b b.wav gain=10 free=input,treble
     }
 
     #[test]
+    fn a_knob_the_amp_lacks_stays_where_the_app_holds_it() {
+        let out = |archetype, master: f64| {
+            let set = parse(
+                &format!("archetype x\ncapture a a.wav master={master}"),
+                Path::new("."),
+                |_| Some(archetype),
+                |_| Ok((probe::signal(), probe::RATE)),
+            )
+            .unwrap();
+            render(
+                &set.setup,
+                &set.captures[0].values,
+                &[0.1; 480],
+                probe::RATE,
+            )
+        };
+        assert_eq!(
+            out(Archetype::BritishCrunch, 10.0),
+            out(Archetype::BritishCrunch, 5.0)
+        );
+        assert_ne!(
+            out(Archetype::BritishLead, 10.0),
+            out(Archetype::BritishLead, 5.0)
+        );
+    }
+
+    #[test]
     fn a_shared_value_cannot_be_a_knob() {
         let err = parse(
             "archetype lead\nfree gain\ncapture a a.wav",

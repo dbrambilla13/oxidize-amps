@@ -35,11 +35,11 @@ rtb nw 0 4000.1
 cpr nw 0 1e-07
 cff f 0 100p
 cpi in uu 2.2e-08
-rlk uu tt 100000.0
+rlk uu tt 1000000.0
 rsp uu gi 82000.0
 rbias kp tt 470.0
 rt tt f 10000.0
-rg2 gn tt 100000.0
+rg2 gn tt 1000000.0
 cg2 gn f 1e-07
 b_bi bi 0 v = 340.0*(1+v(dr)/470)
 rinv bi pinv 82000.0
