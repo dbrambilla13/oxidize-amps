@@ -1,12 +1,13 @@
 # `cargo deny check licenses`: only permissive licences may enter the build (CI runs it).
 # The project itself is proprietary (LICENSE); its own crates are not published, so skipped.
 [graph]
-# What ships: the VST3 and the app for macOS and Windows; Linux for CI and development.
+# What ships: the VST3 and the app for macOS and Windows, the web app; Linux for CI and development.
 targets = [
     "x86_64-apple-darwin",
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu",
+    "wasm32-unknown-unknown",
 ]
 all-features = true
 

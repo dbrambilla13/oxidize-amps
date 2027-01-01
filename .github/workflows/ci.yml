@@ -16,7 +16,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-          targets: x86_64-pc-windows-gnu
+          targets: x86_64-pc-windows-gnu,wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
@@ -38,4 +38,7 @@ jobs:
       # Releases build for Windows too: catch Windows-only breakage in the app here. (The plugin
       # cannot be checked on this target: nice-plug's allocation check refuses windows-gnu.)
       - run: cargo check --target x86_64-pc-windows-gnu -p amp-app
+      # The web app, and who may open it.
+      - run: cargo check --target wasm32-unknown-unknown -p amp-app
+      - run: node --test web/middleware.test.js
       - run: cargo xtask bundle amp-plugin --release

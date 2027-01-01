@@ -11,6 +11,8 @@ license.workspace = true
 amp-core.workspace = true
 amp-ir.workspace = true
 amp-ui.workspace = true
+# `Instant` in a browser too, where the standard one panics; elsewhere it is the standard one.
+web-time = "1"
 # The same egui as nice-plug-egui and the app, so the workspace builds one copy.
 egui = { version = "0.37", default-features = false, features = ["default_fonts"] }
 

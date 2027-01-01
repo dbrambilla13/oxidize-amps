@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Oxidize Amps</title>
+    <link rel="icon" href="icon.svg" />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        color: #fff;
+        font: 16px/1.5 system-ui, sans-serif;
+        overflow: hidden;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      main {
+        box-sizing: border-box;
+        max-width: 30rem;
+        min-height: 100%;
+        margin: auto;
+        padding: 1.5rem;
+        display: grid;
+        align-content: center;
+        justify-items: start;
+        gap: 1rem;
+      }
+      h1,
+      p {
+        margin: 0;
+      }
+      button {
+        font: inherit;
+        padding: 0.7rem 1.4rem;
+        color: #000;
+        background: #e8b04a;
+        border: 0;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button:focus-visible {
+        outline: 2px solid #fff;
+        outline-offset: 3px;
+      }
+      #error {
+        color: #ff6b6b;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="start">
+      <h1>Oxidize Amps</h1>
+      <p>
+        Plug your guitar into an audio interface and listen on headphones or monitors. With a
+        laptop's own microphone and speakers the sound feeds back.
+      </p>
+      <button id="sign-in" type="button" hidden>Sign in with Google</button>
+      <button id="play" type="button" hidden>Play</button>
+      <p id="error" role="alert" hidden></p>
+    </main>
+    <canvas id="app" hidden></canvas>
+    <script type="module" src="start.js"></script>
+  </body>
+</html>

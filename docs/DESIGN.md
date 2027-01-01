@@ -2057,6 +2057,31 @@ does not offer. The app's window (eframe) opens there too.
 It is not signed with an Apple certificate nor notarized: whoever installs it removes the
 quarantine with `xattr`. Steps for the user: `docs/MAC.md`.
 
+## Web app
+
+The standalone app in the browser (`web/`, DBR-341), with the same engine and interface: `amp-app`
+compiled to `wasm32-unknown-unknown`. Private for now: a test address of its own, no link from the
+site, one account.
+
+- **Threads**: the interface runs on the page, the sound in an AudioWorklet that instantiates the same
+  module over the same memory, so they share `Player` and its atomics as the app's two threads do. It
+  takes shared memory: the standard library built with atomics (`web/build.sh`) and the two
+  cross-origin headers of `web/vercel.json`. The page may not wait on a lock, so `amp_ir::lock` spins
+  there. `main` is empty, because every thread would run it: the page calls `launch`.
+- **Code**: `amp-app/src/player.rs` is what both backends play; `audio.rs` is cpal, `web.rs` the
+  browser with `web/audio.js`. Settings and presets go through `amp_ui::file`: localStorage there.
+- **Sign-in**: Google through the preset sync's Supabase project (`web/login.js`).
+  `web/middleware.js` gives `amp_bg.wasm` only to the account ids in the Vercel project's `PLAYERS`
+  variable (`*` for everyone), and refuses when it cannot tell.
+- **CPU**: the engine costs about 30% more than native (V8, 48 kHz, 128 samples, every amp at
+  knobs 5 and 10), and the output is the same.
+- **Latency**: the engine adds none; the browser's own buffers decide. `web/latency.html` times a
+  click through a cable from output to input.
+- **Limits**: no IR or NAM files of the player's own, the interface's first two outputs only, no ASIO
+  on Windows.
+- **Publishing**: the Vercel project `oxidize-play` is not linked to the repository, so neither a
+  merge nor a pull request deploys it: each version is deployed by hand.
+
 ## Licences
 
 - **Project**: proprietary, all rights reserved (`LICENSE`; `license = "LicenseRef-Proprietary"`

@@ -5,6 +5,7 @@
 
 pub mod face;
 pub mod faces;
+pub mod file;
 pub mod grid;
 pub mod icon;
 pub mod preset;

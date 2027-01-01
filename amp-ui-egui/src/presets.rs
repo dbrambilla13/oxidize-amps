@@ -8,7 +8,9 @@
 //! file.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use amp_ir::update::Updates;
 use amp_ui::preset::{BANKS, Bank, Preset, SCENES, SLOTS, Snapshot, bank_name};
@@ -944,6 +946,9 @@ fn version(ui: &mut Ui, updates: &mut Updates) {
     ui.horizontal(|ui| {
         let version = format!("VERSION {}", amp_ir::update::VERSION);
         ui.label(RichText::new(version).small().color(GREY));
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         ui.add_space(12.0);
         let mut changed = ui
             .checkbox(&mut check, "Check for updates once a day")

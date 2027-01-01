@@ -14,7 +14,7 @@ Where things are (`amp-core/src/` file → `docs/DESIGN.md` section):
 `chain`, `controls` → Preamp chain, Settings per style, Calibration at noon; `overdrive`, `pedal` →
 Overdrive pedal; `delay`, `reverb` → Delay, Reverb; `cab` → Cabinet; `oversample` → Oversampling;
 `nam`, `resample` (and `amp-ir/src/nam.rs`) → NAM captures.
-Interface (`amp-ui`, `amp-ui-egui`) → Interface; packaging and CI → Releases and website.
+Interface (`amp-ui`, `amp-ui-egui`) → Interface; `web/`, `amp-app/src/web.rs` → Web app; packaging and CI → Releases and website.
 
 - `amp-core` holds all the sound. It must not depend on plugin or audio-device crates.
 - Nothing reached from `Amp::process` allocates, locks or blocks. Size buffers in `new` /

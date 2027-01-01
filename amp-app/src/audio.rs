@@ -8,32 +8,17 @@
 //! inputs and outputs. Nothing in the callbacks allocates, locks (only `try_lock`) or blocks.
 
 use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use amp_ir::{CAB_STAGES, CabShared, LevelShared, LevelStage, NAMS, NamShared, Rig, RigControls};
-use amp_ui::Grid;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
     BufferSize, Device, FromSample, Sample, SampleFormat, SizedSample, StreamConfig,
     SupportedStreamConfigRange,
 };
 
+use crate::player::{BLOCK, DeviceInfo, Player, RATES, Running, Shared};
 use crate::settings::Audio;
-
-/// Sample rates offered when a device supports them.
-pub const RATES: [u32; 4] = [44_100, 48_000, 88_200, 96_000];
-
-/// The longest block the output callback processes at once; longer callbacks are split.
-const BLOCK: usize = 1024;
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct DeviceInfo {
-    pub name: String,
-    pub channels: u16,
-    pub rates: Vec<u32>,
-}
 
 fn describe(name: String, configs: Vec<SupportedStreamConfigRange>) -> DeviceInfo {
     let channels = configs.iter().map(|c| c.channels()).max().unwrap_or(0);
@@ -79,87 +64,10 @@ pub fn outputs() -> Vec<DeviceInfo> {
         .collect()
 }
 
-/// Every block's controls and the grid, as the audio thread needs them.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Live {
-    pub rig: RigControls,
-    /// The grid the rig runs.
-    pub grid: Grid,
-}
-
-pub struct Shared {
-    /// What the window sets; the output callback reads it with `try_lock` (a busy lock keeps
-    /// the previous values for one block).
-    pub controls: Mutex<Live>,
-    /// Each convolver's cabinet ([`CAB_STAGES`]), loaded off the audio thread.
-    pub cabs: [CabShared; CAB_STAGES],
-    /// Each NAM block's capture, likewise.
-    pub nams: [NamShared; NAMS],
-    pub levels: LevelShared,
-    /// Peaks since the window last looked, as `f32` bits (non-negative, so `fetch_max` works).
-    in_peak: AtomicU32,
-    /// Left and right.
-    out_peak: [AtomicU32; 2],
-    /// Blocks the output had to fill with silence because the input was late.
-    pub dropouts: AtomicU32,
-    /// The highest CPU load since the window last looked, as `f32` bits: the output callback's
-    /// time over the time its buffer lasts (1.0 is the whole budget).
-    load: AtomicU32,
-    /// The last stream error, for the window.
-    pub error: Mutex<Option<String>>,
-}
-
-impl Shared {
-    pub fn new(live: Live) -> Self {
-        Self {
-            controls: Mutex::new(live),
-            cabs: Default::default(),
-            nams: Default::default(),
-            levels: LevelShared::default(),
-            in_peak: AtomicU32::new(0),
-            out_peak: Default::default(),
-            dropouts: AtomicU32::new(0),
-            load: AtomicU32::new(0),
-            error: Mutex::new(None),
-        }
-    }
-
-    /// The input peak and the output's two (left, right) since the last call, then reset.
-    pub fn take_peaks(&self) -> (f32, [f32; 2]) {
-        let take = |peak: &AtomicU32| f32::from_bits(peak.swap(0, Ordering::Relaxed));
-        (take(&self.in_peak), self.out_peak.each_ref().map(take))
-    }
-
-    /// The highest CPU load since the last call, then reset.
-    pub fn take_load(&self) -> f32 {
-        f32::from_bits(self.load.swap(0, Ordering::Relaxed))
-    }
-
-    fn report(&self, err: impl std::fmt::Display) {
-        if let Ok(mut e) = self.error.try_lock() {
-            *e = Some(err.to_string());
-        }
-    }
-}
-
-/// What actually opened.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Running {
-    pub input: String,
-    pub output: String,
-    pub input_channels: u16,
-    pub output_channels: u16,
-    pub sample_rate: u32,
-    /// `None` when the device refused the requested size and chose its own.
-    pub buffer: Option<u32>,
-    /// Input buffer + ring priming + output buffer, in ms (the converters add a little more).
-    pub latency_ms: f32,
-}
-
 pub struct Engine {
     _input: cpal::Stream,
     _output: cpal::Stream,
-    pub running: Running,
+    running: Running,
 }
 
 /// The name settings save a device by.
@@ -185,6 +93,10 @@ fn pick(
 }
 
 impl Engine {
+    pub fn running(&self) -> Running {
+        self.running.clone()
+    }
+
     pub fn start(audio: &Audio, shared: Arc<Shared>) -> Result<Engine, String> {
         let host = cpal::default_host();
         let input = find(
@@ -240,22 +152,13 @@ impl Engine {
 
         let buffer = audio.buffer.max(16);
         let prime = buffer as usize;
-        for cab in &shared.cabs {
-            cab.sample_rate.store(rate, Ordering::Relaxed);
-        }
-        for nam in &shared.nams {
-            nam.sample_rate.store(rate, Ordering::Relaxed);
-        }
-        let live = *shared.controls.lock().unwrap_or_else(|e| e.into_inner());
+        shared.set_sample_rate(rate);
 
         // Fresh state for each attempt: a fixed buffer size first, then the device's own.
         let states = || {
             // The ring holds the guitar's channel for a few buffers; beyond that (two devices
             // drifting apart) the output skips ahead.
             let (producer, consumer) = rtrb::RingBuffer::new(8 * prime + 4 * BLOCK);
-            let mut rig = Rig::new(rate as f32);
-            rig.set_controls(&live.rig);
-            rig.reset();
             let input = InputState {
                 producer,
                 channels: in_channels as usize,
@@ -263,9 +166,7 @@ impl Engine {
                 shared: shared.clone(),
             };
             let output = OutputState {
-                rig,
-                grid: live.grid,
-                levels: LevelStage::new(rate as f32),
+                player: Player::new(rate as f32, shared.clone()),
                 consumer,
                 mono: vec![0.0; BLOCK],
                 right: vec![0.0; BLOCK],
@@ -334,10 +235,7 @@ struct InputState {
 }
 
 struct OutputState {
-    /// Every block, run the way the grid draws them.
-    rig: Rig,
-    grid: Grid,
-    levels: LevelStage,
+    player: Player,
     consumer: rtrb::Consumer<f32>,
     /// The guitar, then the left side.
     mono: Vec<f32>,
@@ -393,16 +291,7 @@ impl OutputState {
     where
         T: SizedSample + FromSample<f32>,
     {
-        if let Ok(live) = self.shared.controls.try_lock() {
-            self.rig.set_controls(&live.rig);
-            self.grid = live.grid;
-        }
-        for (cab, shared) in self.rig.cabs.iter_mut().zip(&self.shared.cabs) {
-            cab.file.take_new(shared);
-        }
-        for (nam, shared) in self.rig.nams.iter_mut().zip(&self.shared.nams) {
-            nam.take_new(shared);
-        }
+        self.player.update();
 
         let frames = data.len() / self.channels;
         if self.priming {
@@ -441,20 +330,10 @@ impl OutputState {
                 self.priming = true;
                 self.shared.dropouts.fetch_add(1, Ordering::Relaxed);
             }
-            self.levels.before(mono, &self.shared.levels);
             let right = &mut self.right[..n];
             // With no output after the chosen one, it hears both sides.
-            if self.first + 1 < self.channels {
-                self.rig.process(&self.grid, mono, Some(right));
-            } else {
-                self.rig.process(&self.grid, mono, None);
-                right.copy_from_slice(mono);
-            }
-            self.levels.after(mono, &self.shared.levels);
-            self.levels
-                .protect(&self.shared.levels, &mut self.rig, true, mono, Some(right));
-            self.levels.mute(&self.shared.levels, mono, Some(right));
-            self.levels.click(&self.shared.levels, mono, Some(right));
+            self.player
+                .process(mono, right, self.first + 1 < self.channels);
             let out = &mut data[done * self.channels..(done + n) * self.channels];
             for ((frame, &l), &r) in out
                 .chunks_exact_mut(self.channels)
@@ -562,6 +441,9 @@ fn build_output(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::Live;
+    use amp_ir::{CAB_STAGES, RigControls};
+    use amp_ui::Grid;
 
     #[test]
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -597,9 +479,7 @@ mod tests {
             shared: shared.clone(),
         };
         let mut output = OutputState {
-            rig: Rig::new(48_000.0),
-            grid: Grid::default(),
-            levels: LevelStage::new(48_000.0),
+            player: Player::new(48_000.0, shared.clone()),
             consumer,
             mono: vec![0.0; BLOCK],
             right: vec![0.0; BLOCK],
