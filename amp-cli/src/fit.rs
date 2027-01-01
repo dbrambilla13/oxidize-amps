@@ -142,7 +142,7 @@ impl Param {
             },
             Param::ScreenR => Some(p.screen_r),
             Param::PiLeak => Some(p.inverter.r_leak * 1e-3),
-            Param::Sag => Some(p.supply.source_r),
+            Param::Sag => Some(p.supply.winding_r),
             _ => None,
         }
     }
@@ -175,7 +175,7 @@ impl Param {
             }
             Param::ScreenR => p.screen_r = v,
             Param::PiLeak => p.inverter.r_leak = v * 1e3,
-            Param::Sag => p.supply.source_r = v,
+            Param::Sag => p.supply.winding_r = v,
             _ => {}
         }
     }

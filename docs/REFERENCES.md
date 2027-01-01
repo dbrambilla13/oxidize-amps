@@ -190,7 +190,9 @@ sources', not measured by us. Where the engine differs, the map and DBR-296's su
 
 - Jensen C12N, official sheet (8 Ω): Re 6.05 Ω, fs 113 Hz, Qms 7.52. Qts 1.02 according to the databases.
 - For Celestion we found no published Thiele-Small parameters. loudspeakerdatabase.com refuses automated clients.
-- 5U4: about 50 V drop at 250 mA, more series resistance than the GZ34 ([diyaudio](https://diyaudio.com/community/threads/gz34-vs-5u4-vs-diodes.414280)). The GZ34 is the stiffest of the tube rectifiers.
+- 5U4-GB: [RCA HB-3](http://bunkerofdoom.com/tube/man/hb3/Receiving_Tubes_Part_1/5U4-GB.PDF), 50 V a plate at 275 mA. 5AR4 / GZ34: 17 V at 225 mA, with Sylvania's typical operation ([jt30.com](https://www.jt30.com/usenet-articles/tubes/5ar4-data.html)).
+- Drawings with the supply: [Twin Reverb AB763](https://el34world.com/charts/Schematics/files/Fender/Fender_twin_reverb_ab763.pdf), [AC30 power amp](https://el34world.com/charts/Schematics/files/Vox/Vox_ac30_poweramp.pdf), and its 280 V winding ([Hoffman forum](https://el34world.com/Forum/index.php?topic=19911.0)).
+- 5U4 against GZ34: more series resistance ([diyaudio](https://diyaudio.com/community/threads/gz34-vs-5u4-vs-diodes.414280)). The GZ34 is the stiffest of the tube rectifiers.
 
 ## Real amp datasets (DI + output)
 
@@ -234,6 +236,6 @@ plugin), Neural DSP's Matchless DC-30 (not published), papers using only plugins
 5. **DBR-177: soft cutoff** (island effect). Koren cuts at −4.4 V, real data go beyond −4 V with a rounded knee.
 6. **DBR-198, DBR-305: inverter with memory.** Done: both grids' capacitors and the load of the power tubes (`DESIGN.md`, "Power amp"). After Macak and Schimmel (DAFx-11; EURASIP 2011, doi 10.1155/2011/629309), who keep the next stage as a block's load, and Aiken, *The Long Tail Pair*, on the second grid's capacitor.
 7. **DBR-196, DBR-305: speaker load.** Done: a curve per speaker, box and back from Thiele-Small parameters and measurements (`DESIGN.md`, "Power supply and speaker").
-8. **DBR-205: sag by rectifier type.**
+8. **DBR-205: sag by rectifier type.** Done: the datasheets' curves (`DESIGN.md`, "Power supply and speaker").
 9. **DBR-180: anti-aliasing / ADAA**, once we have the papers.
-10. **DBR-178: the preamp's RC supply.**
+10. **DBR-178: the preamp's RC supply.** Done, on every amp.

@@ -80,8 +80,7 @@ simplified:
    waveshaper.
 2. **Cathode bypass capacitors**: their charge changes gain and response with the dynamics.
 3. **Power-supply sag**: on loud chords the voltage drops and the amp compresses, then
-   recovers. Strong on British Chime (GZ34 tube rectifier), medium on British Crunch (diode
-   rectifier, but a pushed power amp), almost absent on American Clean.
+   recovers. Mostly the cathode bias on British Chime, the supply on British Crunch, lighter on American Clean.
 4. **Power-amp compression**: depends on the feedback (none on the Chime, about
    5 dB on the Crunch and the Clean).
 5. **Guitar volume**: turning it down cleans the sound up without losing sparkle. Points 1–4
@@ -119,7 +118,7 @@ compare the tone stacks' frequency responses and the non-linear stages' transfer
 dynamics within a tolerance.
 
 The Crunch is also checked whole, guitar to loudspeaker, on two hard palm mutes
-(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 5.0% of its RMS from
+(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 5.1% of its RMS from
 ngspice's, all of it from the phase inverter, which the netlist solves with its capacitors and its load
 and the engine with a table; with the older, static inverter on both sides it was 0.13%. The rest of the
 netlist has the model's own simplifications, so this checks the arithmetic, not the likeness to a
@@ -446,8 +445,8 @@ The first stage takes the guitar without a coupling capacitor.
   (`ToneStackValues::presence`), so the power amp's own (the orange channel's knob) stays at noon.
   The **Modern / Vintage** switch lifts the 47k feedback resistor (`PowerValues::feedback_switch`):
   in Modern the loop is open, and the speaker's resonance and rising treble come through. The
-  **Diodes / Tubes** switch changes the supply's source resistance (`PowerValues::tube_rectifier`,
-  45 to 250 Ω, an estimate for two 5U4s): from the same transformer, B+ idles lower and sags more.
+  **Diodes / Tubes** switch swaps silicon for two 5U4s (`PowerValues::tube_rectifier`,
+  from the 5U4-GB's datasheet): from the same transformer, B+ idles lower and sags more.
   Not on the drawing: the output transformer's impedance (2.2k, the SLO's) and the choke (5 H).
   Left out: the effects loop, Bold / Spongy, EL34s. Vintage is about 9 dB quieter than Modern at noon: the
   loudness rule holds for Modern, the default. Calibrated on NAM captures (CALIBRATION.md).
@@ -606,7 +605,7 @@ steeper than the Gain: about −30 dB at noon).
   up to 8% off (the Clean 43%, driven with 800 V), but their Master does not move from noon.
   Two loud notes held together, the hardest case for the capacitors: under 2% on ten amps, 10% on the Crunch with Gain
   at 10 (4% with its leaks as drawn: the table does not know what 100k draws from the tail).
-  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (2.5 and 2.4% on hard hits into clipping).
+  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (5.5 and 1.5% on hard hits into clipping, on a supply that sags).
   `spice/phase_inverter.cir` checks the pair alone at rest within 0.01 V, `spice/phase_inverter_sweep.cir` its curve within 0.1 V from
   −40 to +40 V of input.
 
@@ -823,11 +822,22 @@ Against the captures (`benchmark`, votes before → after; knobs nobody publishe
 
 ## Power supply and speaker
 
-**Sag**: the rectifier charges the filter capacitor through its internal resistance, the
-output tubes (plates and screens) discharge it. The rectifier sinks no current, so between
-picks the voltage comes back with the R·C time constant. The no-load voltage is chosen so
-that B+ at rest is the nominal one; the screen follows B+ with its idle drop. Phase
-inverter and preamp stay on a fixed supply.
+**Sag**: the rectifier charges the reservoir capacitor from the mains transformer's winding, and the
+output tubes (plates and screens) discharge it. It only conducts near the mains' peaks, so what it delivers
+grows faster than the volts it is short of. `Rectifier` works that out once per amp as a table: average current
+against the reservoir's average volts, through the winding's resistance and the rectifier's own curve, with the
+ripple counted there but not in the sound. The winding's voltage is the one that holds B+ at its nominal value at rest;
+the screens follow B+ with their idle drop. Tubes follow their datasheets:
+
+| Rectifier, winding | Load | Datasheet | Rust |
+| --- | --- | --- | --- |
+| 5U4-GB (RCA), 300 V, 21 Ω | 300 mA | 290 V | within 1.5% |
+| 5U4-GB, 450 V, 67 Ω | 275 mA | 460 V | within 1.5% |
+| 5AR4 / GZ34 (Sylvania), 300 V, 75 Ω | 250 mA | 330 V | 4% low |
+| 5AR4 / GZ34, 400 V, 125 Ω | 250 mA | 430 V | within 5% |
+
+Three drawings give the winding, and with it its resistance: Twin 340 V a side (21 Ω), Double Recto 350 V (37 Ω),
+Top Boost 280 V (24 Ω). The other 100 W amps have the Twin's 21 Ω, the 50 W ones twice as much: estimates.
 
 **Screen resistors** (British Crunch): as on the 1970 drawing, the screens of each EL34
 pair take B+ through 500 Ω. The screen voltage is therefore an unknown: it is solved with
@@ -838,14 +848,16 @@ grids, the conducting side's screen falls from 470 to 276 V (ngspice,
 fixed ceiling. At rest the bias for 35 mA comes out at −42.0 V, as on the schematic. The
 other archetypes have no screen resistor (`screen_r: 0`).
 
-**Filter chain** (British Crunch and Lead): after the reservoir, a filter choke (5 H,
+**Filter chain** (every amp): after the reservoir, a filter choke (5 H,
 70 Ω) brings B+ to the screen node with its 50 µF; the plate stays on the reservoir. Choke
 and capacitor are two more states (semi-implicit Euler), resonating around 10 Hz: on loud
 notes the screen node sags and bounces, instead of following B+ instantly. Further down,
 the dropping resistors and capacitors towards the phase inverter and the preamp follow that
-sag with a 0.4 s time constant (`Supply::preamp_tau`). Every few samples the preamp stages
+sag with a time constant each (`Supply::inverter_tau`, `preamp_tau`: the preamp's last stage). Triodes draw
+in proportion to their supply, so every node loses the same share. Every few samples the preamp stages
 and the cathode follower get the lowered B+ (`set_supply_droop`); the inverter, being a
-table, scales its voltages in proportion to its supply. After a loud second the drop
+table, scales its voltages, and its falling plates pull the power tubes' grids down until the coupling
+capacitors catch up. After a loud second the drop
 seen by the preamp is a few volts and recovers in a few seconds. Against the NAM it changes
 little (bass +0.2 dB): the effect is the slow "breathing" on held chords, not the tone.
 
@@ -858,15 +870,27 @@ comes sooner on one side than the other. On a clean note the second harmonic ris
 static output with the grids at rest is already 1.6 V instead of zero. By ear and against
 the NAM the effect is minimal: a detail of realism, not a change of tone.
 
-| | American Clean | British Crunch | British Chime |
-| --- | --- | --- | --- |
-| Rectifier | diodes | diodes | GZ34 |
-| Internal resistance | 40 Ω | 45 Ω | 250 Ω |
-| Capacitor | 70 µF | 50 µF | 32 µF |
-| B+ drop at full power, 100 Hz, resistive load | ~6 V (1%) | ~22 V (5%) | ~23 V (7%) |
+| | American Clean | British Crunch | British Chime | Rectified Lead |
+| --- | --- | --- | --- | --- |
+| Rectifier | diodes | diodes | GZ34 | diodes or two 5U4 |
+| Reservoir | 35 µF (two 70 in series) | 50 µF | 32 µF | 110 µF |
+| Choke, screens' capacitor | 4 H, 20 µF | 5 H, 50 µF | 20 H, 32 µF | 5 H, 30 µF |
+| To the inverter / the preamp | 0.02 / 0.12 s | 0.4 / 0.4 s | 0.17 / 0.32 s | 0.075 / 0.075 s |
 
-On the Chime the sag adds to the cathode bias: it is the archetype that gives most under
-the fingers.
+Until December 2026 the supply was a resistor, and on the American Clean and the British Chime the preamp's never sagged.
+Validated with ngspice (`spice/supply_sag.cir`): the American Clean's and the British Chime's supplies from the drawings, with a
+real rectifier and its ripple, when the power tubes draw more for 0.3 s and stop. Plates, screens, inverter and
+preamp stay within 1.3% of their volts, going down and coming back:
+
+| | American Clean | British Chime |
+| --- | --- | --- |
+| current | 0.12 → 0.45 A | 0.21 → 0.30 A |
+| plates, after 0.1 s | −8.0% | −5.2% |
+| preamp, after 0.1 / 0.3 s | −4.7 / −8.0% | −1.9 / −4.2% |
+| preamp, 0.2 s after the end | −1.5% | −1.8% |
+
+The British Chime sags less than its tube rectifier suggests: with cathode bias its current hardly rises. Its
+give under the fingers is mostly the bias.
 
 **Speaker**: an 8 Ω speaker in its cabinet, the voice coil (a resistance and two L ∥ R sections) in
 series with the cone resonance (R ∥ L ∥ C), seen through the transformer and scaled so

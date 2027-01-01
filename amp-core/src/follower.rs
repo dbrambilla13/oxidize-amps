@@ -66,7 +66,7 @@ impl CathodeFollower {
 
     #[inline]
     pub fn set_supply_droop(&mut self, droop: f64) {
-        self.b_plus = self.b_nominal + droop;
+        self.b_plus = self.b_nominal * (1.0 + droop);
     }
 
     /// The network on the cathode in this sample ([`crate::ToneStack::open_circuit`]).

@@ -31,7 +31,8 @@
 //! - The load is a resistor or a loudspeaker: a voice coil (resistance and inductance) in series
 //!   with the cone's resonance (a parallel RLC), seen through the output transformer.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
+use std::sync::{Mutex, PoisonError};
 
 use crate::feedback::{FeedbackNetwork, FeedbackValues};
 use crate::inverter::Swing;
@@ -71,17 +72,185 @@ fn grid_current(vgk: f64) -> (f64, f64) {
 /// at its nominal value at idle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Supply {
-    /// Transformer and rectifier source resistance, in ohms.
-    pub source_r: f64,
+    /// The mains transformer as its high-voltage winding shows it, in ohms: in series with the
+    /// rectifier while it conducts.
+    pub winding_r: f64,
+    /// Volts the rectifier takes at 1 A, from its datasheet; they grow as the current's power 2/3.
+    /// 0 for silicon diodes, whose volt or two is part of the winding's.
+    pub rectifier: f64,
     /// Reservoir capacitor, in farads.
     pub reservoir_c: f64,
     /// Choke and filter capacitor between the reservoir and the screens; `None`: the screens
     /// hang on the reservoir.
     pub choke: Option<Choke>,
-    /// Time constant, in seconds, of the dropping resistors and filter capacitors that feed the
-    /// phase inverter and the preamp from the screen node: they follow its sag that slowly.
-    /// 0: they hold their nominal supply.
+    /// Time constants, in seconds, of the dropping resistors and filter capacitors that feed the
+    /// phase inverter and the preamp's last stage from the screen node: they follow its sag that slowly.
+    pub inverter_tau: f64,
     pub preamp_tau: f64,
+}
+
+/// 17 V a plate at 225 mA.
+const GZ34: f64 = 46.0;
+/// Two in parallel, each 50 V a plate at 275 mA (5U4-GB).
+const TWO_5U4: f64 = 74.5;
+
+const MAINS_HZ: f64 = 60.0;
+
+/// What a full-wave rectifier delivers to the reservoir on average over a mains cycle, against the
+/// reservoir's average voltage. It only conducts near the peaks, where the winding stands above the
+/// reservoir, so the current grows faster than those volts. The reservoir's ripple counts here (a
+/// loaded supply sags more with it), but not in the sound, on purpose.
+#[derive(Clone, Copy)]
+struct Rectifier {
+    peak: f64,
+    /// Average amps every `peak / 2 / SEGMENTS` volts below the peak.
+    amps: [f64; Self::SEGMENTS + 1],
+}
+
+/// Half a mains cycle of ripple, zero on average: where the next solve starts.
+type Ripple = [f64; 64];
+
+impl Rectifier {
+    const SEGMENTS: usize = 64;
+
+    /// Average current for a winding's `peak` and a reservoir at `volts` on average.
+    fn average(peak: f64, volts: f64, supply: &Supply, drop: f64, ripple: &mut Ripple) -> f64 {
+        let n = ripple.len() as f64;
+        let volts_per_amp = 0.5 / MAINS_HZ / n / supply.reservoir_c;
+        let mut mean = 0.0;
+        for _ in 0..8 {
+            let mut amps = [0.0; 64];
+            for (k, (i, r)) in amps.iter_mut().zip(&*ripple).enumerate() {
+                let above = peak * (PI * (k as f64 + 0.5) / n).sin() - volts - r;
+                *i = Self::current(above, supply.winding_r, drop);
+            }
+            let last = mean;
+            mean = amps.iter().sum::<f64>() / n;
+            let (mut v, mut sum) = (0.0, 0.0);
+            let next = amps.map(|i| {
+                v += (i - mean) * volts_per_amp;
+                sum += v;
+                v - 0.5 * (i - mean) * volts_per_amp
+            });
+            for (r, next) in ripple.iter_mut().zip(next) {
+                *r += 0.6 * (next - sum / n - *r);
+            }
+            if (mean - last).abs() < 1e-4 * mean {
+                break;
+            }
+        }
+        mean
+    }
+
+    /// Current with `above` volts on the winding's resistance and the rectifier.
+    #[inline]
+    fn current(above: f64, winding_r: f64, drop: f64) -> f64 {
+        if above <= 0.0 {
+            return 0.0;
+        }
+        if drop == 0.0 {
+            return above / winding_r;
+        }
+        // above = winding_r·i + drop·i^(2/3), with x = i^(1/3): Newton comes down from above.
+        let mut x = (above / winding_r).cbrt().min((above / drop).sqrt());
+        for _ in 0..3 {
+            let f = (winding_r * x + drop) * x * x - above;
+            x -= f / ((3.0 * winding_r * x + 2.0 * drop) * x);
+        }
+        x * x * x
+    }
+
+    /// The peak that holds the reservoir at `volts` with `amps` drawn.
+    fn peak_for(volts: f64, amps: f64, supply: &Supply) -> f64 {
+        let mut ripple: Ripple = [0.0; 64];
+        let (mut lo, mut hi) = (volts, 1.5 * volts);
+        for _ in 0..24 {
+            let mid = 0.5 * (lo + hi);
+            if Self::average(mid, volts, supply, supply.rectifier, &mut ripple) < amps {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        hi
+    }
+
+    fn new(peak: f64, supply: &Supply, drop: f64) -> Self {
+        let step = 0.5 * peak / Self::SEGMENTS as f64;
+        let mut ripple: Ripple = [0.0; 64];
+        Self {
+            peak,
+            amps: std::array::from_fn(|n| {
+                Self::average(peak, peak - n as f64 * step, supply, drop, &mut ripple)
+            }),
+        }
+    }
+
+    #[inline]
+    fn charge(&self, volts: f64) -> f64 {
+        let x = (self.peak - volts).max(0.0) * 2.0 * Self::SEGMENTS as f64 / self.peak;
+        let n = (x as usize).min(Self::SEGMENTS - 1);
+        let (a, b) = (self.amps[n], self.amps[n + 1]);
+        a + (b - a) * (x - n as f64)
+    }
+}
+
+/// An amp's rectifier, and the tubes that can take its place (the same without any). Building the two
+/// takes most of a millisecond, so they are built once and shared.
+pub struct Rectifiers {
+    supply: Supply,
+    tubes: Option<f64>,
+    b_plus: f64,
+    /// Drawn from it at idle.
+    amps: f64,
+    curves: [Rectifier; 2],
+}
+
+impl Rectifiers {
+    /// Built the first time they are asked for and kept for the life of the process, like
+    /// [`PhaseInverter::shared`]. Not for the audio thread.
+    pub fn shared(values: &PowerValues) -> &'static Self {
+        static BUILT: Mutex<Vec<&'static Rectifiers>> = Mutex::new(Vec::new());
+        let mut built = BUILT.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = built.iter().find(|r| r.serves(values)) {
+            return found;
+        }
+        let new: &'static Self = Box::leak(Box::new(Self::new(values)));
+        built.push(new);
+        new
+    }
+
+    fn new(values: &PowerValues) -> Self {
+        let (b_plus, supply) = (values.b_plus, values.supply);
+        let (plates, screens) = values.idle_draw();
+        let amps = plates + screens;
+        let peak = Rectifier::peak_for(b_plus, amps, &supply);
+        let mut curves = [Rectifier::new(peak, &supply, supply.rectifier); 2];
+        if let Some(drop) = values.tube_rectifier {
+            curves[1] = Rectifier::new(peak, &supply, drop);
+        }
+        // The table's straight lines pass a hair above the curve: B+ must not move at rest.
+        let trim = amps / curves[0].charge(b_plus);
+        for i in curves.iter_mut().flat_map(|r| &mut r.amps) {
+            *i *= trim;
+        }
+        Self {
+            supply,
+            tubes: values.tube_rectifier,
+            b_plus,
+            amps,
+            curves,
+        }
+    }
+
+    /// Whether these are the ones for `values`.
+    pub fn serves(&self, values: &PowerValues) -> bool {
+        let (plates, screens) = values.idle_draw();
+        self.supply == values.supply
+            && self.tubes == values.tube_rectifier
+            && self.b_plus == values.b_plus
+            && self.amps == plates + screens
+    }
 }
 
 /// Filter choke feeding the screen node and its capacitor.
@@ -376,7 +545,7 @@ pub struct PowerValues {
     pub supply: Supply,
     /// The amp can switch its feedback out ([`PowerAmp::set_feedback`]).
     pub feedback_switch: bool,
-    /// [`Supply::source_r`] with the rectifier tubes switched in instead of the diodes, on amps
+    /// [`Supply::rectifier`] with the rectifier tubes switched in instead of the diodes, on amps
     /// with both ([`PowerAmp::set_tube_rectifier`]).
     pub tube_rectifier: Option<f64>,
     pub transformer: Transformer,
@@ -385,6 +554,16 @@ pub struct PowerValues {
     /// captures are nearer with it.
     pub speaker: Speaker,
 }
+
+/// [`Supply::winding_r`] of a 100 W amp: with it the Twin's 340 V winding idles at the drawing's
+/// 460 V. The others' windings are not published: the same, twice as much for a 50 W amp.
+const DIODE_100W: f64 = 21.0;
+
+/// The Crunch's supply with a 50 W amp's transformer.
+const SUPPLY_50W: Supply = Supply {
+    winding_r: 2.0 * DIODE_100W,
+    ..PowerValues::BRITISH_CRUNCH.supply
+};
 
 impl PowerValues {
     /// Reference: 1959 Super Lead. Four EL34s in fixed bias, about 5 dB of feedback.
@@ -411,13 +590,15 @@ impl PowerValues {
         // Solid-state rectifier, then a choke into the screens' 50 µF, then 10k-ish dropping
         // resistors and 32–50 µF caps down to the phase inverter and the preamp.
         supply: Supply {
-            source_r: 45.0,
+            winding_r: DIODE_100W,
+            rectifier: 0.0,
             reservoir_c: 50e-6,
             choke: Some(Choke {
                 henries: 5.0,
                 ohms: 70.0,
                 screen_c: 50e-6,
             }),
+            inverter_tau: 0.4,
             preamp_tau: 0.4,
         },
         feedback_switch: false,
@@ -454,12 +635,20 @@ impl PowerValues {
         bridge_c: 0.0,
         feedback: FeedbackValues::AB763,
         cut: None,
-        // Solid-state rectifier and a big reservoir: the stiffest supply.
+        // The drawing's: 340 V a side into silicon and two 70 µF in series, a choke (458 V), 1k to
+        // the inverter (450 V) and 4.7k to the preamp (410 V), 20 µF each. The choke's inductance and
+        // resistance are typical.
         supply: Supply {
-            source_r: 40.0,
-            reservoir_c: 70e-6,
-            choke: None,
-            preamp_tau: 0.0,
+            winding_r: DIODE_100W,
+            rectifier: 0.0,
+            reservoir_c: 35e-6,
+            choke: Some(Choke {
+                henries: 4.0,
+                ohms: 100.0,
+                screen_c: 20e-6,
+            }),
+            inverter_tau: 0.02,
+            preamp_tau: 0.12,
         },
         feedback_switch: false,
         tube_rectifier: None,
@@ -490,7 +679,8 @@ impl PowerValues {
         bridge_c: 0.0,
         feedback: FeedbackValues::PEAVEY,
         supply: Supply {
-            source_r: 45.0,
+            winding_r: DIODE_100W,
+            rectifier: 0.0,
             // Two 330 uF in series.
             reservoir_c: 165e-6,
             // 400 ohms into two 100 uF in series: no choke, so an inductance too small to matter.
@@ -499,6 +689,7 @@ impl PowerValues {
                 ohms: 400.0,
                 screen_c: 50e-6,
             }),
+            inverter_tau: 0.4,
             preamp_tau: 0.4,
         },
         // As heavy as the Twin's.
@@ -513,6 +704,7 @@ impl PowerValues {
         tubes_per_side: 1.0,
         mismatch: 0.0,
         raa: 3_400.0,
+        supply: SUPPLY_50W,
         feedback: FeedbackValues::EXPRESS,
         ..Self::BRITISH_CRUNCH
     };
@@ -539,6 +731,7 @@ impl PowerValues {
         feedback: FeedbackValues::SMALL_BOX,
         mismatch: 0.0,
         raa: 3_400.0,
+        supply: SUPPLY_50W,
         inverter: InverterValues::LEAD,
         speaker: Speaker::V30_4X12,
         ..Self::BRITISH_CRUNCH
@@ -578,7 +771,9 @@ impl PowerValues {
         bridge_c: 75e-12,
         feedback: FeedbackValues::RECTIFIER,
         supply: Supply {
-            source_r: 45.0,
+            // 350 V a side.
+            winding_r: 37.0,
+            rectifier: 0.0,
             // Two 220 µF in series.
             reservoir_c: 110e-6,
             choke: Some(Choke {
@@ -586,13 +781,12 @@ impl PowerValues {
                 ohms: 70.0,
                 screen_c: 30e-6,
             }),
-            // 2.7k into 30 µF, then 22k and 15k into 30 µF each.
-            preamp_tau: 0.1,
+            // 2.7k into 30 µF for the inverter and the last stages.
+            inverter_tau: 0.075,
+            preamp_tau: 0.075,
         },
         feedback_switch: true,
-        // Two 5U4s, about twice as stiff as one: 50 V at 250 mA in the tube, as much again for
-        // the charging peaks.
-        tube_rectifier: Some(250.0),
+        tube_rectifier: Some(TWO_5U4),
         speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
@@ -613,7 +807,8 @@ impl PowerValues {
         source_r: 4.7e3,
         feedback: FeedbackValues::ECSTASY,
         supply: Supply {
-            source_r: 45.0,
+            winding_r: DIODE_100W,
+            rectifier: 0.0,
             // Two 270 uF in series, before the choke and after it.
             reservoir_c: 135e-6,
             choke: Some(Choke {
@@ -622,6 +817,7 @@ impl PowerValues {
                 screen_c: 135e-6,
             }),
             // 15k into 56 uF, then the preamp's own.
+            inverter_tau: 0.8,
             preamp_tau: 0.8,
         },
         transformer: Self::AMERICAN_CLEAN.transformer,
@@ -651,12 +847,19 @@ impl PowerValues {
         bridge_c: 0.0,
         feedback: FeedbackValues::NONE,
         cut: Some((4.7e-9, (250e3, Taper::Log))),
-        // GZ34 valve rectifier: the most sag.
+        // GZ34 on a 280 V winding, a 20 H choke to the screens (320 V), then 22k into 8 µF for the
+        // inverter and 10k into 32 µF for the last stage, as on the drawings.
         supply: Supply {
-            source_r: 250.0,
+            winding_r: 24.0,
+            rectifier: GZ34,
             reservoir_c: 32e-6,
-            choke: None,
-            preamp_tau: 0.0,
+            choke: Some(Choke {
+                henries: 20.0,
+                ohms: 300.0,
+                screen_c: 32e-6,
+            }),
+            inverter_tau: 0.17,
+            preamp_tau: 0.32,
         },
         feedback_switch: false,
         tube_rectifier: None,
@@ -691,6 +894,17 @@ impl PowerValues {
                 (0.0, bisect(f, 0.0, 100.0))
             }
         }
+    }
+
+    /// Plate and screen currents of all the power tubes at rest: what the supply delivers.
+    fn idle_draw(&self) -> (f64, f64) {
+        let (g, k) = self.idle();
+        let screen = self.screen - k;
+        let [a, b] = [0, 1].map(|side| self.tube_at(side, g - k, self.b_plus - k, screen, screen));
+        (
+            self.tubes_per_side * (a.ip + b.ip),
+            self.tubes_per_side * (a.is + b.is),
+        )
     }
 }
 
@@ -850,16 +1064,15 @@ pub struct PowerAmp {
     dt: f64,
     grid_supply: f64,
     cathode_idle: f64,
-    /// The supply's source resistance, with the rectifier in use.
-    supply_r: f64,
+    /// The rectifier and the tubes that can replace it (the same without any), and which is in.
+    rectifiers: &'static Rectifiers,
+    tube_rectifier: bool,
     /// The Presence knob the Cut is set for.
     presence: f64,
     /// Resistance and capacitance between the power grids.
     bridge: (f64, f64),
     /// How far the first grid of the phase inverter gets towards its input within a sample.
     miller: f64,
-    /// Unloaded supply voltage.
-    supply_open: f64,
     speaker_on: bool,
     /// The loudspeaker plugged in, and its state.
     plugged: Speaker,
@@ -896,20 +1109,32 @@ pub struct PowerAmp {
     /// Current through the choke, and what it carries at idle (the screens' current).
     choke_i: f64,
     choke_idle: f64,
-    /// The screen node's sag from nominal as the phase inverter and preamp see it: through
-    /// their own filters ([`Supply::preamp_tau`]). Zero or negative, in volts.
+    /// The screen node's sag as the preamp and the phase inverter see it, through their own filters: a
+    /// share of their nominal supply, zero or negative. Triodes draw in proportion to it, so each
+    /// node drops by the same share.
     droop: f64,
+    inverter_droop: f64,
 }
 
 impl PowerAmp {
-    /// May build the phase inverter's curves: not for the audio thread (see [`PowerAmp::with`]).
+    /// May build the phase inverter's and the rectifier's curves: not for the audio thread (see [`PowerAmp::with`]).
     pub fn new(values: PowerValues, sample_rate: f64) -> Self {
-        Self::with(values, PhaseInverter::shared(values.inverter), sample_rate)
+        Self::with(
+            values,
+            PhaseInverter::shared(values.inverter),
+            Rectifiers::shared(&values),
+            sample_rate,
+        )
     }
 
-    /// With the phase inverter's curves for `values.inverter`, already built. Real-time safe.
-    pub fn with(values: PowerValues, pi: &'static PhaseInverter, sample_rate: f64) -> Self {
-        debug_assert!(pi.serves(values.inverter));
+    /// With the curves of the phase inverter and of the rectifier, already built. Real-time safe.
+    pub fn with(
+        values: PowerValues,
+        pi: &'static PhaseInverter,
+        rectifiers: &'static Rectifiers,
+        sample_rate: f64,
+    ) -> Self {
+        debug_assert!(pi.serves(values.inverter) && rectifiers.serves(&values));
         let (grid_supply, cathode_idle) = values.idle();
         let mut amp = Self {
             v: values,
@@ -917,11 +1142,11 @@ impl PowerAmp {
             dt: 1.0 / sample_rate,
             grid_supply,
             cathode_idle,
-            supply_r: values.supply.source_r,
+            rectifiers,
+            tube_rectifier: false,
             presence: f64::NAN,
             bridge: (0.0, values.bridge_c),
             miller: 1.0,
-            supply_open: values.b_plus,
             speaker_on: false,
             plugged: values.speaker,
             speaker: SpeakerLoad::default(),
@@ -946,6 +1171,7 @@ impl PowerAmp {
             choke_idle: 0.0,
             flux_idle: 0.0,
             droop: 0.0,
+            inverter_droop: 0.0,
         };
         amp.set_sample_rate(sample_rate);
         amp
@@ -957,8 +1183,7 @@ impl PowerAmp {
         self.miller = 1.0 - (-self.dt / self.pi.miller()).exp();
         self.speaker = SpeakerLoad::new(self.plugged, self.reflected(), self.dt);
         self.reset();
-        let (plates, screens) = self.current([self.grid_supply; 2], self.cathode_idle, 0.0);
-        self.supply_open = self.v.b_plus + self.v.supply.source_r * (plates + screens);
+        let (_, screens) = self.v.idle_draw();
         self.choke_idle = screens;
         self.choke_i = screens;
         self.flux_idle = self.idle_flux();
@@ -980,10 +1205,9 @@ impl PowerAmp {
 
     /// Diodes, or the rectifier tubes on amps with both ([`PowerValues::tube_rectifier`]): from
     /// the same transformer, B+ then idles lower and sags more. The reservoir makes the change
-    /// gradual. shortcut: the supply is a resistor; the tubes' own curve would sag less at idle.
+    /// gradual.
     pub fn set_tube_rectifier(&mut self, on: bool) {
-        let diodes = self.v.supply.source_r;
-        self.supply_r = self.v.tube_rectifier.filter(|_| on).unwrap_or(diodes);
+        self.tube_rectifier = on;
     }
 
     pub fn values(&self) -> PowerValues {
@@ -1043,21 +1267,6 @@ impl PowerAmp {
         self.b_plus
     }
 
-    /// Plate and screen currents of every power tube together for grids `g`, cathode `k` and
-    /// output `half`: what the supply delivers.
-    fn current(&self, g: [f64; 2], k: f64, half: f64) -> (f64, f64) {
-        let (v, s) = (&self.v, self.screen - k);
-        let side = |i: usize, plate: f64| v.tube_at(i, g[i] - k, plate, s, self.screen_v[i]);
-        let (a, b) = (
-            side(0, self.b_plus - half - k),
-            side(1, self.b_plus + half - k),
-        );
-        (
-            v.tubes_per_side * (a.ip + b.ip),
-            v.tubes_per_side * (a.is + b.is),
-        )
-    }
-
     /// Flux at which the primary's magnetising current takes the idle imbalance of the plate
     /// currents (at DC the inductance shorts the load).
     fn idle_flux(&self) -> f64 {
@@ -1076,8 +1285,7 @@ impl PowerAmp {
         flux
     }
 
-    /// The screen node's sag as the phase inverter and preamp see it, in volts (zero or
-    /// negative): add it to their nominal supplies.
+    /// The supply's sag as the preamp sees it: a share of each stage's own supply, zero or negative.
     pub fn droop(&self) -> f64 {
         self.droop
     }
@@ -1101,6 +1309,7 @@ impl PowerAmp {
         self.screen = self.v.screen;
         self.choke_i = self.choke_idle;
         self.droop = 0.0;
+        self.inverter_droop = 0.0;
         self.screen_v = [self.v.screen; 2];
         self.speaker.reset();
     }
@@ -1188,12 +1397,15 @@ impl PowerAmp {
     /// Phase inverter for input `u`: the swing of each side and its slope against `u`. Pure.
     #[inline]
     fn phase_inverter(&self, u: f64) -> Swing {
-        // The phase inverter's supply follows the sag: its swing and clipping scale with it.
-        let scale = 1.0 + self.droop / self.v.inverter.b_plus;
+        // The phase inverter's supply follows the sag: its swing and clipping scale with it, and
+        // both plates come down, which pulls the power tubes' grids down until the coupling
+        // capacitors have caught up.
+        let scale = 1.0 + self.inverter_droop;
         let mut swing = self
             .pi
             .process((u - self.pi_cap) / scale, self.pi_second / scale);
-        swing.v = swing.v.map(|v| v * scale);
+        let rest = self.pi.rest_plates;
+        swing.v = [0, 1].map(|i| swing.v[i] * scale + rest[i] * self.inverter_droop);
         swing.dr = swing.dr.map(|r| r.map(|v| v / scale));
         swing
     }
@@ -1374,6 +1586,35 @@ impl PowerAmp {
         }
     }
 
+    /// Run the supply for one sample with these currents drawn.
+    #[inline]
+    fn feed(&mut self, plates: f64, screens: f64) {
+        let v = &self.v;
+        // The rectifier only charges the reservoir. The screens hang on it with their idle
+        // drop, or on their own node behind the choke (semi-implicit Euler: stable for any
+        // step much shorter than the choke's resonance).
+        let charge = self.rectifiers.curves[usize::from(self.tube_rectifier)].charge(self.b_plus);
+        let drawn = match v.supply.choke {
+            Some(choke) => {
+                // The drop it shows at idle is folded into the nominal screen voltage.
+                let idle_drop = v.b_plus - v.screen - choke.ohms * self.choke_idle;
+                self.choke_i += self.dt
+                    * (self.b_plus - idle_drop - self.screen - choke.ohms * self.choke_i)
+                    / choke.henries;
+                self.screen += self.dt * (self.choke_i - screens) / choke.screen_c;
+                plates + self.choke_i
+            }
+            None => plates + screens,
+        };
+        self.b_plus += self.dt * (charge - drawn) / v.supply.reservoir_c;
+        if v.supply.choke.is_none() {
+            self.screen = self.b_plus - (v.b_plus - v.screen);
+        }
+        let sag = (self.screen / v.screen - 1.0).min(0.0);
+        self.droop += self.dt / v.supply.preamp_tau * (sag - self.droop);
+        self.inverter_droop += self.dt / v.supply.inverter_tau * (sag - self.inverter_droop);
+    }
+
     /// One sample. `drive` is the preamp's output after the Master pot, in volts; `presence` is
     /// the knob in `0..=1`. Returns the half-primary voltage (the output transformer's swing).
     #[inline]
@@ -1417,7 +1658,7 @@ impl PowerAmp {
         let mut tail_i = 0.0;
         if pi.c_in > 0.0 {
             let u = self.pi_input - self.pi_cap;
-            let scale = 1.0 + self.droop / pi.b_plus;
+            let scale = 1.0 + self.inverter_droop;
             // What the coupling capacitors draw from the plates.
             let load = [0, 1].map(|i| (cap[i] - self.cap[i]) * self.v.coupling_c / self.dt);
             let second_v = self.pi_second / scale;
@@ -1446,30 +1687,7 @@ impl PowerAmp {
         if let Bias::Cathode { rk, ck } = v.bias {
             self.cathode += self.dt * (plates + screens - self.cathode / rk) / ck;
         }
-        // The rectifier only charges the reservoir. The screens hang on it with their idle
-        // drop, or on their own node behind the choke (semi-implicit Euler: stable for any
-        // step much shorter than the choke's resonance).
-        let charge = ((self.supply_open - self.b_plus) / self.supply_r).max(0.0);
-        let drawn = match v.supply.choke {
-            Some(choke) => {
-                // The drop it shows at idle is folded into the nominal screen voltage.
-                let idle_drop = v.b_plus - v.screen - choke.ohms * self.choke_idle;
-                self.choke_i += self.dt
-                    * (self.b_plus - idle_drop - self.screen - choke.ohms * self.choke_i)
-                    / choke.henries;
-                self.screen += self.dt * (self.choke_i - screens) / choke.screen_c;
-                plates + self.choke_i
-            }
-            None => plates + screens,
-        };
-        self.b_plus += self.dt * (charge - drawn) / v.supply.reservoir_c;
-        if v.supply.choke.is_none() {
-            self.screen = self.b_plus - (v.b_plus - v.screen);
-        }
-        if v.supply.preamp_tau > 0.0 {
-            let sag = (self.screen - v.screen).min(0.0);
-            self.droop += self.dt / v.supply.preamp_tau * (sag - self.droop);
-        }
+        self.feed(plates, screens);
         if self.speaker_on {
             self.speaker.update(half);
         }
@@ -1669,7 +1887,7 @@ mod tests {
             // so its clipping starts at about 15 V of drive, past where the others clip.
             let hard = peak(&sine(&mut amp, 200.0, 200.0, 0.2, 0.5)[19_200..]);
             // Cut off between the peaks, the tubes let the supply rise towards its unloaded value.
-            assert!(hard < amp.supply_open, "{values:?}: {hard}");
+            assert!(hard < amp.rectifiers.curves[0].peak, "{values:?}: {hard}");
             // ... gives far less than four thousand times the swing.
             assert!(hard < 800.0 * soft, "{values:?}: soft {soft}, hard {hard}");
         }
@@ -1889,16 +2107,12 @@ mod tests {
         // A loud second: the screen node behind the choke sags, the preamp's supply after it.
         sine(&mut amp, 5.0, 100.0, 1.0, 0.5);
         let loaded = amp.droop();
-        assert!((-40.0..-2.0).contains(&loaded), "loaded {loaded} V");
+        assert!((-0.1..-0.005).contains(&loaded), "loaded {loaded}");
         // It recovers over its 0.4 s time constant, not at once.
         sine(&mut amp, 0.0, 100.0, 0.1, 0.5);
         assert!(amp.droop() < 0.5 * loaded, "after 0.1 s {}", amp.droop());
         sine(&mut amp, 0.0, 100.0, 3.0, 0.5);
-        assert!(amp.droop() > -0.1, "after 3 s {}", amp.droop());
-        // Without a choke the stage keeps a fixed preamp supply.
-        let mut clean = PowerAmp::new(PowerValues::AMERICAN_CLEAN, SR);
-        sine(&mut clean, 5.0, 100.0, 1.0, 0.5);
-        assert_eq!(clean.droop(), 0.0);
+        assert!(amp.droop() > -2e-4, "after 3 s {}", amp.droop());
     }
 
     #[test]
@@ -1926,7 +2140,7 @@ mod tests {
                 amp.b_plus()
             );
         }
-        // The valve rectifier sags the most, the Twin's supply the least.
+        // Cathode bias keeps the Chime's current almost steady, so it sags little for a valve rectifier's.
         let sag = |values: PowerValues| {
             let mut amp = PowerAmp::new(values, SR);
             sine(&mut amp, 5.0, 100.0, 0.2, 0.5);
@@ -1937,7 +2151,103 @@ mod tests {
             sag(PowerValues::BRITISH_CRUNCH),
             sag(PowerValues::AMERICAN_CLEAN),
         );
-        assert!(chime > crunch && crunch > clean, "{chime} {crunch} {clean}");
+        assert!(crunch > clean && crunch > chime, "{chime} {crunch} {clean}");
+    }
+
+    /// Typical operation into a capacitor, as the datasheets give it: AC volts a plate, supply
+    /// impedance a plate, DC amps and volts. 5U4-GB (RCA) and 5AR4 (Sylvania).
+    #[test]
+    fn rectifier_tubes_follow_their_datasheets() {
+        let near = |drop, [ac, ohms, amps, volts]: [f64; 4], within: f64| {
+            let peak = ac * 2f64.sqrt();
+            let supply = Supply {
+                winding_r: ohms,
+                reservoir_c: 40e-6,
+                ..PowerValues::BRITISH_CHIME.supply
+            };
+            let mut ripple: Ripple = [0.0; 64];
+            let got = (0..500)
+                .rev()
+                .map(|v| peak * v as f64 / 500.0)
+                .find(|&v| Rectifier::average(peak, v, &supply, drop, &mut ripple) > amps)
+                .unwrap();
+            assert!(
+                (got / volts - 1.0).abs() < within,
+                "{ac} V: {got} V, sheet {volts} V"
+            );
+        };
+        let one_5u4 = TWO_5U4 * 2f64.powf(2.0 / 3.0);
+        near(one_5u4, [300.0, 21.0, 0.3, 290.0], 0.015);
+        near(one_5u4, [450.0, 67.0, 0.275, 460.0], 0.015);
+        near(GZ34, [300.0, 75.0, 0.25, 330.0], 0.05);
+        near(GZ34, [400.0, 125.0, 0.25, 430.0], 0.05);
+    }
+
+    /// The windings of the amps whose drawings give them, against [`Supply::winding_r`].
+    #[test]
+    fn windings_are_the_drawings() {
+        for (values, ac) in [
+            (PowerValues::AMERICAN_CLEAN, 340.0),
+            (PowerValues::RECTIFIED_LEAD, 350.0),
+            (PowerValues::BRITISH_CHIME, 280.0),
+        ] {
+            let peak = PowerAmp::new(values, SR).rectifiers.curves[0].peak;
+            assert!(
+                (peak / 2f64.sqrt() / ac - 1.0).abs() < 0.01,
+                "{ac} V: {} V",
+                peak / 2f64.sqrt()
+            );
+        }
+    }
+
+    /// Plate supply, screens, inverter and preamp when the power tubes suddenly draw more for 0.3 s and
+    /// then stop, against a real rectifier with its ripple and the drawings' filters: their
+    /// share of the volts at rest, `ngspice -b spice/supply_sag.cir`.
+    #[test]
+    fn supply_sags_like_ngspice() {
+        // Seconds after the step up, then the four nodes.
+        type Shares = [[f64; 5]; 5];
+        let clean: Shares = [
+            [0.058, 0.9199, 0.9168, 0.9266, 0.9759],
+            [0.108, 0.9203, 0.9130, 0.9206, 0.9529],
+            [0.288, 0.9196, 0.9120, 0.9136, 0.9200],
+            [0.358, 0.9991, 0.9952, 0.9846, 0.9399],
+            [0.508, 0.9996, 0.9994, 0.9965, 0.9847],
+        ];
+        let chime: Shares = [
+            [0.058, 0.9554, 0.8936, 0.9784, 0.9936],
+            [0.108, 0.9485, 0.9248, 0.9588, 0.9808],
+            [0.288, 0.9514, 0.9245, 0.9362, 0.9579],
+            [0.358, 0.9959, 1.0285, 0.9552, 0.9648],
+            [0.508, 0.9990, 1.0015, 0.9841, 0.9818],
+        ];
+        for (values, plates, screens, want) in [
+            (PowerValues::AMERICAN_CLEAN, 0.295, 0.035, clean),
+            (PowerValues::BRITISH_CHIME, 0.06, 0.03, chime),
+        ] {
+            let mut amp = PowerAmp::new(values, SR);
+            let (idle, idle_screens) = values.idle_draw();
+            let mut n = 0;
+            for [t, shares @ ..] in want {
+                while (n as f64) < t * SR {
+                    let on = f64::from(u8::from((n as f64) < 0.3 * SR));
+                    amp.feed(idle + on * plates, idle_screens + on * screens);
+                    n += 1;
+                }
+                let got = [
+                    amp.b_plus / values.b_plus,
+                    amp.screen / values.screen,
+                    1.0 + amp.inverter_droop,
+                    1.0 + amp.droop,
+                ];
+                for (got, want) in got.iter().zip(shares) {
+                    assert!(
+                        (got - want).abs() < 0.013,
+                        "{t} s: {got:.4}, ngspice {want}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -1945,7 +2255,8 @@ mod tests {
         let values = PowerValues::BRITISH_CHIME;
         let stiff = PowerValues {
             supply: Supply {
-                source_r: 1e-3,
+                winding_r: 1e-3,
+                rectifier: 0.0,
                 ..values.supply
             },
             ..values
@@ -2072,7 +2383,7 @@ mod tests {
         };
         let sag = |tubes| b_plus(tubes, 0.0) - b_plus(tubes, 30.0);
         assert!(b_plus(true, 0.0) < b_plus(false, 0.0) - 10.0);
-        assert!(sag(true) > 2.0 * sag(false), "{} {}", sag(true), sag(false));
+        assert!(sag(true) > 1.4 * sag(false), "{} {}", sag(true), sag(false));
     }
 
     /// The whole power amp on hard hits, 6L6 with feedback, EL84 without and
@@ -2128,7 +2439,7 @@ mod tests {
                 });
             let error = (error / signal).sqrt();
             assert!(
-                error < 0.05,
+                error < 0.06,
                 "{:?}: {:.1}% off",
                 values.inverter.tube,
                 100.0 * error

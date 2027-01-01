@@ -253,7 +253,7 @@ impl Chain {
         fast: [POWER, POWER],
         power: PowerValues::BRITISH_CRUNCH,
         drive_db: 19.0,
-        level_db: -16.78,
+        level_db: -16.39,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -374,7 +374,7 @@ impl Chain {
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
         drive_db: -2.5,
-        level_db: -11.70,
+        level_db: -11.46,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -421,7 +421,7 @@ impl Chain {
         fast: [3, POWER],
         power: PowerValues::BOUTIQUE_CRUNCH,
         drive_db: 0.0,
-        level_db: -14.27,
+        level_db: -13.83,
     };
 
     /// Reference: Peavey 5150 (1992), lead channel, from the factory drawing 81501510
@@ -820,7 +820,7 @@ impl Chain {
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -18.5,
-        level_db: -4.26,
+        level_db: -4.10,
     };
 
     /// The same amp's orange channel in its vintage mode, from the same drawing: the red channel's
@@ -864,7 +864,7 @@ impl Chain {
         master_bypass: Some(82e3),
         volume_coupling: None,
         double_last: false,
-        level_db: -8.63,
+        level_db: -8.46,
         ..Self::RECTIFIED_ORANGE
     };
 
@@ -1027,7 +1027,7 @@ impl Chain {
             c_mix: 0.0,
             ..VolumeValues::SUPER_LEAD
         }),
-        level_db: -12.95,
+        level_db: -12.67,
         ..Self::BRITISH_CRUNCH
     };
 

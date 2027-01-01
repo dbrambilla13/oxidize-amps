@@ -2,8 +2,8 @@ use crate::chain::{POWER, TONE};
 use crate::oversample::Doubler;
 use crate::{
     AMP_EQ_BANDS, Archetype, Bright, Chain, Channel, Controls, Factor, FiveBand, Oversampler,
-    Oversampling, PhaseInverter, PowerAmp, Smoothed, Speaker, ToneStack, ToneStackValues,
-    TriodeStage, Volume, VolumeValues,
+    Oversampling, PhaseInverter, PowerAmp, Rectifiers, Smoothed, Speaker, ToneStack,
+    ToneStackValues, TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -121,6 +121,7 @@ pub struct Amp {
     /// Each archetype's phase inverter, built once in [`Amp::new`]: building one is too slow
     /// for the audio thread, where a style change happens.
     inverters: [&'static PhaseInverter; Archetype::ALL.len()],
+    rectifiers: [&'static Rectifiers; Archetype::ALL.len()],
     knob_clock: u32,
     /// Values that replace an archetype's [`Chain`], for calibration ([`Amp::set_tuning`]).
     tuning: Option<(Archetype, Chain)>,
@@ -213,6 +214,7 @@ impl Amp {
             power: PowerAmp::new(chain.power, sample_rate as f64 * 4.0),
             inverters: Archetype::ALL
                 .map(|a| PhaseInverter::shared(Chain::for_archetype(a).power.inverter)),
+            rectifiers: Archetype::ALL.map(|a| Rectifiers::shared(&Chain::for_archetype(a).power)),
             dc_block: DcBlock::default(),
             input_gain: Smoothed::new(db_to_gain(controls.input_db), SMOOTHING_MS, sample_rate),
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
@@ -412,7 +414,15 @@ impl Amp {
                 // Only a tuning changes the phase inverter: building it allocates.
                 self.inverters[index] = PhaseInverter::shared(chain.power.inverter);
             }
-            self.power = PowerAmp::with(chain.power, self.inverters[index], rates[POWER]);
+            if !self.rectifiers[index].serves(&chain.power) {
+                self.rectifiers[index] = Rectifiers::shared(&chain.power);
+            }
+            self.power = PowerAmp::with(
+                chain.power,
+                self.inverters[index],
+                self.rectifiers[index],
+                rates[POWER],
+            );
         }
         self.eq.set_sample_rate(rates[POWER]);
         self.power.set_speaker(self.speaker);
@@ -1920,7 +1930,7 @@ mod tests {
         let rms = |x: &mut dyn Iterator<Item = f64>| (x.map(|v| v * v).sum::<f64>() / 800.0).sqrt();
         let error = rms(&mut ours.iter().step_by(24).zip(&want).map(|(a, b)| a - b));
         let signal = rms(&mut want.iter().copied());
-        // 5.0%, all from the phase inverter: its plates' load is taken as linear and its
+        // 5.1%, nearly all from the phase inverter: its plates' load is taken as linear and its
         // capacitors one sample late. The rest of the amp is within 0.13%.
         assert!(
             error < 0.07 * signal,

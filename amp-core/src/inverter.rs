@@ -208,6 +208,8 @@ pub struct PhaseInverter {
     /// Each grid above the cathode at rest, and the second one's current there.
     rest_grids: [f64; 2],
     rest_current: f64,
+    /// Plates at rest (non-inverting, inverting).
+    pub(crate) rest_plates: [f64; 2],
     /// Rolls the highs off before the first grid: what drives it and the tube's own capacitance.
     miller: f64,
 }
@@ -306,6 +308,7 @@ impl PhaseInverter {
             slow,
             rest_grids: [1, 2].map(|i| f64::from(at_rest[i])),
             rest_current: v.tube.grid(f64::from(at_rest[2])).0,
+            rest_plates: [rest[3], rest[2]],
             // The cathode follows half of the grid.
             miller: v.r_source * (v.tube.c_gp * (1.0 + gain) + 0.5 * v.tube.c_gk),
         }
