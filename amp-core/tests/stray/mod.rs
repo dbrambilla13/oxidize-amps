@@ -70,6 +70,8 @@ pub fn stray_db(
 
 /// For circuits, which only add harmonics: the window spreads each over a few bins.
 pub const STEADY: (f64, f64) = (FRAME, 40.0);
+/// A power amp driven into grid current takes half a second to find its bias: the drift is not a tone.
+const AMP_STEADY: (f64, f64) = (0.5, STEADY.1);
 
 /// The power amp drives `speaker`, or its own.
 pub fn amp_stray_db(
@@ -94,7 +96,7 @@ pub fn amp_stray_db(
     amp.set_speaker(speaker);
     amp.set_quality(q);
     amp.reset();
-    stray_db(rate, hz, STEADY, |block| amp.process(block))
+    stray_db(rate, hz, AMP_STEADY, |block| amp.process(block))
 }
 
 pub fn pedal_stray_db(kind: OverdriveKind, drive: f32, rate: f32, q: Oversampling, hz: f64) -> f64 {

@@ -23,11 +23,11 @@ bfb fb 0 v = 0
 rret f fb 1
 cff f 0 100p
 cpi in uu 4.7e-08
-rlk uu tt 100000.0
+rlk uu tt 1000000.0
 rsp uu gi 120000.0
 rbias kp tt 1200.0
 rt tt f 47000.0
-rg2 gn tt 100000.0
+rg2 gn tt 1000000.0
 cg2 gn f 4.7e-08
 b_bi bi 0 v = 275.0*(1+v(dr)/320)
 rinv bi pinv 100000.0

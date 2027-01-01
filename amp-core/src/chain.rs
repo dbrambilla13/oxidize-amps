@@ -29,10 +29,9 @@ pub struct Chain {
     pub v5: Option<StageValues>,
     /// A sixth stage after the fifth, driving the tone stack. Needs `v5`.
     pub v6: Option<StageValues>,
-    /// Run the last gain stages at twice the rate around them, with every [`crate::Oversampling`]:
-    /// `v5` and `v6`, or the one that drives the follower with the stack. For an amp over the limits
-    /// of `tests/aliasing.rs`: it costs CPU.
-    pub double_last: bool,
+    /// The first and last stage, numbered as in `fast`, to run at twice the rate around them with every
+    /// [`crate::Oversampling`]. For an amp over the limits of `tests/aliasing.rs`: it costs CPU.
+    pub doubled: Option<[usize; 2]>,
     /// A gain stage after the Master, before the phase inverter.
     pub recovery: Option<StageValues>,
     /// A cathode follower with its grid on the last gain stage's plate and its plate on the same
@@ -158,6 +157,12 @@ const BAVARIAN_LAST: StageValues = StageValues {
     ..StageValues::ECC83_PREAMP
 };
 
+/// What the Master takes at noon, where it is held on the amps that have none. Their `drive_db` gives
+/// it back, so the phase inverter gets the original's volts.
+const HIDDEN_MASTER_DB: f64 = 30.3;
+/// Two equal resistors join the two channels at the phase inverter: each gets there halved.
+const MIXER_DB: f64 = 6.0;
+
 impl Chain {
     /// Reference: Twin Reverb AB763. Triode, tone stack, volume, triode; both cathodes fully
     /// bypassed by 25 µF.
@@ -179,7 +184,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_last: false,
+        doubled: None,
         v6: None,
         recovery: None,
         follower: None,
@@ -194,10 +199,9 @@ impl Chain {
         eq: false,
         fast: [POWER, POWER],
         power: PowerValues::AMERICAN_CLEAN,
-        // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10, whose power amp is driven
-        // hard into its clipping.
-        drive_db: 17.0,
-        level_db: 2.33,
+        // The Master held at noon, undone, less the 6 dB of the two channels' 220k mixer.
+        drive_db: HIDDEN_MASTER_DB - MIXER_DB,
+        level_db: -4.49,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -237,7 +241,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_last: false,
+        doubled: None,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -252,8 +256,9 @@ impl Chain {
         eq: false,
         fast: [POWER, POWER],
         power: PowerValues::BRITISH_CRUNCH,
-        drive_db: 19.0,
-        level_db: -16.39,
+        // The Master held at noon and the stack's normalisation, undone.
+        drive_db: HIDDEN_MASTER_DB - 11.17,
+        level_db: -15.86,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -280,7 +285,8 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_last: false,
+        // The power amp clips hard: see the limits in `tests/aliasing.rs`.
+        doubled: Some([POWER, POWER]),
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -308,10 +314,9 @@ impl Chain {
         eq: false,
         fast: [2, POWER],
         power: PowerValues::BRITISH_CHIME,
-        // Fitted to NAM captures of an AC30, which saturate in the power amp (third harmonic) more
-        // than in the preamp.
-        drive_db: -15.2,
-        level_db: -13.88,
+        // The Master held at noon and the stack's normalisation, undone, less the two channels' mixer.
+        drive_db: HIDDEN_MASTER_DB - 19.27 - MIXER_DB,
+        level_db: -17.82,
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
@@ -349,7 +354,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_last: false,
+        doubled: None,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -405,7 +410,8 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_last: false,
+        // The power amp clips hard: see the limits in `tests/aliasing.rs`.
+        doubled: Some([POWER, POWER]),
         v6: None,
         recovery: None,
         follower: None,
@@ -420,8 +426,9 @@ impl Chain {
         eq: false,
         fast: [3, POWER],
         power: PowerValues::BOUTIQUE_CRUNCH,
-        drive_db: 0.0,
-        level_db: -13.83,
+        // The Master held at noon, undone.
+        drive_db: HIDDEN_MASTER_DB,
+        level_db: -16.38,
     };
 
     /// Reference: Peavey 5150 (1992), lead channel, from the factory drawing 81501510
@@ -485,7 +492,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         // V5A: 1M from the plate back to the grid, 1M in and 1M to ground.
-        double_last: true,
+        doubled: Some([5, 5]),
         v6: Some(StageValues {
             ra: 83.3e3,
             rk: 2.2e3,
@@ -579,7 +586,7 @@ impl Chain {
         }),
         lead_drive: None,
         v5: None,
-        double_last: false,
+        doubled: None,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -636,7 +643,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_last: false,
+        doubled: None,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -739,7 +746,7 @@ impl Chain {
             c_grid: 170e-12,
             ..StageValues::ECC83_PREAMP
         }),
-        double_last: false,
+        doubled: None,
         v6: None,
         recovery: None,
         follower: None,
@@ -802,7 +809,7 @@ impl Chain {
         v4: Some(RECTIFIED_V3A),
         lead_drive: None,
         v5: None,
-        double_last: true,
+        doubled: Some([4, TONE]),
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -863,7 +870,7 @@ impl Chain {
         feedback: Some(2.0),
         master_bypass: Some(82e3),
         volume_coupling: None,
-        double_last: false,
+        doubled: None,
         level_db: -8.46,
         ..Self::RECTIFIED_ORANGE
     };
@@ -999,7 +1006,7 @@ impl Chain {
         volume: Some(MODERN_RHYTHM_VOLUME),
         bright: Some([470.0, 470.0]),
         level_db: 11.18,
-        double_last: false,
+        doubled: None,
         ..Self::MODERN_HIGH_GAIN
     };
 
@@ -1057,10 +1064,9 @@ impl Chain {
             c_other: 0.0,
             ..VolumeValues::SUPER_LEAD
         }),
-        // Undoes the Master the panel has not (at noon): volts at the phase inverter are the
-        // original's.
-        drive_db: 30.3,
-        level_db: -11.75,
+        // The mixer is in the volume's network.
+        drive_db: HIDDEN_MASTER_DB,
+        level_db: -11.47,
         ..Self::BRITISH_CHIME
     };
 
@@ -1095,7 +1101,7 @@ impl Chain {
         v4: None,
         lead_drive: None,
         v5: None,
-        double_last: false,
+        doubled: None,
         v6: None,
         recovery: None,
         follower: Some(100e3),
@@ -1289,7 +1295,7 @@ impl Chain {
         // V8b, DC-coupled to V7a's 220k plate, 47k cathode.
         lead_drive: None,
         v5: None,
-        double_last: false,
+        doubled: None,
         v6: None,
         recovery: None,
         follower: Some(47e3),

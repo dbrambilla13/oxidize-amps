@@ -177,10 +177,15 @@ saved before each move do not compare with those after it:
   captures of the channel have different authors, 77 against 73 on the first 48. `score`'s distance uses the same
   measure: baselines saved before do not compare either.
 
+A knob the amp lacks stays where the app holds it, whatever the manifest says (`Controls::without_absent_knobs`): until
+January 2027 the sets of the four amps without a Master had it at 10 and judged amps nobody plays. A capture made into a
+load box that answers like a resistor (Fryette Power Load, PS-2A) takes `speaker-load off`, or our loudspeaker's rise
+counts as an error.
+
 Every vote but CPU repeats exactly; CPU moves by about 2 points from run to run and depends on the machine, so take
 both runs on the same one, with the same DI: level votes depend on it, and the saved ones use
-`nam/di/DI-30s-48k.wav` of the project files. Use the manifests in `nam/sets-2026-12-28-v2/` there:
-102 captures, every channel but the British Crunch's normal one; `modern.set`, a 5150 II and so not the circuit of
+`nam/di/DI-30s-48k.wav` of the project files. Use the manifests in `nam/sets-2027-01-01/` there:
+every channel but the British Crunch's normal one; `modern.set`, a 5150 II and so not the circuit of
 the Lead 6160, is already left out. A full run takes about 13 minutes on 4 cores.
 
 How far to trust it: given two captures of one amp and two of different amps, tone votes the first

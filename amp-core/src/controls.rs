@@ -133,8 +133,8 @@ impl Default for Controls {
 
 impl Controls {
     /// The same controls with the knobs the original panel lacks held at noon, so the panel can
-    /// leave them out. Applied by the plugin and the app, not by [`crate::Amp`]: the
-    /// calibration tools still move them.
+    /// leave them out. Applied by the plugin, the app and the tools that judge an amp against its
+    /// captures, not by [`crate::Amp`]: `amp-cli render` still moves them.
     pub fn without_absent_knobs(self) -> Self {
         match self.archetype {
             Archetype::BritishChime => Self {

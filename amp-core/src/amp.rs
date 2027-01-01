@@ -60,10 +60,10 @@ pub struct Amp {
     /// The fifth stage, on archetypes that have one ([`Chain::v5`]).
     v5: TriodeStage,
     has_v5: bool,
-    /// Runs the first to the last stage of `double_last`, numbered as in [`Chain::fast`], at twice the
+    /// Runs the first to the last stage of `doubled`, numbered as in [`Chain::fast`], at twice the
     /// rate of what is around them.
-    last_doubler: Doubler,
-    double_last: Option<[usize; 2]>,
+    inner_doubler: Doubler,
+    doubled: Option<[usize; 2]>,
     /// The sixth stage, on archetypes that have one ([`Chain::v6`]).
     v6: TriodeStage,
     has_v6: bool,
@@ -158,8 +158,8 @@ impl Amp {
             has_v4: false,
             v5: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v5: false,
-            last_doubler: Doubler::new(),
-            double_last: None,
+            inner_doubler: Doubler::new(),
+            doubled: None,
             v6: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v6: false,
             recovery: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
@@ -254,9 +254,7 @@ impl Amp {
     fn stage_rate(&self, stage: usize) -> f64 {
         let [first, last] = self.fast;
         let fast = self.hybrid && (first..=last).contains(&stage);
-        let last = self
-            .double_last
-            .is_some_and(|[a, b]| (a..=b).contains(&stage));
+        let last = self.doubled.is_some_and(|[a, b]| (a..=b).contains(&stage));
         self.internal_rate() as f64 * f64::from(1 << (u8::from(fast) + u8::from(last)))
     }
 
@@ -339,10 +337,7 @@ impl Amp {
         let power_rate = self.stage_rate(POWER);
         self.fast = chain.fast;
         self.follower_on = chain.follower_on();
-        self.double_last = chain.double_last.then_some(match self.follower_on {
-            0 => [5, 5],
-            stage => [stage, TONE],
-        });
+        self.doubled = chain.doubled;
         let rates: [f64; POWER + 1] = std::array::from_fn(|stage| self.stage_rate(stage));
         self.v1 = TriodeStage::new(chain.v1, rates[1]);
         let normal = chain.jumped.filter(|_| jumped);
@@ -577,7 +572,7 @@ impl Amp {
         self.v3.reset();
         self.v4.reset();
         self.v5.reset();
-        self.last_doubler.reset();
+        self.inner_doubler.reset();
         self.v6.reset();
         self.recovery.reset();
         self.volume_cap.reset();
@@ -638,8 +633,8 @@ impl Amp {
             has_v4,
             v5,
             has_v5,
-            last_doubler,
-            double_last,
+            inner_doubler,
+            doubled,
             v6,
             has_v6,
             recovery,
@@ -685,7 +680,7 @@ impl Amp {
         let (drive_trim, master_bypass) = (*drive_trim, *master_bypass);
         let volume_coupled = volume_coupling.is_some();
         let (hybrid, [first, last]) = (*hybrid, *fast);
-        let double_last = *double_last;
+        let doubled = *doubled;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
@@ -826,10 +821,10 @@ impl Amp {
                     }
                     x
                 };
-                let mut run = |x: f64, from: usize, to: usize| match double_last {
+                let mut run = |x: f64, from: usize, to: usize| match doubled {
                     Some([a, b]) if from <= a && b <= to => {
                         let x = run(x, from, a - 1);
-                        let x = last_doubler.process(x, |x| run(x, a, b));
+                        let x = inner_doubler.process(x, |x| run(x, a, b));
                         run(x, b + 1, to)
                     }
                     _ => run(x, from, to),
@@ -959,6 +954,28 @@ mod tests {
     use super::*;
     use crate::{GateControls, OverdriveControls};
     use std::f32::consts::TAU;
+
+    #[test]
+    fn an_amp_without_a_master_gives_its_phase_inverter_the_original_volts() {
+        for (archetype, mixer) in [
+            (Archetype::AmericanClean, 0.5),
+            (Archetype::BritishChime, 0.5),
+            (Archetype::BritishCrunch, 1.0),
+            (Archetype::BoutiqueCrunch, 1.0),
+        ] {
+            let mut amp = Amp::new(48_000.0);
+            amp.set_controls(Controls {
+                archetype,
+                ..Controls::default()
+            });
+            let drive = db_to_gain(Chain::for_archetype(archetype).drive_db as f32);
+            let passed = f64::from(master_taper(0.5) * drive) * amp.stack_trim;
+            assert!(
+                (passed / mixer - 1.0).abs() < 0.03,
+                "{archetype:?}: {passed}"
+            );
+        }
+    }
 
     fn sine(freq: f32, amp: f32, secs: f32, sr: f32) -> Vec<f32> {
         (0..(secs * sr) as usize)
@@ -1113,7 +1130,8 @@ mod tests {
             channel,
             ..Controls::default()
         };
-        let x = sine(220.0, 0.1, 1.5, sr);
+        // Not loud: the supply takes seconds to recover from a clipping power amp, and plays on.
+        let x = sine(220.0, 0.05, 1.5, sr);
         let run = |from, to| {
             let mut amp = Amp::new(sr);
             amp.set_controls(on(from));
@@ -1505,7 +1523,8 @@ mod tests {
                 let mut amp = Amp::new(48_000.0);
                 amp.set_controls(controls);
                 amp.reset();
-                let mut x = sine(hz, 0.02, 0.5, 48_000.0);
+                // Soft: the power amps with no Master clip early.
+                let mut x = sine(hz, 0.002, 0.5, 48_000.0);
                 amp.process(&mut x);
                 rms(&x[12_000..])
             };
@@ -1852,7 +1871,8 @@ mod tests {
             mid: 0.8,
             treble: 0.8,
             presence: 0.0,
-            master: 0.9,
+            // The capture is of a preamp: keep the power amp out of its clipping.
+            master: 0.1,
             input_db: -1.6,
             ..Controls::default()
         });

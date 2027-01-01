@@ -372,7 +372,9 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
         structure: setup.structure,
         boost: setup.boost,
         ..Controls::default()
-    };
+    }
+    // As the app plays it: a set that turns a knob the amp lacks would judge another amp.
+    .without_absent_knobs();
     let mut chain = Chain::for_controls(&controls);
     for &(p, v) in &values.0 {
         if p.of_chain(&chain).is_some() {
