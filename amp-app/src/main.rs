@@ -4,17 +4,22 @@
 //!
 //! The sound is the plugin's: `amp_core::Amp` and the cabinet from `amp_ir`. The window shares the
 //! plugin's chain interface (`amp-ui` and `amp-ui-egui`), drawn with egui (`eframe`), and the
-//! audio runs on CoreAudio (WASAPI on Windows) through cpal (see `audio.rs`).
+//! audio runs on CoreAudio (WASAPI on Windows) through cpal (see `audio.rs`). In a browser the
+//! same app runs as WebAssembly, on Web Audio (see `web.rs`).
 
 // No console window behind the app on Windows (release builds; debug ones keep it for logs).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(not(target_arch = "wasm32"))]
 mod audio;
+mod player;
 mod settings;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use amp_core::{Archetype, Calibration, DEFAULT_INPUT_DB, INPUT_DB_RANGE, Oversampling, SimCab};
 use amp_ir::{CABS, CalibrationState, SIM_CABS};
@@ -22,29 +27,44 @@ use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use amp_ui_egui::{BUTTON, Icon, OVERSAMPLING_HINT, SPEAKER_LOAD_HINT, icon_button};
 use eframe::egui::{self, RichText};
+use web_time::Instant;
 
-use audio::{DeviceInfo, Engine, Shared};
+use player::{DeviceInfo, Shared};
 use settings::{BUFFERS, PedalType, ReverbType, Settings};
+
+#[cfg(not(target_arch = "wasm32"))]
+use audio::Engine;
+#[cfg(target_arch = "wasm32")]
+use web as audio;
+#[cfg(target_arch = "wasm32")]
+use web::Engine;
 
 const DEFAULT_DEVICE: &str = "System default";
 const BAR_H: f32 = 48.0;
 const MARGIN: f32 = 16.0;
+/// Narrower, the bars' controls would overlap.
+const MIN_WIDTH: f32 = 1000.0;
 /// How long the calibration's result stays on screen.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
 /// Pause after stopping audio streams before reopening them, so CoreAudio/drivers settle.
 const RESTART_DELAY: Duration = Duration::from_secs(2);
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The window's icon, in pixels: the system scales it for the title bar and taskbar.
 const ICON_SIZE: u32 = 256;
 
+/// The page calls `web::launch` instead: every thread that loads the module runs `main`.
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let rack = amp_ui_egui::natural_size();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Oxidize Amps")
             .with_inner_size([rack.x + 2.0 * MARGIN, rack.y + 2.0 * BAR_H + 2.0 * MARGIN])
-            // Narrower, the bars' controls would overlap.
-            .with_min_inner_size([1000.0, 480.0])
+            .with_min_inner_size([MIN_WIDTH, 480.0])
             .with_icon(Arc::new(egui::IconData {
                 rgba: amp_ui::icon::rgba(ICON_SIZE),
                 width: ICON_SIZE,
@@ -165,9 +185,7 @@ impl App {
         self.shared
             .dropouts
             .store(0, std::sync::atomic::Ordering::Relaxed);
-        if let Ok(mut e) = self.shared.error.lock() {
-            *e = None;
-        }
+        *amp_ir::lock(&self.shared.error) = None;
     }
 
     /// Stop the streams and open them again with the current audio settings, then load the IR
@@ -254,9 +272,7 @@ impl App {
                 self.load_sim(copy);
             }
         }
-        if let Ok(mut c) = self.shared.controls.lock() {
-            *c = self.settings.amp.live();
-        }
+        *amp_ir::lock(&self.shared.controls) = self.settings.amp.live();
         if self.settings.audio != self.applied.audio {
             self.schedule_restart();
             return;
@@ -286,7 +302,7 @@ impl App {
     }
 
     fn audio_error(&self) -> Option<String> {
-        let stream_error = self.shared.error.lock().ok().and_then(|e| e.clone());
+        let stream_error = amp_ir::lock(&self.shared.error).clone();
         self.engine_error.clone().or(stream_error)
     }
 
@@ -303,12 +319,18 @@ impl App {
         match (&self.engine, self.audio_error()) {
             (_, Some(err)) => line(ui, format!("No audio: {err}"), ALERT),
             (Some(engine), None) => {
-                let r = &engine.running;
+                let r = engine.running();
                 let buffer = r
                     .buffer
                     .map_or("device buffer".to_string(), |b| format!("{b} samples"));
+                // A browser knows its output's delay, not the input's.
+                let only = if cfg!(target_arch = "wasm32") {
+                    " on the way out"
+                } else {
+                    ""
+                };
                 let running = format!(
-                    "Running: {} Hz, {buffer}, about {:.0} ms",
+                    "Running: {} Hz, {buffer}, about {:.0} ms{only}",
                     r.sample_rate, r.latency_ms
                 );
                 line(ui, running, OK);
@@ -340,6 +362,10 @@ impl App {
     }
 
     fn audio_settings(&mut self, ui: &mut egui::Ui) {
+        // A browser tells what devices there are only after the page has the microphone.
+        if cfg!(target_arch = "wasm32") {
+            self.rescan();
+        }
         self.audio_status(ui);
         ui.add_space(10.0);
         let a = &mut self.settings.audio;
@@ -361,7 +387,7 @@ impl App {
         };
         let in_dev = Self::device(&self.inputs, &a.input).cloned();
         let out_dev = Self::device(&self.outputs, &a.output).cloned();
-        let running = self.engine.as_ref().map(|e| e.running.clone());
+        let running = self.engine.as_ref().map(Engine::running);
         // Channel counts: the chosen device's, else what the running default opened, else 2.
         let in_channels = in_dev
             .as_ref()
@@ -387,7 +413,7 @@ impl App {
                 device_combo(ui, "out-dev", &self.outputs, &mut a.output, 180.0);
 
                 caption(ui, "SAMPLE RATE");
-                let rates: Vec<u32> = audio::RATES
+                let rates: Vec<u32> = player::RATES
                     .iter()
                     .copied()
                     .filter(|r| in_dev.as_ref().is_none_or(|d| d.rates.contains(r)))
@@ -480,10 +506,12 @@ impl App {
             }
             ui.add_space(8.0);
             ui.label(
-                RichText::new(
+                RichText::new(if cfg!(target_arch = "wasm32") {
+                    "Lower buffer: less latency, more CPU. If you hear clicks, raise it."
+                } else {
                     "Lower buffer: less latency, more CPU. If you hear clicks, raise it. \
-                     macOS asks for microphone access the first time: allow it.",
-                )
+                     macOS asks for microphone access the first time: allow it."
+                })
                 .small()
                 .color(GREY),
             );
@@ -900,6 +928,9 @@ impl Host for App {
     }
 
     fn file_status(&self, kind: BlockKind) -> String {
+        if cfg!(target_arch = "wasm32") {
+            return "Your own files play only in the app and the plugin for now".to_string();
+        }
         match kind {
             BlockKind::Nam if self.nams.is_empty() => {
                 format!(
@@ -944,6 +975,11 @@ fn stereo_meter(ui: &mut egui::Ui, label: &str, levels: [f32; 2]) {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // A browser's window can be narrower than ours may: draw everything smaller there.
+        if cfg!(target_arch = "wasm32") {
+            let width = ctx.content_rect().width() * ctx.zoom_factor();
+            ctx.set_zoom_factor((width / MIN_WIDTH).min(1.0));
+        }
         for cab in &self.shared.cabs {
             cab.collect();
         }

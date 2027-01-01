@@ -161,6 +161,10 @@ pub struct Updates {
 impl Updates {
     /// Call at every frame of the window: starts the check when it is due and takes its answer.
     pub fn poll(&mut self) {
+        // A web page is always the version the site serves.
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         if let Some(child) = &mut self.request {
             let Ok(status) = child.try_wait() else {
                 self.request = None;

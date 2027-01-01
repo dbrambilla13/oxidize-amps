@@ -9,8 +9,10 @@
 //! blocks and never frees memory.
 
 use std::path::{Path, PathBuf};
+#[cfg(target_arch = "wasm32")]
+use std::sync::TryLockError;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::{Mutex, MutexGuard, RwLock};
 
 use amp_core::{Cabinet, FilterControls, MAX_IR_SECONDS, OutFilters, SimCab, Smoothed, prepare_ir};
 
@@ -64,17 +66,13 @@ fn tuning_file() -> PathBuf {
 
 /// The saved custom tuning, if there is a valid one.
 pub fn load_custom_tuning() -> Option<[u8; 6]> {
-    parse_tuning(&std::fs::read_to_string(tuning_file()).ok()?)
+    parse_tuning(&amp_ui::file::read(&tuning_file()).ok()?)
 }
 
 /// Save the custom tuning. Errors are ignored: the tuning just does not come back next time.
 pub fn save_custom_tuning(notes: [u8; 6]) {
     let text = notes.map(|n| n.to_string()).join(" ");
-    let file = tuning_file();
-    if let Some(dir) = file.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = std::fs::write(file, text);
+    let _ = amp_ui::file::write(&tuning_file(), &text);
 }
 
 fn parse_tuning(text: &str) -> Option<[u8; 6]> {
@@ -186,6 +184,21 @@ impl Unit for Cabinet {
     }
 }
 
+/// Lock what the window shares with the audio thread, from the window. A browser's window may not
+/// sleep on a lock, so there it spins: the audio thread holds these for microseconds.
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    #[cfg(target_arch = "wasm32")]
+    loop {
+        match mutex.try_lock() {
+            Ok(guard) => return guard,
+            Err(TryLockError::Poisoned(e)) => return e.into_inner(),
+            Err(TryLockError::WouldBlock) => std::hint::spin_loop(),
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// A unit waiting for the audio thread, or the one it replaced.
 struct Slot<T> {
     unit: Option<Box<T>>,
@@ -273,12 +286,12 @@ impl<T> FileShared<T> {
     pub fn restart(&self, rate: u32) {
         self.sample_rate.store(rate, Ordering::Relaxed);
         self.offer(None);
-        self.slot.lock().unwrap_or_else(|e| e.into_inner()).fresh = false;
+        lock(&self.slot).fresh = false;
     }
 
     fn offer(&self, unit: Option<Box<T>>) {
         let old = {
-            let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            let mut slot = lock(&self.slot);
             slot.fresh = true;
             std::mem::replace(&mut slot.unit, unit)
         };

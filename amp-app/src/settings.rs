@@ -19,7 +19,7 @@ use amp_ir::{
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid};
 
-use crate::audio::Live;
+use crate::player::Live;
 use amp_core::DEFAULT_INPUT_DB;
 use serde::{Deserialize, Serialize};
 
@@ -1324,7 +1324,7 @@ pub fn path() -> PathBuf {
 impl Settings {
     /// The saved settings, or the defaults if there are none or they do not parse.
     pub fn load() -> Self {
-        std::fs::read_to_string(path())
+        amp_ui::file::read(&path())
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .map(|mut s: Self| {
@@ -1342,12 +1342,8 @@ impl Settings {
         if cfg!(test) {
             return;
         }
-        let path = path();
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, json);
+            let _ = amp_ui::file::write(&path(), &json);
         }
     }
 }

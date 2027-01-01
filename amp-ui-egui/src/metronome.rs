@@ -3,7 +3,9 @@
 //! not a modal), so the amp stays in reach. The same in the app and the plugin.
 
 use std::f32::consts::PI;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use amp_ir::{LevelShared, METRO_BEATS, METRO_BPM};
 use egui::{

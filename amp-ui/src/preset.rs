@@ -20,7 +20,7 @@ use amp_core::{Archetype, SimControl};
 use serde::{Deserialize, Serialize};
 
 use crate::grid::MAX_ROWS;
-use crate::{Binding, BlockId, BlockKind, Grid, Host, PEDAL_KINDS, Scale, faces};
+use crate::{Binding, BlockId, BlockKind, Grid, Host, PEDAL_KINDS, Scale, faces, file};
 
 /// Presets in a bank.
 pub const SLOTS: usize = 8;
@@ -824,10 +824,10 @@ impl Bank {
     /// next save. Slots a newer version added are kept.
     pub fn load(dir: &Path, bank: usize) -> Self {
         let path = dir.join(bank_file(bank));
-        let mut b = match std::fs::read_to_string(&path) {
+        let mut b = match file::read(&path) {
             Err(_) => Bank::default(),
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
-                let _ = std::fs::rename(&path, path.with_extension("json.bad"));
+                let _ = file::set_aside(&path);
                 Bank::default()
             }),
         };
@@ -852,14 +852,9 @@ impl Bank {
         Ok(b)
     }
 
-    /// Writes the bank through a temporary file, so a crash never leaves half a bank.
     pub fn save(&self, dir: &Path, bank: usize) -> std::io::Result<()> {
-        std::fs::create_dir_all(dir)?;
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        let path = dir.join(bank_file(bank));
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(tmp, path)
+        file::write(&dir.join(bank_file(bank)), &json)
     }
 }
 

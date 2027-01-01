@@ -16,12 +16,22 @@ amp-core.workspace = true
 amp-ir.workspace = true
 amp-ui.workspace = true
 amp-ui-egui.workspace = true
-cpal = "0.18"
 # The same egui as the plugin window (nice-plug-egui), so the workspace builds one copy.
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11"] }
-rtrb = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+web-time = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cpal = "0.18"
+rtrb = "0.2"
+
+# The same app in a browser (src/web.rs, built by web/build.sh).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 
 # Only Windows builds embed the icon in the .exe (build.rs); elsewhere these are not built.
 [target.'cfg(windows)'.build-dependencies]

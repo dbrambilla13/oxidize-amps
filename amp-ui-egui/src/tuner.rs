@@ -1,7 +1,9 @@
 //! The tuner window: a modal that listens to the input, reads one string at a time, and mutes
 //! the output while it is open. The same in the app and the plugin.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use amp_core::tuner::{
     DEFAULT_REFERENCE, IN_TUNE_CENTS, MAX_REFERENCE, MIN_REFERENCE, Reading, TUNINGS, Tuner,

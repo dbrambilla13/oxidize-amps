@@ -84,6 +84,8 @@ pub mod theme {
         v.widgets.hovered.bg_stroke = Stroke::new(t::line::FINE, WHITE);
         v.widgets.active.bg_stroke = Stroke::new(t::line::FINE, ACCENT);
         v.widgets.noninteractive.bg_stroke = Stroke::new(t::line::FINE, DIM);
+        // Also where the system is set to light, which would bring egui's light colours back.
+        ctx.set_theme(egui::Theme::Dark);
         ctx.set_visuals(v);
     }
 }

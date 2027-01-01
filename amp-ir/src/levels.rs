@@ -158,7 +158,7 @@ impl LevelShared {
     /// The latest [`STRUM_SAMPLES`] of the input, oldest first, and their sample rate. Window
     /// thread only: it may wait for the audio thread's short copy.
     pub fn tuner_input(&self, out: &mut Vec<f32>) -> f32 {
-        let ring = self.tuner_ring.lock().unwrap_or_else(|e| e.into_inner());
+        let ring = crate::lock(&self.tuner_ring);
         out.clear();
         out.extend_from_slice(&ring.samples[ring.next..]);
         out.extend_from_slice(&ring.samples[..ring.next]);
