@@ -194,6 +194,9 @@ sources', not measured by us. Where the engine differs, the map and DBR-296's su
 - Drawings with the supply: [Twin Reverb AB763](https://el34world.com/charts/Schematics/files/Fender/Fender_twin_reverb_ab763.pdf), [AC30 power amp](https://el34world.com/charts/Schematics/files/Vox/Vox_ac30_poweramp.pdf), and its 280 V winding ([Hoffman forum](https://el34world.com/Forum/index.php?topic=19911.0)).
 - 5U4 against GZ34: more series resistance ([diyaudio](https://diyaudio.com/community/threads/gz34-vs-5u4-vs-diodes.414280)). The GZ34 is the stiffest of the tube rectifiers.
 
+- Output transformers: Hammond's data sheets of the 1750 and 1760 replacements ([1750U](https://www.hammfg.com/files/parts/pdf/1750U.pdf), [1750N](https://www.hammfg.com/files/parts/pdf/1750N.pdf), [1750P](https://www.hammfg.com/files/parts/pdf/1750P.pdf), [1750V](https://www.hammfg.com/files/parts/pdf/1750V.pdf), [1760W](https://www.hammfg.com/files/parts/pdf/1760W.pdf)): inductance at 1 kHz, leakage, winding resistances.
+- How much the primary inductance grows with level: forty output transformers at 650 V peak to peak and 50 Hz against an LCR meter, 5 to 10 times ([Music Electronics Forum](https://music-electronics-forum.com/forum/amplification/guitar-amps/theory-design/47778-characteristics-of-guitar-amplifier-output-transformers-and-criteria-for-design)). Capacitance: Zollner, Physics of the Electric Guitar 10.5.7, output impedance of a JTM45 (about 1 nF plate to plate) and an AC30 (about 0.63 nF).
+
 ## Real amp datasets (DI + output)
 
 | Dataset | What is there | Licence | Notes |

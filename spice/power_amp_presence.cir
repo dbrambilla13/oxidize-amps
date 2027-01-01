@@ -4,7 +4,7 @@
 * on the output transformer's 4 ohm tap for each one of the half primary. The input is two
 * palm-muted low E's, made up, loud enough to clip: the same as in the test.
 * Run: ngspice -b spice/power_amp_presence.cir
-* power_amp_presence.txt holds v(h), the half-primary voltage, every 0.125 ms: read by
+* power_amp_presence.txt holds v(hs), the loudspeaker's voltage as half the primary shows it, every 0.125 ms: read by
 * `whole_power_amp_matches_ngspice` in amp-core/src/power.rs.
 .param gg=6.06e-4 cg=13.9 xi=1.354
 .param mu=100
@@ -28,7 +28,7 @@
 .func hit(t) {t > 0 ? 5*(1-exp(-t/0.5m))*exp(-t/30m)*(sin(w*t)+sin(2*w*t)/2+sin(3*w*t)/3+sin(4*w*t)/4+sin(5*w*t)/5+sin(6*w*t)/6) : 0}
 .param w=517.8
 bin in 0 v = hit(time-5m)+hit(time-55m)
-ebk n0 0 h 0 0.06859943405700353
+ebk n0 0 hs 0 0.06859943405700353
 rser n0 f 100000.0
 rta f nw 1000.0999999999998
 rtb nw 0 4000.1
@@ -87,7 +87,11 @@ bsb sb 0 i = 0.01*v(isb)
 cs_b sb 0 20p
 cs7 h 0 20p
 gh 0 h ipa ipb 0.01
-rre h n1 715.0625
+* Windings: resistance, leakage and capacitance; the loudspeaker sees v(hs)
+rwd h hw 59.0
+lwd hw hs 0.003
+cwd h 0 4e-09
+rre hs n1 715.0625
 lle n1 nx1 0.068
 rr1 n1 nx1 3825.0
 lls nx1 n2 0.1243125
@@ -98,7 +102,7 @@ ccm n2 0 1.656470588235294e-06
 gfl 0 flx h 0 1
 cflx flx 0 1 ic=0.0
 rflx flx 0 1e9
-bmag h 0 i = v(flx)/8.75*(1+pwr(abs(v(flx))/1.0610329539459689,4))
+bmag h 0 i = v(flx)/32.0*(1+pwr(abs(v(flx))/1.0610329539459689,4))+0.1873292349726776*v(flx)/sqrt(1+(v(flx)/0.025464790894703253)*(v(flx)/0.025464790894703253))
 * The rectifier: its average current against the reservoir's volts, the engine's table (Rectifier).
 bch 0 bp i = pwl(v(bp),325.052879,1.354752862,328.922556,1.304759382,332.792233,1.259436360,336.661910,1.217516328,340.531587,1.170178140,344.401264,1.129635755,348.270942,1.082335683,352.140619,1.043222950,356.010296,0.998760038,359.879973,0.960706830,363.749650,0.916259459,367.619327,0.875773531,371.489004,0.840070305,375.358681,0.798495186,379.228359,0.760065766,383.098036,0.725585848,386.967713,0.685476721,390.837390,0.651855098,394.707067,0.614580840,398.576744,0.582394799,402.446421,0.545113340,406.316098,0.511824359,410.185776,0.481894532,414.055453,0.447481585,417.925130,0.418497875,421.794807,0.385521618,425.664484,0.355985455,429.534161,0.329392581,433.403838,0.299287993,437.273515,0.271629571,441.143193,0.245766965,445.012870,0.221433823,448.882547,0.195632241,452.752224,0.171626751,456.621901,0.150577857,460.491578,0.127645346,464.361255,0.107305217,468.230932,0.088634619,472.100610,0.070002508,475.970287,0.053950744,479.839964,0.038184597,483.709641,0.025099692,487.579318,0.013648048,491.448995,0.004778349,495.318672,0.000000000)
 cres bp 0 5e-05 ic=470.0
@@ -115,9 +119,9 @@ cdr dr 0 0.0004
 .control
 set wr_singlescale
 set numdgt=9
-save h
+save hs
 tran 5.2e-06 0.1 0 5.2e-06
-wrdata power_amp_presence_run.txt v(h)
+wrdata power_amp_presence_run.txt v(hs)
 quit
 .endc
 .end

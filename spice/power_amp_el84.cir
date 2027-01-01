@@ -3,7 +3,7 @@
 * with many digits (bias, feedback factor, idle currents) are the engine's own. The input is two
 * palm-muted low E's, made up, loud enough to clip: the same as in the test.
 * Run: ngspice -b spice/power_amp_el84.cir
-* power_amp_el84.txt holds v(h), the half-primary voltage, every 0.125 ms: read by
+* power_amp_el84.txt holds v(hs), the loudspeaker's voltage as half the primary shows it, every 0.125 ms: read by
 * `whole_power_amp_matches_ngspice` in amp-core/src/power.rs.
 .param gg=6.06e-4 cg=13.9 xi=1.354
 .param mu=100
@@ -71,7 +71,11 @@ bssb sb 0 v = v(scx)-v(kk)
 bkk 0 kk i = 0.02*(v(ipa)+v(ipb)+v(isa)+v(isb))
 cs7 h 0 20p
 gh 0 h ipa ipb 0.02
-rre h n1 812.5
+* Windings: resistance, leakage and capacitance; the loudspeaker sees v(hs)
+rwd h hw 80.25
+lwd hw hs 0.001285
+cwd h 0 2.52e-09
+rre hs n1 812.5
 lle n1 nx 0.0375
 rr1 n1 nx 1875.0
 lls nx n2 0.0375
@@ -82,7 +86,7 @@ ccm n2 0 1.091348181201568e-06
 gfl 0 flx h 0 1
 cflx flx 0 1 ic=0.0
 rflx flx 0 1e9
-bmag h 0 i = v(flx)/10.0*(1+pwr(abs(v(flx))/0.8102433466496489,4))
+bmag h 0 i = v(flx)/11.0*(1+pwr(abs(v(flx))/0.8102433466496489,4))+0.544011544011544*v(flx)/sqrt(1+(v(flx)/0.019445840319591574)*(v(flx)/0.019445840319591574))
 * The rectifier: its average current against the reservoir's volts, the engine's table (Rectifier).
 bch 0 bp i = pwl(v(bp),261.443251,0.703786299,264.555671,0.679886190,267.668091,0.649601017,270.780510,0.626423282,273.892930,0.597352287,277.005350,0.574926957,280.117769,0.546765808,283.230189,0.522300436,286.342609,0.501151483,289.455028,0.474778204,292.567448,0.454163178,295.679868,0.429015359,298.792287,0.409244545,301.904707,0.385237880,305.017127,0.364135288,308.129546,0.345521013,311.241966,0.323165479,314.354386,0.303464115,317.466805,0.286118300,320.579225,0.265677143,323.691645,0.247513135,326.804064,0.231288451,329.916484,0.212646156,333.028904,0.197403934,336.141323,0.180158350,339.253743,0.165615242,342.366163,0.149696684,345.478582,0.135384307,348.591002,0.121669804,351.703422,0.109205675,354.815841,0.095921573,357.928261,0.084145403,361.040681,0.072900289,364.153100,0.062347914,367.265520,0.052491366,370.377940,0.043654333,373.490359,0.034992650,376.602779,0.027452434,379.715198,0.020650070,382.827618,0.014752316,385.940038,0.009742317,389.052457,0.005670708,392.164877,0.002620375,395.277297,0.000688477,398.389716,0.000000000)
 cres bp 0 3.2e-05 ic=330.0
@@ -100,9 +104,9 @@ bsl scx 0 i = 0.02*(v(isa)+v(isb))
 .control
 set wr_singlescale
 set numdgt=9
-save h
+save hs
 tran 5.2e-06 0.1 0 5.2e-06
-wrdata power_amp_el84_run.txt v(h)
+wrdata power_amp_el84_run.txt v(hs)
 quit
 .endc
 .end

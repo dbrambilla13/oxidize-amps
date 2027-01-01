@@ -1930,7 +1930,7 @@ mod tests {
         let rms = |x: &mut dyn Iterator<Item = f64>| (x.map(|v| v * v).sum::<f64>() / 800.0).sqrt();
         let error = rms(&mut ours.iter().step_by(24).zip(&want).map(|(a, b)| a - b));
         let signal = rms(&mut want.iter().copied());
-        // 5.1%, nearly all from the phase inverter: its plates' load is taken as linear and its
+        // 5.2%, nearly all from the phase inverter: its plates' load is taken as linear and its
         // capacitors one sample late. The rest of the amp is within 0.13%.
         assert!(
             error < 0.07 * signal,

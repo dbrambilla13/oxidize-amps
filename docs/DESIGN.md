@@ -109,7 +109,7 @@ after a neutral power amp, switch it off (`Speaker load` off).
 | Tone stack (FMV, Top Boost) | linear: third-order IIR filters derived from the transfer functions, coefficients recomputed when a control changes |
 | Phase inverter | long-tailed pair solved as a circuit at start-up into a table of two inputs (signal, second grid's capacitor), solved with the power tubes' grids that load it |
 | Push-pull power amp | simplified model: push-pull pentode/tetrode with crossover, feedback and presence as a filter in the loop |
-| Output transformer | saturating primary inductance in parallel with the load; no hysteresis or leakage inductance |
+| Output transformer | primary inductance that grows with level and then saturates, leakage, winding resistance and capacitance, from measured transformers; no hysteresis |
 | Power supply | sag with rectifier (tube or diodes), resistance and filter capacitor, driven by the power amp's mean current |
 | Speaker load | equivalent RLC per speaker, box and back, from datasheets and measurements |
 
@@ -118,7 +118,7 @@ compare the tone stacks' frequency responses and the non-linear stages' transfer
 dynamics within a tolerance.
 
 The Crunch is also checked whole, guitar to loudspeaker, on two hard palm mutes
-(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 5.1% of its RMS from
+(`spice/crunch_chain.cir`, `matches_ngspice_on_hard_hits`): the output is 5.2% of its RMS from
 ngspice's, all of it from the phase inverter, which the netlist solves with its capacitors and its load
 and the engine with a table; with the older, static inverter on both sides it was 0.13%. The rest of the
 netlist has the model's own simplifications, so this checks the arithmetic, not the likeness to a
@@ -605,7 +605,7 @@ steeper than the Gain: about −30 dB at noon).
   up to 8% off (the Clean 43%, driven with 800 V), but their Master does not move from noon.
   Two loud notes held together, the hardest case for the capacitors: under 2% on ten amps, 10% on the Crunch with Gain
   at 10 (4% with its leaks as drawn: the table does not know what 100k draws from the tail).
-  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (5.5 and 1.5% on hard hits into clipping, on a supply that sags).
+  `spice/power_amp_6l6.cir` and `power_amp_el84.cir` are two of these as tests (5.9 and 1.6% on hard hits into clipping, on a supply that sags).
   `spice/phase_inverter.cir` checks the pair alone at rest within 0.01 V, `spice/phase_inverter_sweep.cir` its curve within 0.1 V from
   −40 to +40 V of input.
 
@@ -664,25 +664,35 @@ steeper than the Gain: about −30 dB at noon).
   orange Clean and Modern. Only California Lead has it (−6.5 → −4): its lead channel does not care and its
   rhythm channel was 2% further without. The Clean's cold idle and unmatched pair, fitted with the old
   tube, are still the best values.
-- **Output transformer**: the primary inductance sits in parallel with the load. The
-  transformer used to be ideal, and passed DC too: with the asymmetric inverter the output
-  carried about 7 V DC towards the speaker (in a real amp none gets there). Now the
-  magnetizing current grows with the flux (the integral of the voltage): linear at low
-  level, then with the fifth power of the flux beyond the core's knee. On loud low notes
-  this current adds to the load's, the plates reach the knee sooner and the output
-  squashes. Notes above 80 Hz do not change. The inductor is a trapezoidal companion with
-  the slope taken at the previous sample's flux: it stays linear within the sample, so the
-  output solution does not change and the cost is nil. No hysteresis: at these frequencies
-  it matters little, and it would cost one more state per sample.
+- **Output transformer**: a core in parallel with the load, and what the windings add around it. The
+  loudspeaker, and the feedback taken with it, sit behind the windings' resistance and leakage inductance;
+  the plates see the capacitance in parallel.
+  - **Core**: the magnetizing current grows with the flux (the integral of the voltage). Iron at rest has a low
+    permeability, so a whisper meets a small inductance and a played note 5 to 10 times as much; beyond the
+    knee the current goes with the fifth power of the flux. On loud low notes it adds to the load's, the
+    plates reach the knee sooner and the output squashes. No DC passes.
+  - **Leakage and capacitance**: with the voice coil they round off the top octave, mostly where there is no
+    feedback.
+  - **Losses**: 0.3 to 0.6 dB, and a slightly softer damping of the cone.
 
-  | | American Clean | British Crunch | British Chime |
-  | --- | --- | --- | --- |
-  | Primary inductance (plate–plate) | 25 H | 35 H | 40 H |
-  | Saturation at full swing below | 30 Hz | 45 Hz | 55 Hz |
+  The core is a trapezoidal companion with the slope taken at the previous sample's flux, so the load stays
+  linear within the sample. Leakage and capacitance are backward Euler: they resonate near 50 kHz, and trapezoids
+  rang there on every clipped edge, which folded 3 dB more on the Plexi. No hysteresis: it matters little at these frequencies and costs one more state.
 
-  The values are typical, not measured. On the Chime, without feedback, the corner is at
-  about 20 Hz (−3 dB); on the Crunch at Master 10, at 41 Hz the fundamental drops by 1.2 dB
-  and distortion rises from 11% to 26%.
+  | | 100 W (Marshall and others) | 50 W | American Clean | British Chime |
+  | --- | --- | --- | --- | --- |
+  | Measured on (Hammond's data sheets) | 1750U | 1750N, 1750P | 1760W | 1750V |
+  | Primary inductance, 1 kHz and 1 V | 8.85 H | 18.3 H | 4.55 H | 6.3 H |
+  | At playing levels (7 times) | 62 H | 128 H | 32 H | 44 H |
+  | Leakage | 7.97 mH | 12 mH | 1.28 mH | 5.14 mH |
+  | Windings, seen from the primary | 66 Ω | 236 Ω | 63 Ω | 321 Ω |
+  | Capacitance | 1 nF | 1 nF | 1 nF | 0.63 nF |
+  | Saturation at full swing below | 45 Hz | 45 Hz | 30 Hz | 55 Hz |
+
+  Hammond winds these as replacements of the originals; they are not the originals. The factor of 7 is from forty
+  output transformers measured at both levels, the capacitances from two real amps (`docs/REFERENCES.md`), the
+  saturation is typical. The amps without a drawing of their transformer take the 100 W or 50 W one.
+  `spice/power_amp_*.cir` and `crunch_chain.cir` have the same transformer.
 - **Bias**: fixed (grid set for the idle current) on Clean and Crunch, cathode bias on the
   Chime. There the cathode voltage rises with the mean current and the stage compresses on
   long notes.
@@ -696,7 +706,7 @@ steeper than the Gain: about −30 dB at noon).
   both channels are 5 to 11% nearer than the other way round.
 - **Modern High Gain**: 4× 6L6GC, 496 V (measured on one, not on the drawing), 400 Ω and 50 µF to the
   screens, 100 Ω on each, 47 nF coupling, 165 µF reservoir. Not on the drawing: Raa (2k), idle (22 mA: owners
-  measure 18.5 and 25), the transformer's core (the Twin's).
+  measure 18.5 and 25), the transformer (the 100 W one; with the Twin's the lows fell 4 dB under the captures).
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
@@ -957,9 +967,9 @@ the range at the target, so no load is more than 0.9 dB away; `amp-cli level` pr
 
 A real amp on four loads (Lummerland Express, TONE3000 50720; 0.1 V sines against its resistor) rises by
 3.6 dB at 100 Hz on a speaker, 6.8 dB at 100 Hz and 7.8 dB at 130 Hz on two reactive loads, and by 2 to
-3.5 dB at 5–8 kHz. The Boutique Crunch here gives 5 dB in the lows on a closed 4x12, but still 5.4 to 6.5 dB
-at 5–8 kHz. Measured coils rise as much as ours there, so that gap is not the speaker's: the output
-transformer has no leakage inductance (DBR-305, step 17). Nor are Modern High Gain's lows, 10 to 14 dB over the
+3.5 dB at 5–8 kHz. The Boutique Crunch here gives 5 dB in the lows on a closed 4x12, but still 6 to 7 dB
+at 5–8 kHz. Measured coils rise as much as ours there, so that gap is not the speaker's, and the output
+transformer's leakage, once suspected, moves it by less than 0.1 dB: still open. Nor are Modern High Gain's lows, 10 to 14 dB over the
 captures at 125 Hz: the curve moves them by about 0.5 dB (step 6, its Resonance pot).
 
 A tall, narrow peak swells the fundamental of palm mutes for about 10 ms after the hit and softens the

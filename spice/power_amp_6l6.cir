@@ -4,7 +4,7 @@
 * on the output transformer's 4 ohm tap for each one of the half primary. The input is two
 * palm-muted low E's, made up, loud enough to clip: the same as in the test.
 * Run: ngspice -b spice/power_amp_6l6.cir
-* power_amp_6l6.txt holds v(h), the half-primary voltage, every 0.125 ms: read by
+* power_amp_6l6.txt holds v(hs), the loudspeaker's voltage as half the primary shows it, every 0.125 ms: read by
 * `whole_power_amp_matches_ngspice` in amp-core/src/power.rs.
 .param gg=6.06e-4 cg=13.9 xi=1.354
 .param mu=60
@@ -20,7 +20,7 @@
 .func hit(t) {t > 0 ? 12*(1-exp(-t/0.5m))*exp(-t/30m)*(sin(w*t)+sin(2*w*t)/2+sin(3*w*t)/3+sin(4*w*t)/4+sin(5*w*t)/5+sin(6*w*t)/6) : 0}
 .param w=517.8
 bin in 0 v = hit(time-5m)+hit(time-55m)
-ebk n0 0 h 0 0.08944271909999159
+ebk n0 0 hs 0 0.08944271909999159
 rser n0 f 820.0
 rret f 0 100.0
 cff f 0 100p
@@ -69,7 +69,11 @@ bisb isb 0 v = max(0.75*100*ikx(v(gb,kk),v(vab),v(sb))-v(ipb),0)
 bssb sb 0 v = v(scx)-v(kk)
 cs7 h 0 20p
 gh 0 h ipa ipb 0.02
-rre h n1 378.125
+* Windings: resistance, leakage and capacitance; the loudspeaker sees v(hs)
+rwd h hw 15.75
+lwd hw hs 0.00032
+cwd h 0 4e-09
+rre hs n1 378.125
 lle n1 nx1 0.036000000000000004
 rr1 n1 nx1 2025.0
 lls nx1 n2 0.06581250000000001
@@ -78,9 +82,9 @@ rrm n2 0 1528.4975187282155
 llm n2 0 0.455984883991176
 ccm n2 0 5.9040000000000006e-06
 gfl 0 flx h 0 1
-cflx flx 0 1 ic=0.0937491281520181
+cflx flx 0 1
 rflx flx 0 1e9
-bmag h 0 i = v(flx)/6.25*(1+pwr(abs(v(flx))/1.6976527263135504,4))
+bmag h 0 i = v(flx)/8.0*(1+pwr(abs(v(flx))/1.6976527263135504,4))+0.7541208791208791*v(flx)/sqrt(1+(v(flx)/0.04074366543152521)*(v(flx)/0.04074366543152521))
 * The rectifier: its average current against the reservoir's volts, the engine's table (Rectifier).
 bch 0 bp i = pwl(v(bp),315.932690,1.959853682,319.693793,1.890284599,323.454897,1.822159282,327.216000,1.755989199,330.977104,1.690774133,334.738207,1.627421233,338.499311,1.564587155,342.260414,1.501968227,346.021518,1.442841604,349.782621,1.384415791,353.543724,1.327016976,357.304828,1.254662234,361.065931,1.212828545,364.827035,1.158292468,368.588138,1.105451696,372.349242,1.052694059,376.110345,1.000607010,379.871449,0.949696840,383.632552,0.900052319,387.393655,0.852389518,391.154759,0.804957507,394.915862,0.757712175,398.676966,0.711881393,402.438069,0.666616426,406.199173,0.623719753,409.960276,0.581072727,413.721380,0.539123364,417.482483,0.498068662,421.243587,0.457249510,425.004690,0.419019989,428.765793,0.381205471,432.526897,0.344681845,436.288000,0.308446000,440.049104,0.273401018,443.810207,0.239840008,447.571311,0.207806188,451.332414,0.176889628,455.093518,0.146630329,458.854621,0.118169376,462.615725,0.092148383,466.376828,0.067354260,470.137931,0.044525996,473.899035,0.025203046,477.660138,0.009245527,481.421242,0.000000000)
 cres bp 0 3.5e-05 ic=460.0
@@ -93,14 +97,14 @@ bdr dr1 0 v = min(v(scx)-450.0,0)
 rdr dr1 dr 1k
 cdr dr 0 2e-05
 bsl scx 0 i = 0.02*(v(isa)+v(isb))
-.nodeset v(bp)=460.0 v(scx)=450.0 v(sa)=430.0 v(sb)=430.0 v(kp)=40 v(gi)=38 v(gn)=38 v(uu)=38 v(tt)=39 v(pinv)=292.5 v(pnon)=292.5 v(ga)=-51.62913750714297 v(gb)=-51.62913750714297 v(ya)=-51.62913750714297 v(yb)=-51.62913750714297 v(flx)=0.0937491281520181 v(h)=0 v(kk)=0.0
+.nodeset v(bp)=460.0 v(scx)=450.0 v(sa)=430.0 v(sb)=430.0 v(kp)=40 v(gi)=38 v(gn)=38 v(uu)=38 v(tt)=39 v(pinv)=292.5 v(pnon)=292.5 v(ga)=-51.62913750714297 v(gb)=-51.62913750714297 v(ya)=-51.62913750714297 v(yb)=-51.62913750714297 v(h)=0 v(kk)=0.0
 .options reltol=0.001 abstol=1e-10 vntol=1e-4 itl4=500 gmin=1e-13 method=trap
 .control
 set wr_singlescale
 set numdgt=9
-save h
+save hs
 tran 5.2e-06 0.1 0 5.2e-06
-wrdata power_amp_6l6_run.txt v(h)
+wrdata power_amp_6l6_run.txt v(hs)
 quit
 .endc
 .end

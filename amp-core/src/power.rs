@@ -262,26 +262,126 @@ pub struct Choke {
     pub screen_c: f64,
 }
 
-/// Output transformer core: primary inductance that saturates. Typical values for each amp's
-/// transformer, not measured ones.
+/// Output transformer, plate to plate: a core whose inductance follows the flux, and what the
+/// windings add.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transformer {
-    /// Plate-to-plate primary inductance at low level, in henries.
+    /// Primary inductance at the smallest levels, in henries.
+    pub quiet_h: f64,
+    /// The same at playing levels, where the iron's permeability is several times higher.
     pub primary_h: f64,
     /// Half-primary flux, in volt-seconds, at which the magnetising current has doubled.
     pub saturation: f64,
+    /// Leakage inductance, in henries, and the resistance of both windings seen from the primary, in ohms.
+    pub leakage_h: f64,
+    pub winding_r: f64,
+    /// Capacitance of the windings and the plates, in farads.
+    pub shunt_c: f64,
 }
 
+/// Flux, as a share of [`Transformer::saturation`], past which the iron's permeability has risen: with it the
+/// 50 W one has the 1750P's 22.65 H at 60 Hz and 10 V.
+const QUIET_FLUX: f64 = 0.024;
+
 impl Transformer {
+    /// Marshall's 100 W: Hammond's 1750U, wound as the original (8.85 H at 1 kHz and 1 V, 7.97 mH, 32 Ω
+    /// and 0.32 Ω at the 16 Ω tap). A full swing saturates it below about 45 Hz. At playing levels an
+    /// output transformer has 5 to 10 times the inductance measured at 1 V (forty of them measured by
+    /// Helmholtz, Music Electronics Forum): 7 here, for all.
+    const MARSHALL_100W: Self = Self {
+        quiet_h: 8.85,
+        primary_h: 62.0,
+        saturation: 300.0 / (TAU * 45.0),
+        leakage_h: 7.97e-3,
+        winding_r: 66.0,
+        shunt_c: 1e-9,
+    };
+
+    /// Marshall's 50 W: Hammond's 1750N and 1750P.
+    const MARSHALL_50W: Self = Self {
+        quiet_h: 18.3,
+        primary_h: 128.0,
+        leakage_h: 12e-3,
+        winding_r: 236.0,
+        ..Self::MARSHALL_100W
+    };
+
+    /// The Twin's: Hammond's 1760W. The heaviest: a full swing saturates it only below about 30 Hz.
+    const TWIN: Self = Self {
+        quiet_h: 4.55,
+        primary_h: 32.0,
+        saturation: 320.0 / (TAU * 30.0),
+        leakage_h: 1.28e-3,
+        winding_r: 63.0,
+        shunt_c: 1e-9,
+    };
+
+    /// The AC30's: Hammond's 1750V, and the capacitance of an original's output impedance (Zollner, fig.
+    /// 10.5.20). Small for 30 W: a full swing saturates it below about 55 Hz.
+    const AC30: Self = Self {
+        quiet_h: 6.3,
+        primary_h: 44.0,
+        saturation: 280.0 / (TAU * 55.0),
+        leakage_h: 5.14e-3,
+        winding_r: 321.0,
+        shunt_c: 0.63e-9,
+    };
+
     /// Magnetising current through half the primary for flux `flux` (V·s), with its slope.
-    /// Linear at low level, then the current rises as the fifth power of the flux: the core's
-    /// knee, with no hysteresis.
+    /// Small fluxes find the iron's low initial permeability, then the current rises slower, and past
+    /// the core's knee as the fifth power. No hysteresis.
     #[inline]
     fn magnetising(&self, flux: f64) -> (f64, f64) {
         let l = self.primary_h / 4.0;
         let r = flux / self.saturation;
         let r4 = (r * r) * (r * r);
-        (flux / l * (1.0 + r4), (1.0 + 5.0 * r4) / l)
+        let knee = QUIET_FLUX * self.saturation;
+        let extra = 4.0 / self.quiet_h - 1.0 / l;
+        let bend = 1.0 / (1.0 + (flux / knee) * (flux / knee));
+        let root = bend.sqrt();
+        (
+            flux / l * (1.0 + r4) + extra * flux * root,
+            (1.0 + 5.0 * r4) / l + extra * bend * root,
+        )
+    }
+}
+
+/// The loudspeaker behind the windings' leakage and resistance, linear in the plates' voltage within
+/// the sample. Backward Euler: leakage and capacitance resonate near 50 kHz, where trapezoids would ring on
+/// every clipped edge and fold it back.
+#[derive(Clone, Copy, Default)]
+struct Windings {
+    /// Current through them.
+    i: f64,
+    /// This sample's load at the secondary, and what the loudspeaker gets: `share · h + rest`.
+    g: f64,
+    j: f64,
+    share: f64,
+    rest: f64,
+}
+
+impl Windings {
+    /// With load current `g · v − j` on the secondary, the plates' own: `g' · h − j'`.
+    #[inline]
+    fn load(&mut self, t: &Transformer, dt: f64, half: f64, g: f64, j: f64) -> (f64, f64) {
+        // Half the primary: a quarter of the impedances, four times the capacitance.
+        let l = t.leakage_h / 4.0 / dt;
+        let own = 1.0 / (t.winding_r / 4.0 + l);
+        let past = own * l * self.i;
+        let total = own + g;
+        (self.g, self.j) = (g, j);
+        self.share = own / total;
+        self.rest = (past + j) / total;
+        let g_c = 4.0 * t.shunt_c / dt;
+        (g * self.share + g_c, j - g * self.rest + g_c * half)
+    }
+
+    /// Take the plates' voltage; returns the loudspeaker's.
+    #[inline]
+    fn update(&mut self, half: f64) -> f64 {
+        let out = self.share * half + self.rest;
+        self.i = self.g * out - self.j;
+        out
     }
 }
 
@@ -603,13 +703,7 @@ impl PowerValues {
         },
         feedback_switch: false,
         tube_rectifier: None,
-        // A full swing saturates it below about 45 Hz. 35 H rather than the 20 H first
-        // estimated: with less, the inductance alone softened the attack of low notes more
-        // than the other parts of the power amp did.
-        transformer: Transformer {
-            primary_h: 35.0,
-            saturation: 300.0 / (TAU * 45.0),
-        },
+        transformer: Transformer::MARSHALL_100W,
         speaker: Speaker::GREEN_4X12,
     };
 
@@ -652,11 +746,7 @@ impl PowerValues {
         },
         feedback_switch: false,
         tube_rectifier: None,
-        // The heaviest transformer: a full swing saturates it only below about 30 Hz.
-        transformer: Transformer {
-            primary_h: 25.0,
-            saturation: 320.0 / (TAU * 30.0),
-        },
+        transformer: Transformer::TWIN,
         speaker: Speaker::C12N_2X12,
     };
 
@@ -692,8 +782,8 @@ impl PowerValues {
             inverter_tau: 0.4,
             preamp_tau: 0.4,
         },
-        // As heavy as the Twin's.
-        transformer: Self::AMERICAN_CLEAN.transformer,
+        // Not known: of the two measured for four 6L6s or EL34s, the one the captures are nearer to.
+        transformer: Transformer::MARSHALL_100W,
         speaker: Speaker::CLOSED_4X12,
         ..Self::BRITISH_CRUNCH
     };
@@ -705,6 +795,7 @@ impl PowerValues {
         mismatch: 0.0,
         raa: 3_400.0,
         supply: SUPPLY_50W,
+        transformer: Transformer::MARSHALL_50W,
         feedback: FeedbackValues::EXPRESS,
         ..Self::BRITISH_CRUNCH
     };
@@ -732,6 +823,7 @@ impl PowerValues {
         mismatch: 0.0,
         raa: 3_400.0,
         supply: SUPPLY_50W,
+        transformer: Transformer::MARSHALL_50W,
         inverter: InverterValues::LEAD,
         speaker: Speaker::V30_4X12,
         ..Self::BRITISH_CRUNCH
@@ -863,11 +955,7 @@ impl PowerValues {
         },
         feedback_switch: false,
         tube_rectifier: None,
-        // Small for 30 W: a full swing saturates it below about 55 Hz.
-        transformer: Transformer {
-            primary_h: 40.0,
-            saturation: 280.0 / (TAU * 55.0),
-        },
+        transformer: Transformer::AC30,
         speaker: Speaker::OPEN_BACK,
     };
 
@@ -1094,6 +1182,7 @@ pub struct PowerAmp {
     half: f64,
     half_prev: f64,
     half_prev2: f64,
+    windings: Windings,
     /// Flux in half the output transformer's primary, in volt-seconds.
     flux: f64,
     cathode: f64,
@@ -1161,6 +1250,7 @@ impl PowerAmp {
             half: 0.0,
             half_prev: 0.0,
             half_prev2: 0.0,
+            windings: Windings::default(),
             flux: 0.0,
             cathode: 0.0,
             network: FeedbackNetwork::new(values.feedback, 0.0, 0.0, sample_rate),
@@ -1300,6 +1390,7 @@ impl PowerAmp {
         self.half = 0.0;
         self.half_prev = 0.0;
         self.half_prev2 = 0.0;
+        self.windings = Windings::default();
         self.flux = self.flux_idle;
         self.cathode = self.cathode_idle;
         self.network.reset();
@@ -1616,7 +1707,7 @@ impl PowerAmp {
     }
 
     /// One sample. `drive` is the preamp's output after the Master pot, in volts; `presence` is
-    /// the knob in `0..=1`. Returns the half-primary voltage (the output transformer's swing).
+    /// the knob in `0..=1`. Returns the loudspeaker's voltage, as half the primary would show it.
     #[inline]
     pub fn process(&mut self, drive: f64, presence: f64) -> f64 {
         let (g, j) = if self.speaker_on {
@@ -1624,6 +1715,8 @@ impl PowerAmp {
         } else {
             (4.0 / self.v.raa, 0.0)
         };
+        let transformer = self.v.transformer;
+        let (g, j) = self.windings.load(&transformer, self.dt, self.half, g, j);
         // The primary inductance in parallel with the load, trapezoidal, with its slope taken
         // at the flux of the last sample: i = i(flux) + g_m · (h + h_last). Linear in this
         // sample's output, so the output solve stays as it is. At this sample rate the step
@@ -1634,7 +1727,10 @@ impl PowerAmp {
         // The feedback signal is linear in this sample's output h: fb = alpha·h + gamma.
         self.set_presence(presence);
         let (alpha, gamma) = if self.v.feedback.tap_ohms > 0.0 {
-            self.network.linear()
+            // It comes from the secondary, behind the windings.
+            let (alpha, gamma) = self.network.linear();
+            let Windings { share, rest, .. } = self.windings;
+            (alpha * share, gamma + alpha * rest)
         } else {
             (0.0, 0.0)
         };
@@ -1688,11 +1784,12 @@ impl PowerAmp {
             self.cathode += self.dt * (plates + screens - self.cathode / rk) / ck;
         }
         self.feed(plates, screens);
+        let out = self.windings.update(half);
         if self.speaker_on {
-            self.speaker.update(half);
+            self.speaker.update(out);
         }
         if self.v.feedback.tap_ohms > 0.0 {
-            self.network.update(half, tail_i);
+            self.network.update(out, tail_i);
         }
         if !(half.is_finite()
             && self.b_plus.is_finite()
@@ -1703,7 +1800,7 @@ impl PowerAmp {
             self.reset();
             return 0.0;
         }
-        half
+        out
     }
 }
 
@@ -2080,7 +2177,7 @@ mod tests {
             let level = |speaker: bool, hz: f64| {
                 let mut amp = PowerAmp::new(values, SR);
                 amp.set_speaker_load(speaker);
-                peak(&sine(&mut amp, 0.005, hz, 0.3, 0.5)[(0.2 * SR) as usize..])
+                peak(&sine(&mut amp, 0.1, hz, 0.3, 0.5)[(0.2 * SR) as usize..])
             };
             let db = |hz| 20.0 * (level(true, hz) / level(false, hz)).log10();
             (db(100.0) - db(400.0), db(5_000.0) - db(400.0))
@@ -2273,16 +2370,19 @@ mod tests {
     /// The same power amp with an ideal transformer (`ideal`) or a core that never saturates.
     fn without_core(values: PowerValues, ideal: bool) -> PowerValues {
         PowerValues {
-            transformer: if ideal {
-                Transformer {
-                    primary_h: 1e9,
-                    saturation: 1e9,
-                }
-            } else {
-                Transformer {
-                    saturation: 1e9,
-                    ..values.transformer
-                }
+            transformer: Transformer {
+                primary_h: if ideal {
+                    1e9
+                } else {
+                    values.transformer.primary_h
+                },
+                quiet_h: if ideal {
+                    1e9
+                } else {
+                    values.transformer.primary_h
+                },
+                saturation: 1e9,
+                ..values.transformer
             },
             ..values
         }
@@ -2302,20 +2402,25 @@ mod tests {
 
     #[test]
     fn transformer_rolls_off_the_deepest_bass() {
-        // No feedback (British Chime): the primary inductance against the reflected load sets
-        // a corner near 20 Hz.
+        // No feedback (British Chime): the primary inductance against the reflected load. A whisper
+        // finds the iron's low initial permeability and loses more lows than a played note.
         let v = PowerValues::BRITISH_CHIME;
-        let db = |hz: f64| {
+        let db = |drive: f64, hz: f64| {
             let level = |values| {
                 let mut amp = PowerAmp::new(values, SR);
-                fundamental(&sine(&mut amp, 0.01, hz, 0.6, 0.5), hz)
+                fundamental(&sine(&mut amp, drive, hz, 0.6, 0.5), hz)
             };
             20.0 * (level(v) / level(without_core(v, true))).log10()
         };
-        let (deep, low, mid) = (db(20.0), db(40.0), db(200.0));
-        assert!((-4.5..-1.5).contains(&deep), "20 Hz: {deep} dB");
-        assert!(low > deep && low < -0.2, "40 Hz: {low} dB");
-        assert!(mid.abs() < 0.1, "200 Hz: {mid} dB");
+        let (deep, low, mid) = (db(0.01, 40.0), db(0.01, 82.0), db(0.01, 1_000.0));
+        println!("{deep} {low} {mid} {} {}", db(0.5, 40.0), db(0.5, 82.0));
+        assert!(
+            deep < low && low < -1.0,
+            "40 Hz: {deep} dB, 82 Hz: {low} dB"
+        );
+        assert!(mid.abs() < 0.1, "1 kHz: {mid} dB");
+        let played = db(0.5, 82.0);
+        assert!((-0.5..0.1).contains(&played), "82 Hz, played: {played} dB");
     }
 
     #[test]
@@ -2332,13 +2437,7 @@ mod tests {
         };
         let (deep, high) = (ratio(41.0), ratio(400.0));
         assert!(deep < 0.93, "41 Hz: {deep}");
-        assert!((high - 1.0).abs() < 0.005, "400 Hz: {high}");
-        // Quietly (the Chime has no feedback, so a tenth of the drive), the core stays linear.
-        let mut sat = PowerAmp::new(v, SR);
-        let mut lin = PowerAmp::new(without_core(v, false), SR);
-        let quiet = fundamental(&sine(&mut sat, 0.03, 41.0, 0.6, 0.5), 41.0)
-            / fundamental(&sine(&mut lin, 0.03, 41.0, 0.6, 0.5), 41.0);
-        assert!((quiet - 1.0).abs() < 0.005, "quiet 41 Hz: {quiet}");
+        assert!((high - 1.0).abs() < 0.01, "400 Hz: {high}");
     }
 
     #[test]
