@@ -538,7 +538,7 @@ impl Chain {
         fast: [4, 5],
         power: PowerValues::MODERN_HIGH_GAIN,
         drive_db: -42.5,
-        level_db: 9.45,
+        level_db: 9.03,
     };
 
     /// Reference: Soldano SLO-100, overdrive channel, after Rob Robinette's annotated schematic.
@@ -827,7 +827,7 @@ impl Chain {
         // Between what NAM captures of Vintage (-13) and Modern (-23) want: in Modern the open
         // loop drives the tubes harder, and the captures stay clean there.
         drive_db: -18.5,
-        level_db: -4.10,
+        level_db: -4.37,
     };
 
     /// The same amp's orange channel in its vintage mode, from the same drawing: the red channel's
@@ -1005,7 +1005,7 @@ impl Chain {
         }),
         volume: Some(MODERN_RHYTHM_VOLUME),
         bright: Some([470.0, 470.0]),
-        level_db: 11.18,
+        level_db: 10.84,
         doubled: None,
         ..Self::MODERN_HIGH_GAIN
     };
@@ -1018,7 +1018,7 @@ impl Chain {
             r_shunt: 39e3,
             ..MODERN_RHYTHM_VOLUME
         }),
-        level_db: 16.52,
+        level_db: 15.90,
         ..Self::MODERN_RHYTHM
     };
 

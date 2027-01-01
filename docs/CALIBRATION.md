@@ -247,7 +247,8 @@ keyword closes the feedback): three calibrated captures of a Rev G head (18.995 
 published. With the drawing's values only `drive_db` was fitted: Vintage wants about −13, Modern
 −23, set to −20. Scores 14.4 (Modern) and 12.6 (Vintage). The Gain series has about 9 dB
 less low end than the drawing gives at its Bass 6, while the three others agree with the
-drawing: it is scored at Bass 1.3. A NAM capture cannot show supply sag, so Diodes / Tubes is unchecked.
+drawing: it is scored at Bass 1.3 (0 to 2 since January 2027, when the unpublished tone knobs were fitted again with the
+Vintage 30 load). The drawing has 1M for both channels' Bass, and no taper makes 6 that little: it is that series. A NAM capture cannot show supply sag, so Diodes / Tubes is unchecked.
 
 December 2026, Bavarian Lead (`bavarianlead-blue.set`, `bavarianlead-red.set`; the keywords `bright`,
 `structure` and `boost` set its switches): one capture per channel of a 1990s 101B head, every dial

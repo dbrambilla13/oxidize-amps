@@ -784,7 +784,7 @@ impl PowerValues {
         },
         // Not known: of the two measured for four 6L6s or EL34s, the one the captures are nearer to.
         transformer: Transformer::MARSHALL_100W,
-        speaker: Speaker::CLOSED_4X12,
+        speaker: Speaker::V30_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
@@ -879,7 +879,7 @@ impl PowerValues {
         },
         feedback_switch: true,
         tube_rectifier: Some(TWO_5U4),
-        speaker: Speaker::CLOSED_4X12,
+        speaker: Speaker::V30_4X12,
         ..Self::BRITISH_CRUNCH
     };
 
