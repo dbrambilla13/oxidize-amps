@@ -8,7 +8,7 @@
 * Tubes: Koren (12AX7), Dempwolf (grid current), Ayumi (EL34), as in the engine. The numbers with many
 * digits (rest voltages, bias, gain of the Master) are the engine's own.
 * About a minute. Run: ngspice -b spice/crunch_chain.cir
-* crunch_chain.txt holds v(h), the half-primary voltage, every 0.125 ms: read by
+* crunch_chain.txt holds v(hs), the loudspeaker's voltage as half the primary shows it, every 0.125 ms: read by
 * `matches_ngspice_on_hard_hits` in amp-core/src/amp.rs.
 .param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300 gg=6.06e-4 cg=13.9 xi=1.354
 .func sp(x) {max(x,0)+ln(1+exp(-abs(x)))}
@@ -86,7 +86,7 @@ rbias kp tt 470
 rt tt f 10k
 * The feedback: the drawing's resistors from the 4 ohm tap (its volts for each one of the half primary),
 * and Presence
-ebk n0 0 h 0 0.09701425001453319
+ebk n0 0 hs 0 0.09701425001453319
 rser n0 f 100k
 rret f 0 4.7k
 cpr f np 0.1u
@@ -139,7 +139,11 @@ cs9 gb 0 50p
 cs11 kf 0 2p
 gh 0 h ipa ipb 0.02
 * Loudspeaker, reflected to half the primary
-rre h n1 357.53125
+* Windings: resistance, leakage and capacitance; the loudspeaker sees v(hs)
+rwd h hw 16.5
+lwd hw hs 0.0019925
+cwd h 0 4e-09
+rre hs n1 357.53125
 lle n1 nx 0.034
 rr1 n1 nx 1912.5
 lls nx n2 0.06215625
@@ -151,7 +155,7 @@ ccm n2 0 3.312941176470588e-06
 gfl 0 flx h 0 1
 cflx flx 0 1
 rflx flx 0 1e9
-bmag h 0 i = v(flx)/8.75*(1+pwr(abs(v(flx))/1.0610329539459689,4))
+bmag h 0 i = v(flx)/15.5*(1+pwr(abs(v(flx))/1.0610329539459689,4))+0.38746127209768544*v(flx)/sqrt(1+(v(flx)/0.025464790894703253)*(v(flx)/0.025464790894703253))
 * Rectifier, reservoir, choke, screen node, droop
 * The rectifier: its average current against the reservoir's volts, the engine's table (Rectifier).
 bch 0 bp i = pwl(v(bp),325.520796,2.316610722,329.396044,2.236561094,333.271291,2.157036888,337.146539,2.079511022,341.021786,2.004542468,344.897034,1.929644179,348.772282,1.854715497,352.647529,1.782019875,356.522777,1.711983212,360.398024,1.641921789,364.273272,1.572760785,368.148519,1.505049881,372.023767,1.437638979,375.899015,1.372842511,379.774262,1.309610907,383.649510,1.246583372,387.524757,1.200177521,391.400005,1.122724386,395.275252,1.061728464,399.150500,1.005664402,403.025748,0.963480168,406.900995,0.891645063,410.776243,0.835177599,414.651490,0.782588079,418.526738,0.730310479,422.401985,0.691695576,426.277233,0.628457546,430.152481,0.579199888,434.027728,0.531084621,437.902976,0.494776281,441.778223,0.440128871,445.653471,0.395836953,449.528718,0.352812891,453.403966,0.311822068,457.279214,0.272770920,461.154461,0.234676347,465.029709,0.197696862,468.904956,0.163897553,472.780204,0.135005429,476.655451,0.100617133,480.530699,0.073312910,484.405947,0.048199243,488.281194,0.026783242,492.156442,0.009566927,496.031689,0.000000000)
@@ -168,10 +172,10 @@ cdr dr 0 400u
 .options reltol=0.0001 abstol=1e-10 vntol=1e-4 itl4=200 gmin=1e-13 method=trap
 .control
 set wr_singlescale
-save h
+save hs
 tran 2.6e-06 0.1 0 2.6e-06
-linearize v(h)
-wrdata crunch_chain_run.txt v(h)
+linearize v(hs)
+wrdata crunch_chain_run.txt v(hs)
 quit
 .endc
 .end
