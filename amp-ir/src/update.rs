@@ -19,8 +19,8 @@ const URL: &str = "https://oxidizeamps.app/releases.json";
 /// Where to download any version, test versions included.
 pub const DOWNLOADS: &str = "https://oxidizeamps.app/releases.html";
 const DAY: u64 = 24 * 60 * 60;
-/// How long to wait after a failed check.
-const RETRY: Duration = Duration::from_secs(60 * 60);
+/// How long to wait after a failed request.
+pub(crate) const RETRY: Duration = Duration::from_secs(60 * 60);
 
 /// A published version, with the names of GitHub's releases API.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -186,7 +186,12 @@ impl Updates {
         self.saved = Some(Saved::load());
         if self.due() {
             self.asked = Some(Instant::now());
-            self.request = request().ok();
+            self.request = curl()
+                .args(["--max-filesize", "5000000", "-o"])
+                .arg(answer_file())
+                .arg(URL)
+                .spawn()
+                .ok();
         }
     }
 
@@ -233,7 +238,7 @@ impl Drop for Updates {
     }
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |t| t.as_secs())
@@ -244,7 +249,8 @@ fn answer_file() -> PathBuf {
     std::env::temp_dir().join(format!("oxidize-amps-releases-{}.json", std::process::id()))
 }
 
-fn request() -> std::io::Result<Child> {
+/// The system's `curl`, silent, with what every request of ours shares.
+pub(crate) fn curl() -> Command {
     // Full paths where the system has a fixed one, so nothing else called curl is run.
     let curl = if cfg!(windows) {
         std::env::var_os("SystemRoot")
@@ -259,9 +265,6 @@ fn request() -> std::io::Result<Child> {
     let mut command = Command::new(curl);
     command
         .args(["-q", "-sfL", "--proto", "=https", "--max-time", "20"])
-        .args(["--max-filesize", "5000000", "-o"])
-        .arg(answer_file())
-        .arg(URL)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -271,7 +274,7 @@ fn request() -> std::io::Result<Child> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    command.spawn()
+    command
 }
 
 #[cfg(test)]

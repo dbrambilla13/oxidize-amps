@@ -17,5 +17,11 @@
       "destination": "https://oxidizeamps.app/$1",
       "permanent": true
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/usage",
+      "destination": "https://oajeaqrvkdglyzklcvhc.supabase.co/rest/v1/rpc/count_usage"
+    }
   ]
 }

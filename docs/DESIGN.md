@@ -2158,6 +2158,20 @@ at all, include pre-releases; on and off by default) are in `Music/Oxidize Amps/
 by the plugin and the app. **Download** opens the site's releases page. The dot on
 the gear is white; red and amber stay for the audio and win over it.
 
+**Usage count.** How many people play, and when, without knowing who (`amp-ir/src/usage.rs`, polled and
+asked about by the settings dialog). It is opt-in: the window asks once, Yes and No look the same, and
+nothing is sent before a Yes. For each clock hour (UTC) the window is open, one request says how many
+days have passed since this computer was last counted (`null` the first time, 0 later the same day).
+There is no identifier, and none is needed: the distinct computers between day A and day B are the rows
+of those days whose gap is `null`, or is above 0 and reaches back before A. That gives daily, weekly and
+monthly users, and the rows by hour give when they play. The hour is written to
+`Music/Oxidize Amps/usage.json` (shared by the plugin and the app) before the request and put back if it fails, so two windows
+do not count twice. The request goes to `https://oxidizeamps.app/usage`, a rewrite in `site/vercel.json`
+to the function `count_usage` in the Supabase project (`supabase/migrations/`), so the database can move.
+Only that function is open to the public, and it stops at 5000 rows an hour. Limits: only those who say
+Yes are counted, a computer stands for a person, playing with the plugin's window closed does not count,
+and anyone can send false rows.
+
 ## Plan
 
 1. ✅ Workspace, `Amp`/`Controls` interface, CLI, plugin, CI; VST3 for Mac.
