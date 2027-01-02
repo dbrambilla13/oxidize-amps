@@ -15,6 +15,7 @@ use egui::{
 mod bar;
 mod cab;
 mod chain;
+mod licence;
 mod metronome;
 mod presets;
 mod tuner;
@@ -22,6 +23,7 @@ pub use bar::{
     BUTTON, FaderEdit, Icon, auto_button, badge, fader, fader_width, icon_button, logo, note_under,
 };
 pub use chain::chain;
+pub use licence::LicenceNotice;
 pub use metronome::MetronomeWindow;
 pub use presets::{Dialog, OVERSAMPLING_HINT, PresetBar, SPEAKER_LOAD_HINT};
 pub use tuner::TunerWindow;

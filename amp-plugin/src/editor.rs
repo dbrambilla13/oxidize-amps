@@ -28,8 +28,8 @@ use amp_ir::{
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{GREY, WHITE};
 use amp_ui_egui::{
-    Dialog, Icon, MetronomeWindow, OVERSAMPLING_HINT, PresetBar, SPEAKER_LOAD_HINT, TunerWindow,
-    icon_button,
+    Dialog, Icon, LicenceNotice, MetronomeWindow, OVERSAMPLING_HINT, PresetBar, SPEAKER_LOAD_HINT,
+    TunerWindow, icon_button,
 };
 
 const BAR_H: f32 = 48.0;
@@ -573,6 +573,7 @@ pub fn create(
         dialog: Dialog::default(),
         tuner: TunerWindow::default(),
         metronome: MetronomeWindow::default(),
+        licence: LicenceNotice::default(),
     };
     create_egui_editor(
         default_state(),
@@ -595,6 +596,7 @@ pub struct App {
     dialog: Dialog,
     tuner: TunerWindow,
     metronome: MetronomeWindow,
+    licence: LicenceNotice,
 }
 
 impl NiceEguiApp for App {
@@ -616,6 +618,7 @@ impl NiceEguiApp for App {
         self.levels.set_tuner(false);
         self.metronome.open = false;
         self.levels.set_metronome(false, 100, 4, 0);
+        self.licence = LicenceNotice::default();
         self.context = None;
     }
 
@@ -716,6 +719,8 @@ impl NiceEguiApp for App {
                     });
                 });
             });
+
+        self.licence.show(ui, MARGIN);
 
         egui::Panel::bottom("output")
             .exact_size(BAR_H)

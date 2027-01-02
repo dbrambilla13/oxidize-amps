@@ -81,6 +81,7 @@ struct App {
     dialog: amp_ui_egui::Dialog,
     tuner: amp_ui_egui::TunerWindow,
     metronome: amp_ui_egui::MetronomeWindow,
+    licence: amp_ui_egui::LicenceNotice,
     /// When to reopen the audio streams after stopping them on a settings change.
     pending_restart: Option<Instant>,
     /// Meter readings in dBFS, falling slowly: the input, then the output's left and right.
@@ -134,6 +135,7 @@ impl App {
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
             metronome: amp_ui_egui::MetronomeWindow::default(),
+            licence: amp_ui_egui::LicenceNotice::default(),
             pending_restart: None,
             meters: (-90.0, [-90.0; 2]),
             cpu: 0.0,
@@ -1035,6 +1037,8 @@ impl eframe::App for App {
                 });
             });
 
+        self.licence.show(ui, MARGIN);
+
         egui::Panel::bottom("output")
             .exact_size(BAR_H)
             .frame(bar_frame)
@@ -1115,6 +1119,7 @@ mod tests {
             dialog: amp_ui_egui::Dialog::default(),
             tuner: amp_ui_egui::TunerWindow::default(),
             metronome: amp_ui_egui::MetronomeWindow::default(),
+            licence: amp_ui_egui::LicenceNotice::default(),
             pending_restart: None,
             meters: (-90.0, [-90.0; 2]),
             cpu: 0.0,
