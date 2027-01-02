@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use amp_ir::update::Updates;
+use amp_ir::usage::Usage;
 use amp_ui::preset::{BANKS, Bank, Preset, SCENES, SLOTS, Snapshot, bank_name};
 use amp_ui::{BlockKind, Host};
 use egui::{Align2, Context, Key, Modifiers, Order, RichText, Sense, Ui, pos2, vec2};
@@ -887,12 +888,17 @@ pub const OVERSAMPLING_HINT: &str = "Lower: less CPU, but high notes with a lot 
 pub const SPEAKER_LOAD_HINT: &str = "Leave it on: the power amp then reacts to the speaker. Off \
      only when a real cabinet follows the amp. Saved with the preset.";
 
-/// The settings dialog: a modal with the audio options, which `content` draws, and the check for
-/// updates.
+/// What the anonymous count sends.
+const USAGE_HINT: &str = "It tells us how many people play and when: the hour, and the days since \
+     the last time. No name, no account, no ID.";
+
+/// The settings dialog: a modal with the audio options, which `content` draws, the check for
+/// updates and the anonymous count, which it also asks about once.
 #[derive(Default)]
 pub struct Dialog {
     pub open: bool,
     updates: Updates,
+    usage: Usage,
 }
 
 impl Dialog {
@@ -902,10 +908,15 @@ impl Dialog {
         Some(format!("Version {} is out", release.version()))
     }
 
-    /// Call at every frame, open or not: it also keeps the daily check for updates going.
+    /// Call at every frame, open or not: it also keeps the daily check for updates and the
+    /// hourly count going.
     pub fn show(&mut self, ctx: &Context, content: impl FnOnce(&mut Ui)) {
         self.updates.poll();
+        self.usage.poll();
         if !self.open {
+            if self.usage.unanswered() {
+                ask(ctx, &mut self.usage);
+            }
             return;
         }
         let frame = egui::Frame::popup(&ctx.global_style())
@@ -930,7 +941,7 @@ impl Dialog {
                 ui.add_space(10.0);
                 ui.separator();
                 ui.add_space(6.0);
-                version(ui, &mut self.updates);
+                version(ui, &mut self.updates, &mut self.usage);
             });
         if response.should_close() {
             self.open = false;
@@ -938,8 +949,41 @@ impl Dialog {
     }
 }
 
-/// The settings' last lines: this version, the daily check, and the newer version if it is out.
-fn version(ui: &mut Ui, updates: &mut Updates) {
+/// The question about the anonymous count, over the bottom of the chain until it is answered.
+/// Both answers look the same, and no answer counts as a no.
+fn ask(ctx: &Context, usage: &mut Usage) {
+    let frame = egui::Frame::popup(&ctx.global_style())
+        .fill(BLACK)
+        .stroke(egui::Stroke::new(1.5, WHITE))
+        .inner_margin(12.0);
+    egui::Area::new(egui::Id::NULL.with("usage"))
+        .order(Order::Middle)
+        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -70.0))
+        .show(ctx, |ui| {
+            frame.show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label("May we count you, anonymously?");
+                        ui.label(RichText::new(USAGE_HINT).small().color(GREY));
+                    });
+                    ui.add_space(12.0);
+                    if ui.button("Yes").clicked() {
+                        usage.set_share(true);
+                    }
+                    if ui.button("No").clicked() {
+                        usage.set_share(false);
+                    }
+                    if ui.button("Privacy").clicked() {
+                        amp_ir::reveal(amp_ir::usage::PRIVACY);
+                    }
+                });
+            });
+        });
+}
+
+/// The settings' last lines: this version, the daily check, the anonymous count, and the newer
+/// version if it is out.
+fn version(ui: &mut Ui, updates: &mut Updates, usage: &mut Usage) {
     let (mut check, mut betas) = updates.choices();
     ui.horizontal(|ui| {
         let version = format!("VERSION {}", amp_ir::update::VERSION);
@@ -953,6 +997,12 @@ fn version(ui: &mut Ui, updates: &mut Updates) {
         });
         if changed {
             updates.set_choices((check, betas));
+        }
+        ui.add_space(12.0);
+        let mut share = usage.share();
+        let count = ui.checkbox(&mut share, "Count me anonymously");
+        if count.on_hover_text(USAGE_HINT).changed() {
+            usage.set_share(share);
         }
     });
     let Some(release) = updates.available() else {

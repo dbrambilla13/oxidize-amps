@@ -24,6 +24,7 @@ pub use rig::{
     Rig, RigControls, SIM_CABS, SPLITS, TONES,
 };
 pub mod update;
+pub mod usage;
 
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where `HOME` is usually unset.
 pub fn home_dir() -> PathBuf {
