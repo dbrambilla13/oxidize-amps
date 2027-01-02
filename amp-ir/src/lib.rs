@@ -15,6 +15,7 @@ use std::sync::{Mutex, RwLock};
 use amp_core::{Cabinet, FilterControls, MAX_IR_SECONDS, OutFilters, SimCab, Smoothed, prepare_ir};
 
 pub mod levels;
+pub mod licence;
 pub use levels::{CalibrationState, LevelShared, LevelStage, METRO_BEATS, METRO_BPM};
 pub mod nam;
 pub use nam::{NamShared, list_nams, nam_dir};

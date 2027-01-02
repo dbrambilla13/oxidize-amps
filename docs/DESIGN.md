@@ -2158,6 +2158,13 @@ at all, include pre-releases; on and off by default) are in `Music/Oxidize Amps/
 by the plugin and the app. **Download** opens the site's releases page. The dot on
 the gear is white; red and amber stay for the audio and win over it.
 
+**Licence notice.** Free for personal use, paid for any use that earns money (the wording is
+provisional: `LICENSE` has to grant it first). `amp-ui-egui/src/licence.rs` draws a strip between the
+top bar and the chain when a window opens, once a week per user: `amp-ir/src/licence.rs` keeps the last
+time in `Music/Oxidize Amps/licence-notice.txt`, shared by the plugin and the app, so ten tracks with the
+plugin show it once. Only its own **Close** button waits, 5 seconds. A full cover was discarded: a player
+whose guitar feeds back must reach the volume at once. The sound never stops and nothing is sent.
+
 ## Plan
 
 1. ✅ Workspace, `Amp`/`Controls` interface, CLI, plugin, CI; VST3 for Mac.
